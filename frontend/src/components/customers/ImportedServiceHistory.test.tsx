@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import { apiClient } from "../../api/client";
@@ -250,4 +250,64 @@ it("separates work without location IDs from the matched site across search, pag
   expect(screen.getByText("Selected property")).toBeVisible();
   expect(screen.queryByText(/Visit |Other property/)).toBeNull();
   expect(get).toHaveBeenCalledTimes(2);
+});
+
+
+it("browses customer files by site with job access and opens the exact file across both page boundaries", async () => {
+  const attachments = Array.from({ length: 10 }, (_, index) => ({
+    source_id: "ref-" + index, file_name: index === 9 ? "Café permit.pdf" : "work.jpg",
+    file_type: index === 9 ? "application/pdf" : "image/jpeg", status: "UNRESOLVED", body_available: false,
+  }));
+  const jobs = response.jobs.map((job, index) => ({
+    ...job, address: { ...job.address, source_id: "site" }, attachments: index ? [] : attachments,
+    scheduled_start: "2040-10-10T04:00:00Z",
+  }));
+  const other = { ...jobs[0], source_id: "other", address: { source_id: "other-site" },
+    attachments: [{ ...attachments[0], file_name: "other-site.jpg" }] };
+  get.mockResolvedValueOnce({ data: { ...response, native_customer_id: "native", jobs: [...jobs, other] } });
+  render(<QueryClientProvider client={new QueryClient()}><ImportedServiceHistory customerId="native" /></QueryClientProvider>);
+  fireEvent.click(screen.getByText("View imported service history"));
+  fireEvent.change(await screen.findByLabelText("Historical service location"), { target: { value: "id:site" } });
+  const search = screen.getByLabelText("Find an imported service job");
+  fireEvent.change(search, { target: { value: "visit 10" } });
+  fireEvent.click(screen.getByText("Browse files across jobs"));
+  const files = within(screen.getByLabelText("Files across historical jobs"));
+  expect(files.getByText("1–8 of 10 historical files")).toBeVisible();
+  fireEvent.click(files.getByText("More historical files"));
+  expect(files.getByText(/Café permit/)).toBeVisible();
+  const query = files.getByLabelText("Search historical files");
+  fireEvent.change(query, { target: { value: "2040-10-10" } });
+  expect(files.getByText("No matching historical files")).toBeVisible();
+  fireEvent.change(query, { target: { value: "cafe suite 0" } });
+  fireEvent.change(files.getByLabelText("Historical file filter"), { target: { value: "documents" } });
+  expect(files.getByText("1–1 of 1 historical files")).toBeVisible();
+  fireEvent.click(files.getByText("View job J0"));
+  expect(screen.getByText("11–11 of 11 imported jobs")).toBeVisible();
+  expect(screen.getByText("Visit 0").closest("article")).toHaveFocus();
+  expect(screen.getByText("Selected file · ref-9")).toBeVisible();
+  expect(screen.getByText(/Café permit/)).toBeVisible();
+  expect(screen.queryByText(/other-site.jpg/)).toBeNull();
+  expect(search).toHaveValue("");
+  expect(get).toHaveBeenCalledOnce();
+});
+
+it.each([true, false])("retains service notes and declared files with incomplete lists (missing archive=%s)", async missing => {
+  const jobs = [
+    { ...response.jobs[0], attachments: missing ? [] : null },
+    { ...response.jobs[1], attachments: [{ source_id: "photo", file_name: "valve.jpg", status: "UNRESOLVED" }] },
+  ];
+  get.mockResolvedValueOnce({ data: { ...response, jobs, attachment_index_unavailable: missing } })
+    .mockResolvedValueOnce({ data: { ...response, jobs: [{ ...jobs[0], attachments: [] }, jobs[1]] } });
+  render(<QueryClientProvider client={new QueryClient()}><ImportedServiceHistory sourceId="source" manifest={pin} /></QueryClientProvider>);
+  expect(await screen.findByText("Some imported file lists are unavailable")).toBeVisible();
+  expect(screen.getByText("Job note · Repair valve")).toBeVisible();
+  fireEvent.click(screen.getByText("Browse files across jobs"));
+  fireEvent.change(screen.getByLabelText("Historical file filter"), { target: { value: "missing" } });
+  expect(screen.getByText(/valve.jpg · UNRESOLVED/)).toBeVisible();
+  expect(screen.queryByText(/Verify and open|Download valve/)).toBeNull();
+  fireEvent.click(screen.getByText("View job J1"));
+  expect(screen.getByText("Selected file · photo")).toBeVisible();
+  fireEvent.click(screen.getByText("Retry imported files"));
+  expect(await screen.findByText("Refresh imported file list")).toBeVisible();
+  expect(screen.queryByText("Some imported file lists are unavailable")).toBeNull();
 });

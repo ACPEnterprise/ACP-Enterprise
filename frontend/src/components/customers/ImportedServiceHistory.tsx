@@ -2,14 +2,14 @@ import { historicalFileName, historicalFileText, pendingMediaUrl } from "./recov
 import { HistoricalSiteFilter, HeldLocationNotice, JobLocationIdentity } from "./HistoricalSiteFilter";
 import { historicalLabels, historicalSearchText, matchesHistoricalSite } from "./historicalSearchText";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { apiClient } from "../../api/client";
 import { useAuth, useHasPermission } from "../../auth";
 import { useCustomerScope } from "../../hooks/useCustomerScope";
 import type { HcpCustomerSourceHistory } from "../../types/hcpSourceHistory";
 import { Alert, Button, Input, Spinner } from "../../ui";
-import { HeldJobNotice, ImportedJobFiles } from "./HcpHistoryDetails";
+import { CustomerJobFiles, HeldJobNotice, ImportedJobFiles } from "./HcpHistoryDetails";
 import { serviceTime } from "./serviceTime";
 import { HistoryBoundary } from "./HistoryBoundary";
 
@@ -38,8 +38,10 @@ type ServiceJob = {
   scheduled_end?: string | null;
   appointments?: { service_start?: string | null; service_end?: string | null; source_id: string; start: string | null; end: string | null }[];
   appointment_evidence?: string | null;
+  filesMissing?: boolean;
   attachments: HcpCustomerSourceHistory["jobs"][number]["attachments"];
 };
+type JobFile = ServiceJob["attachments"][number];
 type ServiceHistory = {
   customer_tags?: string[];
   contract: "hcp-service-history/v1";
@@ -153,18 +155,23 @@ function ServiceRecords({ selection, scope, scheduling }: { selection: Selection
       : history.data === null ? <p>No Housecall Pro history is linked to this customer in this branch.</p>
       : <ServiceList key={history.data.source_manifest_sha256} history={history.data}
           locationId={selection.sourceId ? selection.locationId : undefined}
+          singleJob={Boolean(selection.sourceId && selection.jobId)}
           target={selection.sourceId && selection.jobId ? selection.fileTarget : undefined}
           filter={filter} setFilter={setFilter} scheduling={scheduling} refresh={() => void history.refetch()} />)}
   </section>;
 }
 
 type Filter = { query: string; page: number; site: string; manifest: string };
-function ServiceList({ locationId, history, scheduling, refresh, filter, setFilter, target }: {
+function ServiceList({ locationId, history, scheduling, refresh, filter, setFilter, target, singleJob }: {
+  singleJob: boolean;
   target?: FileTarget;
   locationId?: string;
   history: ServiceHistory; scheduling: boolean; refresh: () => void;
   filter: Filter; setFilter: (next: Filter) => void;
 }) {
+  const [browseFiles, setBrowseFiles] = useState(false);
+  const [choice, setChoice] = useState<{ job: ServiceJob; file: JobFile }>();
+  const focusJob = useRef<ServiceJob | null>(null);
   const { query } = filter;
   const manifest = history.source_manifest_sha256;
   const site = filter.manifest === manifest ? filter.site : "";
@@ -174,8 +181,16 @@ function ServiceList({ locationId, history, scheduling, refresh, filter, setFilt
     : history.jobs.filter(job => job.address?.source_id === locationId);
   const sites = jobs.map(job => ({ id: job.address?.source_id, label: address(job.address) }));
   const terms = historicalSearchText(query).split(/\s+/).filter(Boolean);
-  const matches = jobs.filter(job => {
-    if (!matchesHistoricalSite(site, job.address?.source_id)) return false;
+  const jobDate = (job: ServiceJob) => (scheduling && (job.service_times?.scheduled_start || job.scheduled_start))
+    || job.service_times?.completed_at || job.service_times?.started_at || job.created_at || "";
+  const siteJobs = jobs.filter(job => matchesHistoricalSite(site, job.address?.source_id))
+    // Preserve readable jobs when a file list is damaged.
+    .map(job => Array.isArray(job.attachments) ? job : { ...job, filesMissing: true, attachments: [] })
+    .sort((a, b) => (Date.parse(jobDate(b)) || 0) - (Date.parse(jobDate(a)) || 0) || a.source_id.localeCompare(b.source_id));
+  const partialFiles = siteJobs.some(job => job.filesMissing);
+  const listedFiles = siteJobs.some(job => job.attachments.length);
+  const hasFiles = !singleJob && listedFiles;
+  const matches = siteJobs.filter(job => {
     const text = historicalSearchText([
       ...historicalLabels(job.tags), ...(scheduling ? historicalLabels(job.assigned_employee_names) : []),
       job.source_id, job.number, job.description, job.status, job.created_at, job.address?.source_id, address(job.address), ...job.notes,
@@ -185,9 +200,6 @@ function ServiceList({ locationId, history, scheduling, refresh, filter, setFilt
         ...(job.appointments ?? []).flatMap(visit => [visit.source_id, visit.service_start ?? visit.start, visit.service_end ?? visit.end])] : []),
     ].join(" "));
     return terms.every(term => text.includes(term));
-  }).sort((a, b) => {
-    const time = (job: ServiceJob) => Date.parse((scheduling && job.scheduled_start) || job.service_times?.completed_at || job.service_times?.started_at || job.created_at || "") || 0;
-    return time(b) - time(a) || a.source_id.localeCompare(b.source_id);
   });
   const page = Math.min(filter.page, Math.max(0, Math.ceil(matches.length / 10) - 1));
   const start = page * 10;
@@ -212,10 +224,28 @@ function ServiceList({ locationId, history, scheduling, refresh, filter, setFilt
       <summary className="cursor-pointer">Imported locations ({history.locations.length})</summary>
       <ul>{history.locations.map((site, i) => <li key={i}>{address(site)}</li>)}</ul>
     </details>}
-    {!history.attachment_index_unavailable && jobs.some(job => job.attachments.length > 0) &&
+    {hasFiles && <Button type="button" variant="outline" aria-expanded={browseFiles}
+      onClick={() => setBrowseFiles(!browseFiles)}>
+      {browseFiles ? "Show files with each job" : "Browse files across jobs"}
+    </Button>}
+    {browseFiles && hasFiles && <CustomerJobFiles key={site} jobs={siteJobs} history={history}
+      describe={job => ({ location: address(job.address), siteId: job.address?.source_id, date: jobDate(job) })}
+      showJob={(job, file) => {
+        const keepQuery = matches.includes(job);
+        const index = (keepQuery ? matches : siteJobs).indexOf(job);
+        if (index < 0) return;
+        setChoice(file?.source_id ? { job, file } : undefined);
+        focusJob.current = job;
+        setFilter({ query: keepQuery ? query : "", site, manifest, page: Math.floor(index / 10) });
+        setBrowseFiles(false);
+      }} />}
+    {!partialFiles && !history.attachment_index_unavailable && listedFiles &&
       <Button type="button" variant="ghost" onClick={refresh}>Refresh imported file list</Button>}
-    {history.attachment_index_unavailable && <Alert variant="warning" title="Imported file list unavailable"
-      action={<Button onClick={refresh}>Retry imported files</Button>}>Service records are still available.</Alert>}
+    {(history.attachment_index_unavailable || partialFiles) && <Alert variant="warning"
+      title={history.attachment_index_unavailable && !listedFiles ? "Imported file list unavailable" : "Some imported file lists are unavailable"}
+      action={<Button onClick={refresh}>Retry imported files</Button>}>
+      Service records are still available. {listedFiles && "The file search covers only the references shown."}
+    </Alert>}
     <Input type="search" aria-label="Find an imported service job" placeholder={scheduling ? "Job, address, date, note, file, tag or technician" : "Job, address, date, note, file or tag"}
       value={query} onChange={event => setFilter({ query: event.target.value, page: 0, site, manifest })} />
     <div className="flex flex-wrap items-center gap-2">
@@ -226,7 +256,12 @@ function ServiceList({ locationId, history, scheduling, refresh, filter, setFilt
       {page > 0 && <Button onClick={() => setFilter({ query, site, manifest, page: page - 1 })}>Previous imported jobs</Button>}
       {start + 10 < matches.length && <Button onClick={() => setFilter({ query, site, manifest, page: page + 1 })}>More imported jobs</Button>}
     </div>
-    {matches.slice(start, start + 10).map(job => <article key={job.source_id} className="space-y-2 break-words border-t border-stroke py-3">
+    {matches.slice(start, start + 10).map(job => <article key={job.source_id} tabIndex={-1} ref={node => {
+      if (node && focusJob.current === job) {
+        focusJob.current = null;
+        node.focus();
+      }
+    }} className="space-y-2 break-words border-t border-stroke py-3">
       <h5 className="font-medium">Job {job.number || job.source_id} · {job.status || "Status unavailable"}</h5>
       <p>{address(job.address)}</p>
       <JobLocationIdentity id={job.address?.source_id} />
@@ -247,15 +282,17 @@ function ServiceList({ locationId, history, scheduling, refresh, filter, setFilt
         {!job.appointments?.length && <p className="text-sm">No appointment details available in the source for this job.</p>}
         {job.appointment_evidence && <p className="text-sm">Appointment evidence · {job.appointment_evidence.replaceAll("_", " ")}</p>}
       </>}
-      <ServiceFiles job={job} target={target} terms={terms} history={history} />
+      {(!browseFiles || !hasFiles) && <ServiceFiles job={job} target={target} terms={terms} history={history}
+        choice={choice?.job === job ? choice.file : undefined} />}
     </article>)}
   </>;
 }
 
-function ServiceFiles({ job, target, terms, history }: {
+function ServiceFiles({ job, target, terms, history, choice }: {
+  choice?: JobFile;
   job: ServiceJob; target?: FileTarget; terms: string[]; history: ServiceHistory;
 }) {
-  const selected = target && !history.attachment_index_unavailable ? selectedFile(job, target) : undefined;
+  const selected = target ? (!history.attachment_index_unavailable ? selectedFile(job, target) : undefined) : choice;
   const changed = target && !selected;
   const files = changed ? job.attachments.filter(file => file?.source_id !== target.id) : job.attachments;
   return <>

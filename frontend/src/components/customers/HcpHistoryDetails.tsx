@@ -489,10 +489,13 @@ function HistoricalFile({ file, scope }: { file: JobFile; scope: string }) {
 
 type HistoryJob = HcpCustomerSourceHistory["jobs"][number];
 
-function CustomerJobFiles({ jobs, history, showJob }: {
-  jobs: HistoryJob[];
-  history: HcpCustomerSourceHistory;
-  showJob: (job: HistoryJob, file: JobFile) => void;
+export function CustomerJobFiles<T extends Pick<HistoryJob, "source_id" | "number" | "attachments">>({
+  jobs, history, describe, showJob,
+}: {
+  jobs: T[];
+  history: Pick<HcpCustomerSourceHistory, "source_manifest_sha256" | "source_customer_id">;
+  describe: (job: T) => { location: string; siteId?: string | null; date: string };
+  showJob: (job: T, file: JobFile) => void;
 }) {
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState("all");
@@ -500,10 +503,9 @@ function CustomerJobFiles({ jobs, history, showJob }: {
   const words = historicalSearchText(query).split(/\s+/).filter(Boolean);
   const matches = jobs.flatMap(job => {
     if (!job.attachments?.length) return [];
-    const location = sourceLocationLabel(history, job.source_location_id, job.source_location);
-    const date = jobDate(job);
+    const { location, siteId, date } = describe(job);
     return job.attachments.flatMap((file, index) => {
-      const text = historicalSearchText([job.source_id, job.number, job.source_location_id, location, date, historicalFileText(file)].join(" "));
+      const text = historicalSearchText([job.source_id, job.number, siteId, location, date, historicalFileText(file)].join(" "));
       if (!words.every(word => text.includes(word))) return [];
       const media = typeof file?.file_type === "string" ? file.file_type.split(";")[0].trim().toLowerCase() : "";
       const photo = media.startsWith("image/") || ((!media || media === "application/octet-stream")
@@ -512,7 +514,7 @@ function CustomerJobFiles({ jobs, history, showJob }: {
       if ((kind === "photos" && !photo) || (kind === "documents" && photo)) return [];
       const available = !!file && (hasRecoveredMedia(file) || !!pendingMediaUrl(file));
       if ((kind === "available" && !available) || (kind === "missing" && available)) return [];
-      return [{ file, index, job, location, date }];
+      return [{ file, index, job, location, siteId, date }];
     });
   });
   const last = Math.max(0, Math.ceil(matches.length / filesPerPage) - 1);
@@ -543,13 +545,13 @@ function CustomerJobFiles({ jobs, history, showJob }: {
       </>}
     </div>
     <div className="grid gap-3 sm:grid-cols-2">
-      {matches.slice(start, start + filesPerPage).map(({ file, index, job, location, date }) => {
+      {matches.slice(start, start + filesPerPage).map(({ file, index, job, location, siteId, date }) => {
         const scope = JSON.stringify([history.source_manifest_sha256, history.source_customer_id, job.source_id]);
         return <div key={JSON.stringify([scope, file?.source_id, index])} className="min-w-0 space-y-1">
           <button type="button" className="min-h-11 text-sm font-medium text-action-primary underline"
             onClick={() => showJob(job, file)}>View job {job.number || job.source_id}</button>
           <p className="break-words text-sm text-content-muted">{dateValue(date)} · {location}</p>
-          <JobLocationIdentity id={job.source_location_id} />
+          <JobLocationIdentity id={siteId} />
           <HistoricalFile file={file} scope={scope} />
         </div>;
       })}
@@ -774,6 +776,10 @@ export function HcpHistoryDetails({
         {browseFiles ? "Show files with each job" : "Browse files across jobs"}
       </Button>}
       {browseFiles && hasFiles && <CustomerJobFiles jobs={siteJobs} history={history}
+        describe={job => ({
+          location: sourceLocationLabel(history, job.source_location_id, job.source_location),
+          siteId: job.source_location_id, date: jobDate(job),
+        })}
         key={JSON.stringify([history.source_customer_id, history.source_manifest_sha256, locationFilter])}
         showJob={(parent, file) => {
           const id = parent.source_id;
