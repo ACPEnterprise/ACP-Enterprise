@@ -249,6 +249,7 @@ class CustomerContact(Base):
         ),
         nullable=False,
     )
+    matches_directory_query: Mapped[bool | None] = query_expression()
     first_name: Mapped[str] = mapped_column(String(100), nullable=False)
     last_name: Mapped[str] = mapped_column(String(100), nullable=False)
     title: Mapped[str | None] = mapped_column(String(150))

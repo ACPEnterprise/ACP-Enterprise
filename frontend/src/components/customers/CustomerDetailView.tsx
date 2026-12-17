@@ -32,6 +32,7 @@ import { PropertyForm } from "./PropertyForm";
 interface CustomerDetailViewProps {
   customerId: string;
   locationId?: string;
+  contactId?: string;
   rosterKey?: string;
   onBack: () => void;
 }
@@ -59,13 +60,13 @@ export function CustomerDetailView(props: CustomerDetailViewProps) {
   return <CustomerRecord key={JSON.stringify([scope, props.customerId, canManage])} {...props} />;
 }
 
-function focusLocation(element: HTMLElement | null) {
+function focusRecord(element: HTMLElement | null) {
   if (!element) return;
   element.focus({ preventScroll: true });
   element.scrollIntoView?.({ block: "center" });
 }
 
-function CustomerRecord({ customerId, locationId, rosterKey, onBack }: CustomerDetailViewProps) {
+function CustomerRecord({ customerId, locationId, contactId, rosterKey, onBack }: CustomerDetailViewProps) {
   const canManage = useHasPermission("COMPANY_CUSTOMER_MANAGE");
   const canReadJobs = useHasPermission("COMPANY_JOB_READ");
   const canManageJobs = useHasPermission("COMPANY_JOB_MANAGE");
@@ -109,6 +110,8 @@ function CustomerRecord({ customerId, locationId, rosterKey, onBack }: CustomerD
   if (customer.id !== customerId) {
     return <Alert variant="danger">The returned record does not match the requested customer.</Alert>;
   }
+  const contactTarget = contactId && customer.contacts.find(row =>
+    row.id === contactId && row.customer_id === customer.id);
   const target = locationId && customer.properties.find(site =>
     site.id === locationId && site.customer_id === customer.id);
   const archived = Boolean(customer.archived_at);
@@ -212,6 +215,11 @@ function CustomerRecord({ customerId, locationId, rosterKey, onBack }: CustomerD
         )}
       </Card>
 
+      {contactId && !contactTarget && (
+        <Alert variant="warning" title="Contact unavailable">
+          This contact is missing from the current record. Check the customer’s other contacts.
+        </Alert>
+      )}
       {locationId && !target && (
         <Alert variant="warning" title="Service location unavailable">
           This location is missing from the current record. Check the address before choosing another site.
@@ -340,9 +348,12 @@ function CustomerRecord({ customerId, locationId, rosterKey, onBack }: CustomerD
         <div className="mt-5 grid gap-3 md:grid-cols-2">
           {customer.properties.map((property) => (
             <article id={`service-location-${property.id}`} key={property.id}
-              ref={target === property ? focusLocation : undefined}
+              ref={target === property ? focusRecord : undefined}
               tabIndex={-1} aria-label={property.nickname || property.address_line_1}
               className="min-w-0 scroll-mt-24 rounded-xl border border-stroke bg-surface-subtle p-4 focus:outline focus:outline-2 focus:outline-focus">
+              {!!property.review_fields?.length && <p className="mb-2 text-sm text-status-warning">
+                Location needs review · {property.review_fields.map(field => field.replaceAll("_", " ")).join(", ")}
+              </p>}
               {property.nickname && <p className="mb-2 break-words font-semibold">{property.nickname}</p>}
               <div className="flex min-w-0 flex-wrap justify-between gap-3"><div className="flex min-w-0 gap-3"><MapPin size={18} className="mt-0.5 shrink-0 text-action-primary" /><div className="min-w-0 break-words"><p className="font-medium">{property.address_line_1}</p>{property.address_line_2 && <p className="text-sm text-content-muted">{property.address_line_2}</p>}<p className="text-sm text-content-muted">{property.city}, {property.state} {property.postal_code}</p></div></div>{property.active !== false && !property.archived_at && property.is_primary && <span className="h-fit rounded-full bg-status-information/15 px-2 py-1 text-xs text-status-information">Primary</span>}</div>
               <p className="mt-3 text-xs text-content-muted">{property.property_type.replaceAll("_", " ")} · {property.sewer_septic ?? "waste system unknown"}</p>
@@ -373,9 +384,16 @@ function CustomerRecord({ customerId, locationId, rosterKey, onBack }: CustomerD
         {customer.contacts.length === 0 && editingContact === null && <p className="mt-5 rounded-xl border border-dashed border-stroke p-5 text-sm text-content-muted">No additional Contacts are linked to this Customer. The Customer's own optional contact fields remain separate.</p>}
         <div className="mt-5 grid gap-3 md:grid-cols-2">
           {customer.contacts.map((contact) => (
-            <article key={contact.id} className="min-w-0 rounded-xl border border-stroke bg-surface-subtle p-4">
-              <div className="flex min-w-0 gap-3"><UserRound size={18} className="mt-0.5 shrink-0 text-action-primary" /><div className="min-w-0 break-words"><p className="font-medium">{contact.first_name} {contact.last_name ?? ""}</p><p className="text-sm text-content-muted">{contact.relationship_or_role ?? "Contact"}</p><p className="mt-2 break-all text-sm text-content-secondary">{contact.phone && <span className="block">Mobile {contact.phone}</span>}{contact.office_phone && <span className="block">Office {contact.office_phone}</span>}{contact.email && <span className="block">{contact.email}</span>}{!contact.phone && !contact.office_phone && !contact.email && "No phone or email"}</p></div></div>
-              <div className="mt-3 flex flex-wrap gap-2 text-xs">{(contact.active === false || contact.archived_at) && <span>Inactive contact</span>}{contact.active !== false && !contact.archived_at && contact.is_preferred && <span className="rounded-full bg-blue-950 px-2 py-1 text-blue-300">Preferred</span>}{contact.active !== false && !contact.archived_at && contact.can_approve_work && <span className="rounded-full bg-emerald-950 px-2 py-1 text-emerald-300">May approve work</span>}</div>
+            <article id={`contact-${contact.id}`} key={contact.id} tabIndex={-1}
+              ref={contactTarget === contact ? focusRecord : undefined}
+              aria-label={[contact.first_name, contact.last_name].filter(Boolean).join(" ")}
+              className="min-w-0 scroll-mt-24 rounded-xl border border-stroke bg-surface-subtle p-4 focus:outline focus:outline-2 focus:outline-focus">
+              {!!contact.review_fields?.length && <p className="mb-2 text-sm text-status-warning">
+                Contact needs review · {contact.review_fields.map(field => field.replaceAll("_", " ")).join(", ")}
+              </p>}
+              <div className="flex min-w-0 gap-3"><UserRound size={18} className="mt-0.5 shrink-0 text-action-primary" /><div className="min-w-0 break-words"><p className="font-medium">{contact.first_name} {contact.last_name ?? ""}</p><p className="text-sm text-content-muted">{[contact.title, contact.relationship_or_role].filter(Boolean).join(" · ") || "Contact"}</p><p className="mt-2 break-all text-sm text-content-secondary">{contact.phone && <span className="block">Mobile {contact.phone}</span>}{contact.office_phone && <span className="block">Office {contact.office_phone}</span>}{contact.email && <span className="block">{contact.email}</span>}{!contact.phone && !contact.office_phone && !contact.email && "No phone or email"}</p></div></div>
+              {contact.notes && <p className="mt-2 whitespace-pre-wrap break-words text-sm">{contact.notes}</p>}
+              <div className="mt-3 flex flex-wrap gap-2 text-xs">{(contact.active === false || contact.archived_at) && <span>Inactive contact</span>}{contact.active !== false && !contact.archived_at && !contact.review_fields?.length && contact.is_preferred && <span className="rounded-full bg-blue-950 px-2 py-1 text-blue-300">Preferred</span>}{contact.active !== false && !contact.archived_at && !contact.review_fields?.length && contact.can_approve_work && <span className="rounded-full bg-emerald-950 px-2 py-1 text-emerald-300">May approve work</span>}</div>
               {canManage && !archived && !contact.archived_at && <button type="button" onClick={() => setEditingContact(contact)} className="mt-3 text-sm text-action-primary">Edit contact</button>}
             </article>
           ))}

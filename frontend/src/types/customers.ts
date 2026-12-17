@@ -61,6 +61,7 @@ export interface CustomerSummary extends CustomerInput {
   archived_at: string | null;
   primary_location?: CustomerProperty;
   matching_locations?: CustomerProperty[];
+  matching_contacts?: Pick<CustomerContact, "id" | "customer_id" | "first_name" | "last_name" | "title" | "relationship_or_role" | "active">[];
 }
 
 export interface CustomerSearchCriteria {
@@ -102,6 +103,7 @@ export interface CustomerPropertyInput {
 }
 
 export interface CustomerProperty extends CustomerPropertyInput {
+  review_fields?: string[];
   id: string;
   customer_id: string;
   created_at: string;
@@ -110,6 +112,8 @@ export interface CustomerProperty extends CustomerPropertyInput {
 }
 
 export interface CustomerContactInput {
+  title?: string | null;
+  notes?: string | null;
   active?: boolean;
   office_phone?: string | null;
   first_name: string;
@@ -122,6 +126,7 @@ export interface CustomerContactInput {
 }
 
 export interface CustomerContact extends CustomerContactInput {
+  review_fields?: string[];
   id: string;
   customer_id: string;
   created_at: string;
@@ -234,6 +239,7 @@ export function serviceLocationLabel(site: CustomerProperty) {
 export function serviceLocationsForWork(customer: CustomerDetail | undefined, customerId: string) {
   if (!customer || customer.archived_at || customer.id !== customerId) return [];
   return customer.properties.filter((location) =>
-    location.customer_id === customerId && location.active !== false && !location.archived_at,
+    location.customer_id === customerId && location.active !== false && !location.archived_at
+    && !location.review_fields?.some(field => ["address", "city", "state", "postal_code", "country"].includes(field)),
   );
 }

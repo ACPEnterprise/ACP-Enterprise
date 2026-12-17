@@ -47,7 +47,7 @@ class CustomerDetailService:
 
         contacts = sorted(customer.contacts, key=self._contact_sort_key)
         locations = sorted(customer.locations, key=self._location_sort_key)
-        preferred_contact = self.preferred_contact(
+        preferred_contact = self.effective_contact(
             customer.primary_contact, contacts, customer_id=customer.id
         )
         customer_response = CustomerResponse.model_validate(customer)
@@ -78,11 +78,7 @@ class CustomerDetailService:
             secondary_phone=customer.secondary_phone,
             email=customer.email,
             is_vip=customer.is_vip,
-            preferred_contact=(
-                ContactResponse.model_validate(preferred_contact)
-                if preferred_contact is not None
-                else None
-            ),
+            preferred_contact=preferred_contact,
             contacts=[ContactResponse.model_validate(contact) for contact in contacts],
             locations=location_responses,
             active_service_locations=[
@@ -128,6 +124,22 @@ class CustomerDetailService:
                 updated_at=customer.updated_at,
             ),
         )
+
+    @classmethod
+    def effective_contact(
+        cls,
+        primary_contact: CustomerContact | None,
+        contacts: list[CustomerContact],
+        *,
+        customer_id: UUID,
+    ) -> ContactResponse | None:
+        selected = cls.preferred_contact(
+            primary_contact, contacts, customer_id=customer_id
+        )
+        if selected is None:
+            return None
+        response = ContactResponse.model_validate(selected)
+        return None if response.review_fields else response
 
     @staticmethod
     def preferred_contact(

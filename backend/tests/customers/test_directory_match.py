@@ -40,7 +40,7 @@ def test_matches(query, ids):
         )
         db.executescript("""
         CREATE TABLE customers (id, company_id, customer_number, display_name, legal_name, business_name, email, normalized_email, first_name,last_name,normalized_name,normalized_primary_phone,normalized_secondary_phone);
-        CREATE TABLE customer_contacts(customer_id,first_name,last_name,email,normalized_email,normalized_phone,normalized_office_phone);
+        CREATE TABLE customer_contacts(customer_id,first_name,last_name,email,normalized_email,normalized_phone,normalized_office_phone,title,relationship_or_role);
         CREATE TABLE service_locations(customer_id,address_line_1,address_line_2,city,postal_code,normalized_address,nickname);
         INSERT INTO customers (id,company_id,customer_number,first_name,last_name,normalized_name,email,normalized_primary_phone,normalized_secondary_phone) VALUES
           (1,1,'AB1','María','Chen','maria chen','dispatch1@example.org','+17275550123','8135550456'),
@@ -85,6 +85,29 @@ async def test_directory_returns_only_matching_sites_without_changing_primary():
                 is_vip=True,
             )
             db.add(customer)
+            db.add(
+                CustomerContact(
+                    customer_id=customer.id,
+                    first_name="Jess",
+                    last_name="Smith",
+                    title="Site lead",
+                    relationship_or_role="Tenant",
+                    office_phone="7275550125",
+                    normalized_office_phone="+17275550125",
+                    is_preferred=True,
+                    email="invalid address",
+                    notes="private contact note",
+                )
+            )
+            db.add(
+                CustomerContact(
+                    customer_id=customer.id,
+                    first_name="Lee",
+                    last_name="Smith",
+                    active=False,
+                    email="former@example.com",
+                )
+            )
             for index, nickname in enumerate(("Home", "Pump house", "Old pump house")):
                 db.add(
                     ServiceLocation(
@@ -128,3 +151,24 @@ async def test_directory_returns_only_matching_sites_without_changing_primary():
         assert await lookup("0 Lake Rd, Unit 0") == [("Home", True)]
         assert await lookup("West") == []
         assert await lookup(None) == []
+        for term, names in (
+            ("Smith", ["Jess", "Lee"]),
+            ("(727) 555-0125", ["Jess"]),
+            ("tenant", ["Jess"]),
+            ("site lead", ["Jess"]),
+            ("former@example.com", ["Lee"]),
+            ("West", []),
+        ):
+            result = await search_customers(
+                CustomerSearchQuery(query=term), context, session
+            )
+            (item,) = result.items
+            assert item.preferred_contact is None
+            assert [row.first_name for row in item.matching_contacts] == names
+            assert all(row.customer_id == customer.id for row in item.matching_contacts)
+            assert all(
+                row.active == (row.first_name == "Jess")
+                for row in item.matching_contacts
+            )
+            assert "private contact note" not in result.model_dump_json()
+            assert "invalid address" not in result.model_dump_json()

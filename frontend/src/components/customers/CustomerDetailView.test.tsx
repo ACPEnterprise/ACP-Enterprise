@@ -126,6 +126,47 @@ describe("CustomerDetailView", () => {
     expect(update).toHaveBeenCalledWith({ internal_notes: "Authoritative customer context updated" }, expect.anything());
   });
 
+  it("opens the exact contact and saves only the edited notes", async () => {
+    const updateContact = vi.fn();
+    const contact = { customer_id: customer.id, id: "lead", first_name: "Jess", last_name: "Smith",
+      title: "Site lead", relationship_or_role: "Tenant", notes: "Call first", active: true,
+      phone: null, office_phone: "7275550125", email: null, is_preferred: false, can_approve_work: false };
+    vi.mocked(customerHooks.useCustomerDetail).mockReturnValue({
+      data: { ...customer, contacts: [contact] },
+    } as never);
+    const existing = vi.mocked(customerHooks.useCustomerMutations).getMockImplementation()?.(customer.id);
+    vi.mocked(customerHooks.useCustomerMutations).mockReturnValue({ ...existing, updateContact: mutation(updateContact) } as never);
+    render(<CustomerDetailView customerId={customer.id} contactId="lead" onBack={vi.fn()} />);
+    expect(screen.getByRole("article", { name: "Jess Smith" })).toHaveFocus();
+    expect(screen.getByText("Site lead · Tenant")).toBeVisible();
+    expect(screen.getByText("Call first")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Edit contact" }));
+    expect(screen.getByLabelText("Job title")).toHaveValue("Site lead");
+    await userEvent.type(screen.getByLabelText("Contact notes"), " after noon");
+    await userEvent.click(screen.getByRole("button", { name: "Save contact" }));
+    expect(updateContact).toHaveBeenCalledWith({ contactId: "lead", input: { notes: "Call first after noon" } }, expect.anything());
+  });
+
+  it("keeps flagged contact and site evidence readable without offering the incomplete site for work", () => {
+    permissions.add("COMPANY_JOB_READ");
+    permissions.add("COMPANY_JOB_MANAGE");
+    vi.mocked(customerHooks.useCustomerDetail).mockReturnValue({
+      data: { ...customer, contacts: [{ id: "lead", customer_id: customer.id, first_name: "Jess", last_name: "Smith",
+        review_fields: ["mobile_phone"], phone: "ext 12", is_preferred: true, can_approve_work: true }],
+        properties: ["bad", "good"].map(id => ({ id, customer_id: customer.id, address_line_1: id,
+          property_type: "unknown", review_fields: id === "bad" ? ["city"] : [],
+        })),
+      },
+    } as never);
+    render(<MemoryRouter><CustomerDetailView customerId={customer.id} contactId="missing" onBack={vi.fn()} /></MemoryRouter>);
+    expect(screen.getByText("Contact unavailable")).toBeVisible();
+    expect(screen.getByText(/Contact needs review · mobile phone/)).toBeVisible();
+    expect(screen.queryByText("May approve work")).toBeNull();
+    expect(screen.getByText(/Location needs review · city/)).toBeVisible();
+    expect(screen.getByRole("link", { name: "Create Job for this Location" })).toHaveAttribute("href",
+      "/jobs?create=1&customerId=customer-1&locationId=good");
+  });
+
   it("focuses the requested site after loading and reports a missing target without hiding the record", () => {
     const view = (locationId: string) => <CustomerDetailView customerId={customer.id} locationId={locationId} onBack={vi.fn()} />;
     vi.mocked(customerHooks.useCustomerDetail).mockReturnValue({ isLoading: true } as never);

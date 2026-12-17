@@ -89,12 +89,18 @@ function recordArray(value: unknown): CustomerResponseRecord[] {
     : [];
 }
 
+function reviewFields(record: CustomerResponseRecord): string[] {
+  return Array.isArray(record.review_fields)
+    ? record.review_fields.filter((value): value is string => typeof value === "string")
+    : [];
+}
+
 function preferredContact(
   customer: CustomerResponseRecord,
 ): CustomerResponseRecord | null {
   const explicit = recordValue(customer.preferred_contact);
   const eligible = (contact: CustomerResponseRecord) =>
-    contact.active !== false && !contact.archived_at
+    contact.active !== false && !contact.archived_at && !reviewFields(contact).length
     && (contact.customer_id === undefined || contact.customer_id === customer.id);
   if (explicit) {
     if (explicit.customer_id !== undefined && explicit.customer_id !== customer.id) {
@@ -124,9 +130,10 @@ function normalizeContact(contact: CustomerResponseRecord): CustomerContact {
     customer_id: stringValue(contact.customer_id),
     first_name: stringValue(contact.first_name, "Unknown"),
     last_name: optionalString(contact.last_name),
-    relationship_or_role: optionalString(
-      contact.relationship_or_role ?? contact.title,
-    ),
+    title: optionalString(contact.title),
+    notes: optionalString(contact.notes),
+    relationship_or_role: optionalString(contact.relationship_or_role),
+    review_fields: reviewFields(contact),
     active: contact.active !== false,
     phone: optionalString(contact.mobile_phone ?? contact.phone),
     office_phone: optionalString(contact.office_phone),
@@ -144,6 +151,7 @@ function normalizeProperty(property: CustomerResponseRecord): CustomerProperty {
   return {
     id: stringValue(property.id),
     active: property.active !== false,
+    review_fields: reviewFields(property),
     customer_id: stringValue(property.customer_id),
     address_line_1: stringValue(property.address_line_1 ?? property.address),
     address_line_2: optionalString(property.address_line_2),
@@ -209,6 +217,9 @@ function normalizeCustomerSummary(
       ? normalizeProperty(primary)
       : undefined,
     matching_locations: matching,
+    matching_contacts: recordArray(customer.matching_contacts)
+      .filter(row => row.customer_id === customer.id && typeof row.id === "string" && /^[a-zA-Z0-9_-]+$/.test(row.id))
+      .map(normalizeContact),
   };
 }
 
@@ -273,6 +284,7 @@ function normalizeCustomerDetail(
     throw new Error("Customer identity mismatch");
   }
   const summary = normalizeCustomerSummary(customer);
+  const preferredId = preferredContact(customer)?.id;
   const locations = Array.isArray(customer.properties)
     ? recordArray(customer.properties)
     : recordArray(customer.locations);
@@ -290,7 +302,10 @@ function normalizeCustomerDetail(
     primary_phone: customer.primary_phone === null ? "" : summary.primary_phone,
     email: customer.email === null ? null : summary.email,
     properties: locations.map(normalizeProperty),
-    contacts: recordArray(customer.contacts).map(normalizeContact),
+    contacts: recordArray(customer.contacts).map((record) => ({
+      ...normalizeContact(record),
+      is_preferred: Boolean(preferredId && record.id === preferredId),
+    })),
     source_lineage: recordArray(customer.source_lineage).map((identity) => ({
       source_system: stringValue(identity.source_system),
       source_customer_id: stringValue(identity.source_customer_id),
@@ -452,6 +467,12 @@ export async function checkCustomerDuplicates(
   return response.data.matches.map(normalizeDuplicateMatch);
 }
 
+function confirmChild(record: CustomerResponseRecord, customerId: string, expectedId?: string) {
+  if (record.customer_id !== customerId || !record.id || (expectedId !== undefined && record.id !== expectedId)) {
+    throw new Error("Customer record confirmation mismatch");
+  }
+}
+
 export async function addCustomerProperty(
   customerId: string,
   input: CustomerPropertyInput,
@@ -460,6 +481,7 @@ export async function addCustomerProperty(
     `/api/v1/customers/${customerId}/locations`,
     propertyPayload(input),
   );
+  confirmChild(response.data, customerId);
   return normalizeProperty(response.data);
 }
 
@@ -472,6 +494,7 @@ export async function updateCustomerProperty(
     `/api/v1/customers/${customerId}/locations/${propertyId}`,
     propertyPayload(input),
   );
+  confirmChild(response.data, customerId, propertyId);
   return normalizeProperty(response.data);
 }
 
@@ -483,6 +506,7 @@ export async function addCustomerContact(
     `/api/v1/customers/${customerId}/contacts`,
     contactPayload(input),
   );
+  confirmChild(response.data, customerId);
   return normalizeContact(response.data);
 }
 
@@ -495,6 +519,7 @@ export async function updateCustomerContact(
     `/api/v1/customers/${customerId}/contacts/${contactId}`,
     contactPayload(input),
   );
+  confirmChild(response.data, customerId, contactId);
   return normalizeContact(response.data);
 }
 
@@ -506,6 +531,9 @@ export async function addCustomerNote(
     `/api/v1/customers/${customerId}/notes`,
     { body },
   );
+  if (!response.data.id || response.data.customer_id !== customerId) {
+    throw new Error("Customer note confirmation mismatch");
+  }
   return response.data;
 }
 
@@ -519,6 +547,8 @@ function contactPayload(
     if (!input.last_name?.trim()) throw new Error("Enter the contact’s last name.");
     payload.last_name = input.last_name.trim();
   }
+  if (input.title !== undefined) payload.title = input.title;
+  if (input.notes !== undefined) payload.notes = input.notes;
   if (input.office_phone !== undefined) payload.office_phone = input.office_phone;
   if (input.relationship_or_role !== undefined) {
     payload.relationship_or_role = input.relationship_or_role;

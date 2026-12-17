@@ -10,7 +10,7 @@ import {
   useCustomerMutations,
   useCustomerSearch,
 } from "../../hooks/useCustomers";
-import { customerDetailPath, customerLocationPath } from "../../routing/paths";
+import { customerContactPath, customerDetailPath, customerLocationPath } from "../../routing/paths";
 import { serviceLocationLabel, type CustomerInput, type DuplicateMatch } from "../../types/customers";
 import { Alert, Button, Card, EmptyState, Input, Spinner } from "../../ui";
 import { ArchivedCustomerRow } from "./ArchivedCustomerRow";
@@ -124,7 +124,7 @@ function CustomerDirectory({ scope }: { scope: string }) {
           <Button type="submit" variant="primary">Search</Button>
         </form>
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          <span className="text-xs text-content-muted">Search name, phone, email, address, location nickname, or Customer number.</span>
+          <span className="text-xs text-content-muted">Search by name, phone, email, contact role, address, location nickname, or customer number.</span>
           <details className="relative">
             <summary className="cursor-pointer text-xs font-semibold text-action-primary">More filters</summary>
             <div className="absolute left-0 z-10 mt-2 grid min-w-64 gap-2 rounded-lg border border-stroke bg-surface p-3 shadow-lg">
@@ -147,6 +147,20 @@ function CustomerDirectory({ scope }: { scope: string }) {
       <div className="min-w-0"><div className="flex min-w-0 items-center gap-2"><p className="truncate font-semibold text-content">{customer.display_name || customer.business_name || `${customer.first_name ?? ""} ${customer.last_name ?? ""}`.trim() || "Name unavailable"}</p>{customer.is_vip && <Star size={15} className="shrink-0 fill-amber-400 text-amber-400" />}</div><p className="mt-1 truncate text-xs text-content-muted">{customer.customer_number || "Number unavailable"} · {customer.customer_type}</p></div>
         <p className="truncate text-sm text-content-secondary">{customer.primary_location ? `${[customer.primary_location.address_line_1, customer.primary_location.address_line_2].filter(Boolean).join(", ")}, ${customer.primary_location.city}, ${customer.primary_location.state} ${customer.primary_location.postal_code}` : "Location unavailable"}</p><p className="truncate text-sm text-content-secondary">{customer.primary_phone || "No phone"}</p><p className="truncate text-sm text-content-muted">{customer.email ?? "No email"}</p><span className={`w-fit rounded-full px-2.5 py-1 text-xs ${customer.archived_at || customer.status === "inactive" ? "bg-status-warning/15 text-status-warning" : "bg-status-success/15 text-status-success"}`}>{customer.archived_at ? "archived" : customer.status.replaceAll("_", " ")}</span>
       </Link>
+      {!!customer.matching_contacts?.length && (
+        <ul aria-label="Matching contacts" className="mx-3 mb-3 divide-y divide-stroke rounded-lg bg-surface-subtle">
+          {customer.matching_contacts.map(contact => (
+            <li key={contact.id}>
+              <Link to={customerContactPath(customer.id, contact.id)} state={{ rosterKey: location.key }}
+                className="block min-h-11 break-words px-3 py-3 text-sm text-action-primary underline">
+                {contact.active === false ? "Inactive contact" : "Matching contact"} · {[
+                  [contact.first_name, contact.last_name].filter(Boolean).join(" "), contact.title, contact.relationship_or_role,
+                ].filter(Boolean).join(" · ")}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
       {!!customer.matching_locations?.length && (
         <ul aria-label="Matching service locations" className="mx-3 mb-3 divide-y divide-stroke rounded-lg bg-surface-subtle">
           {customer.matching_locations.map(site => (

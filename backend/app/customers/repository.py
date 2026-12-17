@@ -41,6 +41,37 @@ def _location_match(query: str):
     return or_(*locations)
 
 
+def _phone_digits(raw: str) -> str | None:
+    if not all(char.isdecimal() or char in " +().-" for char in raw):
+        return None
+    digits = "".join(char for char in raw if char.isdecimal())
+    if len(digits) == 11 and digits.startswith("1"):
+        digits = digits[1:]
+    return digits if len(digits) >= 3 else None
+
+
+def _contact_match(query: str):
+    raw = query.strip()
+    matches = [
+        column.icontains(raw, autoescape=True)
+        for column in (
+            func.concat_ws(" ", CustomerContact.first_name, CustomerContact.last_name),
+            CustomerContact.normalized_email,
+            CustomerContact.email,
+            CustomerContact.title,
+            CustomerContact.relationship_or_role,
+        )
+    ]
+    if digits := _phone_digits(raw):
+        matches.extend(
+            (
+                CustomerContact.normalized_mobile_phone.contains(digits),
+                CustomerContact.normalized_office_phone.contains(digits),
+            )
+        )
+    return or_(*matches)
+
+
 def _directory_match(query: str):
     """Match native and migrated identities without interpreting address digits as phones."""
     raw = query.strip()
@@ -60,39 +91,22 @@ def _directory_match(query: str):
             func.concat_ws(" ", Customer.first_name, Customer.last_name),
         )
     ]
-    contacts = [
-        contains(
-            func.concat_ws(" ", CustomerContact.first_name, CustomerContact.last_name)
-        ),
-        contains(CustomerContact.normalized_email),
-        contains(CustomerContact.email),
-    ]
     normalized = normalize_search_text(raw)
     if normalized and not any(char in raw for char in "%_@"):
         customer.append(Customer.normalized_name.contains(normalized, autoescape=True))
-    if all(char.isdecimal() or char in " +().-" for char in raw):
-        digits = "".join(char for char in raw if char.isdecimal())
-        if len(digits) == 11 and digits.startswith("1"):
-            digits = digits[1:]
-        if len(digits) >= 3:
-            customer.extend(
-                column.contains(digits)
-                for column in (
-                    Customer.normalized_primary_phone,
-                    Customer.normalized_secondary_phone,
-                )
+    if digits := _phone_digits(raw):
+        customer.extend(
+            (
+                Customer.normalized_primary_phone.contains(digits),
+                Customer.normalized_secondary_phone.contains(digits),
             )
-            contacts.extend(
-                column.contains(digits)
-                for column in (
-                    CustomerContact.normalized_mobile_phone,
-                    CustomerContact.normalized_office_phone,
-                )
-            )
+        )
     return or_(
         *customer,
         exists(
-            select(1).where(CustomerContact.customer_id == Customer.id, or_(*contacts))
+            select(1).where(
+                CustomerContact.customer_id == Customer.id, _contact_match(raw)
+            )
         ),
         exists(
             select(1).where(
@@ -307,9 +321,13 @@ class CustomerRepository:
             )
         )
 
+        contacts = selectinload(Customer.contacts)
         locations = selectinload(Customer.locations)
         if criteria.query and criteria.query.strip():
             filters.append(_directory_match(criteria.query))
+            contacts = contacts.with_expression(
+                CustomerContact.matches_directory_query, _contact_match(criteria.query)
+            )
             locations = locations.with_expression(
                 ServiceLocation.matches_directory_query, _location_match(criteria.query)
             )
@@ -355,7 +373,7 @@ class CustomerRepository:
                     select(Customer)
                     .options(
                         joinedload(Customer.primary_contact),
-                        selectinload(Customer.contacts),
+                        contacts,
                         locations,
                     )
                     .execution_options(populate_existing=True)
@@ -436,9 +454,12 @@ class CustomerRepository:
                 )
             ).all()
         )
-        for record in records:
-            if record.id != exclude_id:
-                record.is_preferred = False
+        demoted = [record for record in records if record.id != exclude_id]
+        for record in demoted:
+            record.is_preferred = False
+        if demoted:
+            # Release the partial unique index before the ORM orders updates by ID.
+            await session.flush()
 
     @staticmethod
     async def get_location(

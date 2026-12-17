@@ -10,6 +10,7 @@ export function CustomerDetailRoute() {
   const navigate = useNavigate();
   const { state, hash } = useLocation();
   const rosterKey = state?.rosterKey;
+  const contactId = hash.match(/^#contact-([a-zA-Z0-9_-]+)$/)?.[1];
   const locationId = hash.match(/^#service-location-([a-zA-Z0-9_-]+)$/)?.[1];
   const [searchParams] = useSearchParams();
   const returnTo = schedulingReturnPath(searchParams.get("returnTo"));
@@ -45,6 +46,7 @@ export function CustomerDetailRoute() {
       <CustomerDetailView
         customerId={customerId}
         locationId={locationId}
+        contactId={contactId}
         rosterKey={typeof rosterKey === "string" ? rosterKey : undefined}
         onBack={() => searchParams.has("returnTo")
           ? navigate(returnTo)

@@ -4,6 +4,8 @@ import { normalizeCustomerSource } from "../types/customers";
 import { apiClient } from "./client";
 import {
   addCustomerContact,
+  addCustomerNote,
+  updateCustomerContact,
   addCustomerProperty,
   admitCustomerCleanMajority,
   createCustomer,
@@ -345,6 +347,47 @@ describe("customer response normalization", () => {
 });
 
 describe("customer ownership", () => {
+  it("keeps title, role and notes separate and only sends requested contact changes", async () => {
+    const contact = { customer_id: "customer-1", id: "c", title: "Manager", notes: "Call first", relationship_or_role: null };
+    const patch = vi.spyOn(apiClient, "patch").mockResolvedValueOnce({ data: contact } as never);
+    expect(await updateCustomerContact("customer-1", "c", { notes: "Call first" })).toMatchObject(contact);
+    expect(patch).toHaveBeenCalledWith("/api/v1/customers/customer-1/contacts/c", { notes: "Call first" });
+  });
+
+  it("rejects unrelated contact, site and note receipts", async () => {
+    vi.spyOn(apiClient, "patch").mockResolvedValue({
+      data: { id: "other", customer_id: "customer-1" },
+    } as never);
+    vi.spyOn(apiClient, "post").mockResolvedValueOnce({
+      data: { id: "n", customer_id: "other" },
+    } as never);
+    await expect(updateCustomerContact("customer-1", "c", { title: null })).rejects.toThrow(/confirmation mismatch/);
+    await expect(updateCustomerProperty("customer-1", "l", { nickname: null })).rejects.toThrow(/confirmation mismatch/);
+    await expect(addCustomerNote("customer-1", "Test")).rejects.toThrow(/confirmation mismatch/);
+  });
+
+  it("uses the selected primary contact when older preference flags disagree", async () => {
+    const primary = { id: "primary", customer_id: "customer-1", is_preferred: false };
+    vi.spyOn(apiClient, "get").mockResolvedValueOnce({ data: {
+      ...customerResponse, preferred_contact: primary,
+      contacts: [primary, { ...primary, id: "other", is_preferred: true }],
+    } } as never);
+    const customer = await getCustomer("customer-1");
+    expect(customer.contacts.map((contact) => contact.is_preferred)).toEqual([true, false]);
+  });
+
+  it("discards unrelated contact matches and withholds flagged preferred recipients", async () => {
+    const siteLead = { id: "lead", customer_id: "customer-1", first_name: "Jess", title: "Site lead" };
+    vi.spyOn(apiClient, "get").mockResolvedValue({ data: { items: [{
+      ...customerResponse, primary_phone: null, email: null,
+      preferred_contact: { ...siteLead, mobile_phone: "ext 12", review_fields: ["mobile_phone"] },
+      matching_contacts: [siteLead, { ...siteLead, id: "elsewhere", customer_id: "other" }],
+    }] } } as never);
+    const { items } = await searchCustomers({ query: "Site lead", page: 1, page_size: 20 });
+    expect(items[0]?.primary_phone).toBe("");
+    expect(items[0]?.matching_contacts).toEqual([expect.objectContaining(siteLead)]);
+  });
+
   it.each(["contacts", "locations", "note_history"])("holds conflicting %s", async (field) => {
     vi.spyOn(apiClient, "get").mockResolvedValue({
       data: { ...customerResponse, [field]: [{ customer_id: "other" }] },

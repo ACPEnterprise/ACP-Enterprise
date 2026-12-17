@@ -1,6 +1,8 @@
 export const customersPath = () => "/customers";
 export const customerDetailPath = (customerId: string) =>
   `/customers/${customerId}`;
+export const customerContactPath = (customerId: string, contactId: string) =>
+  `${customerDetailPath(customerId)}#contact-${contactId}`;
 export const customerLocationPath = (customerId: string, locationId: string) =>
   `${customerDetailPath(customerId)}#service-location-${locationId}`;
 

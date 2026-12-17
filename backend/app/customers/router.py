@@ -2,6 +2,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
+from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.customers.detail import customer_detail_service
@@ -31,6 +32,7 @@ from app.customers.schemas import (
     CustomerNoteCreate,
     CustomerNoteResponse,
     CustomerResponse,
+    CustomerSearchContactResponse,
     CustomerSearchItem,
     CustomerSearchLocationResponse,
     CustomerSearchQuery,
@@ -200,7 +202,7 @@ async def search_customers(
     )
     items: list[CustomerSearchItem] = []
     for record in records:
-        preferred_contact = customer_detail_service.preferred_contact(
+        preferred_contact = customer_detail_service.effective_contact(
             record.primary_contact, record.contacts, customer_id=record.id
         )
         customer = CustomerResponse.model_validate(record)
@@ -239,11 +241,25 @@ async def search_customers(
         items.append(
             CustomerSearchItem(
                 **customer.model_dump(),
-                preferred_contact=(
-                    ContactResponse.model_validate(preferred_contact)
-                    if preferred_contact is not None
-                    else None
-                ),
+                preferred_contact=preferred_contact,
+                matching_contacts=[
+                    CustomerSearchContactResponse(
+                        id=contact.id,
+                        customer_id=record.id,
+                        first_name=contact.first_name,
+                        last_name=contact.last_name,
+                        title=contact.title,
+                        relationship_or_role=contact.relationship_or_role,
+                        active=contact.active and contact.archived_at is None,
+                    )
+                    for contact in sorted(
+                        record.contacts,
+                        key=lambda row: (row.last_name, row.first_name, row.id),
+                    )
+                    if criteria.query
+                    and contact.customer_id == record.id
+                    and contact.matches_directory_query
+                ],
                 primary_phone=record.primary_phone,
                 secondary_phone=record.secondary_phone,
                 email=record.email,
@@ -412,6 +428,11 @@ async def update_contact(
             contact_id=contact_id,
             data=data,
         )
+    except ValidationError as error:
+        raise HTTPException(
+            status_code=422,
+            detail="Check the contact fields and active status before saving.",
+        ) from error
     except CustomerError as error:
         raise not_found(error) from error
     return ContactResponse.model_validate(record)
@@ -471,6 +492,11 @@ async def update_location(
             location_id=location_id,
             data=data,
         )
+    except ValidationError as error:
+        raise HTTPException(
+            status_code=422,
+            detail="Check the location fields and active status before saving.",
+        ) from error
     except CustomerError as error:
         raise not_found(error) from error
     return ServiceLocationResponse.model_validate(record)

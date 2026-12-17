@@ -478,7 +478,7 @@ class CustomerService:
                 }
             )
             validated = candidate.model_dump()
-            if validated["is_preferred"]:
+            if changes.get("is_preferred"):
                 await CustomerRepository.clear_preferred_contacts(
                     session, customer_id=customer.id, exclude_id=contact.id
                 )
@@ -505,12 +505,16 @@ class CustomerService:
                     if contact.office_phone
                     else None
                 )
-            if contact.is_preferred and contact.active:
-                customer.primary_contact_id = contact.id
-            elif customer.primary_contact_id == contact.id:
-                customer.primary_contact_id = None
-                contact.is_preferred = False
-                if "is_preferred" not in changed_fields:
+            if "is_preferred" in changes:
+                previous = customer.primary_contact_id
+                if contact.is_preferred and contact.active:
+                    customer.primary_contact_id = contact.id
+                elif previous == contact.id:
+                    customer.primary_contact_id = None
+                if (
+                    previous != customer.primary_contact_id
+                    and "is_preferred" not in changed_fields
+                ):
                     changed_fields.append("is_preferred")
             if changed_fields:
                 contact.updated_at = utc_now()

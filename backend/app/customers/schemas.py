@@ -4,7 +4,15 @@ from math import ceil
 from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    computed_field,
+    field_validator,
+    model_validator,
+)
 
 from app.customers.normalization import normalize_email, normalize_phone, optional_text
 
@@ -217,13 +225,17 @@ class ContactUpdate(StrictSchema):
 
     @field_validator("first_name", "last_name")
     @classmethod
-    def clean_name(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        cleaned = value.strip()
-        if not cleaned:
+    def clean_name(cls, value: str | None) -> str:
+        if value is None or not value.strip():
             raise ValueError("Contact names are required.")
-        return cleaned
+        return value.strip()
+
+    @field_validator("active", "is_preferred", "can_approve_work")
+    @classmethod
+    def required_flag(cls, value: bool | None) -> bool:
+        if value is None:
+            raise ValueError("A contact flag cannot be null.")
+        return value
 
     @field_validator(
         "title",
@@ -358,22 +370,71 @@ class ServiceLocationUpdate(StrictSchema):
         return cleaned
 
 
-class ContactResponse(ContactCreate):
+class StoredCustomerChild(StrictSchema):
+    """Keep stored evidence readable even if it fails current input rules."""
+
     model_config = ConfigDict(from_attributes=True, extra="forbid")
     id: UUID
     customer_id: UUID
     created_at: datetime
     archived_at: datetime | None = None
     updated_at: datetime
+    active: bool
+
+    def _review_fields(self, schema: type[StrictSchema]) -> list[str]:
+        try:
+            schema.model_validate(self, from_attributes=True)
+        except ValidationError as error:
+            return sorted(
+                {
+                    str(issue["loc"][0]) if issue["loc"] else "record"
+                    for issue in error.errors(include_input=False)
+                }
+            )
+        return []
 
 
-class ServiceLocationResponse(ServiceLocationCreate):
-    model_config = ConfigDict(from_attributes=True, extra="forbid")
-    id: UUID
-    customer_id: UUID
-    created_at: datetime
-    archived_at: datetime | None = None
-    updated_at: datetime
+class ContactResponse(StoredCustomerChild):
+    first_name: str
+    last_name: str
+    title: str | None = None
+    email: str | None = None
+    mobile_phone: str | None = None
+    office_phone: str | None = None
+    is_preferred: bool
+    notes: str | None = None
+    relationship_or_role: str | None = None
+    can_approve_work: bool
+
+    @computed_field
+    @property
+    def review_fields(self) -> list[str]:
+        return self._review_fields(ContactCreate)
+
+
+class ServiceLocationResponse(StoredCustomerChild):
+    nickname: str | None = None
+    address: str
+    address_line_2: str | None = None
+    city: str
+    state: str
+    postal_code: str
+    country: str
+    gps_latitude: float | None = None
+    gps_longitude: float | None = None
+    billing_address_override: bool
+    gate_code: str | None = None
+    property_notes: str | None = None
+    property_type: str | None = None
+    gate_access_instructions: str | None = None
+    water_shutoff_location: str | None = None
+    sewer_septic: str | None = None
+    is_primary: bool
+
+    @computed_field
+    @property
+    def review_fields(self) -> list[str]:
+        return self._review_fields(ServiceLocationCreate)
 
 
 class CustomerResponse(CustomerCreate):
@@ -508,6 +569,16 @@ class CustomerSearchLocationResponse(StrictSchema):
     postal_code: str
 
 
+class CustomerSearchContactResponse(StrictSchema):
+    id: UUID
+    customer_id: UUID
+    first_name: str
+    last_name: str
+    title: str | None
+    relationship_or_role: str | None
+    active: bool
+
+
 class CustomerSearchItem(CustomerResponse):
     """Roster projection with authoritative effective-contact context."""
 
@@ -517,6 +588,7 @@ class CustomerSearchItem(CustomerResponse):
     email: str | None
     is_vip: bool
     primary_location: CustomerSearchLocationResponse | None = None
+    matching_contacts: list[CustomerSearchContactResponse] = Field(default_factory=list)
     matching_locations: list[CustomerSearchLocationResponse] = Field(
         default_factory=list
     )

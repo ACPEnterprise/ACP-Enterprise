@@ -27,7 +27,7 @@ function render(ui: ReactElement) {
 }
 
 vi.mock("./CustomerDetailView", () => ({
-  CustomerDetailView: ({ onBack, locationId }: {onBack: () => void; locationId?: string}) => <button data-site={locationId} onClick={onBack}>Return to results</button>,
+  CustomerDetailView: ({ onBack, locationId, contactId }: {onBack: () => void; locationId?: string; contactId?: string}) => <button data-contact={contactId} data-site={locationId} onClick={onBack}>Return to results</button>,
 }));
 vi.mock("../../hooks/useCustomers");
 vi.mock("../../features/administration/hooks");
@@ -215,6 +215,30 @@ describe("CustomerManagement", () => {
     expect(screen.getByText("Richard Ratliff", { exact: true }).closest("a")).toHaveAttribute("href", "/customers/customer-migrated");
     expect(screen.getByRole("link", { name: /Richard Ratliff HVAC/ })).toHaveAttribute("href", "/customers/customer-native");
     expect(screen.queryByText(/Legacy|Historical HCP|Imported Customers/)).not.toBeInTheDocument();
+  });
+
+  it("links a matching inactive contact and restores the contact search", async () => {
+    permissions.add("COMPANY_CUSTOMER_READ");
+    const user = userEvent.setup();
+    vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({ data: {
+      items: [{ id: "cust", display_name: "West", status: "active", matching_contacts: [
+        { id: "lead", active: false, first_name: "Jess", last_name: "Smith", title: "Site lead" },
+      ] }], total_count: 1, page: 1, page_size: 20, total_pages: 1,
+    } } as never);
+    render(<MemoryRouter initialEntries={["/customers"]}>
+      <Routes>
+        <Route path="/customers" element={<CustomerManagement />} />
+        <Route path="/customers/:customerId" element={<CustomerDetailRoute />} />
+      </Routes>
+    </MemoryRouter>);
+    await user.type(screen.getByLabelText("Search customers"), "Jess");
+    await user.click(screen.getByRole("button", { name: "Search" }));
+    const link = screen.getByRole("link", { name: /Inactive contact.*Jess Smith.*Site lead/ });
+    expect(link).toHaveAttribute("href", "/customers/cust#contact-lead");
+    await user.click(link);
+    expect(screen.getByText("Return to results")).toHaveAttribute("data-contact", "lead");
+    await user.click(screen.getByText("Return to results"));
+    expect(screen.getByLabelText("Search customers")).toHaveValue("Jess");
   });
 
   it("links each matching site to its own card and returns to the submitted address", async () => {
