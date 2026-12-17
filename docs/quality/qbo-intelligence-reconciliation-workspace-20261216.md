@@ -37,6 +37,16 @@ The current source package must include a `reconciliation-register.json` whose
 If it is absent, the UI reports the current register as unavailable. If it is
 present but mismatched, the server rejects it closed.
 
+When individual payment evidence is ready, the register may set
+`individual_payment_evidence` to `ADMITTED` and point `payment_crosswalk` at a
+same-custody JSON file. The file must carry the selected manifest digest and
+one record per unlinked payment with a unique provider payment ID, USD amount,
+ISO transaction date, customer reference, invoice-candidate evidence, source
+version, custody digest, and an explicit classification. The server verifies
+the file digest, manifest binding, exact record count, exact amount total, and
+duplicate IDs before projecting it. A valid crosswalk remains read-only
+evidence; it never applies a payment, binds an identity, or posts Accounting.
+
 ## Implemented behavior
 
 ### Reconciliation workspace
@@ -51,6 +61,8 @@ admitted by the server:
 - recommended resolution for each exception;
 - evidence references and source cutoff;
 - explicit `NOT_ADMITTED` individual-payment evidence state;
+- exact admitted payment crosswalk rows and classification counts when the
+  custody-bound crosswalk is supplied;
 - human-judgment warning and mutation authority `none`.
 
 No browser action can resolve, bind, write off, apply, post, or mutate a
