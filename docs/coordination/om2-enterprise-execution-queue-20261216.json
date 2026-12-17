@@ -1711,7 +1711,7 @@
       "executor_thread": "01a28146-dcc5-7c42-8bb7-3d435eccd110",
       "machine": "OM2_ENTERPRISE_IMAC19_1",
       "weight": "HEAVY_BOUNDED_BROWSER",
-      "status": "AUTHORIZED_NOT_STARTED",
+      "status": "AUTHENTICATED_WEIGHTED_LOSS_PASS_MIGRATION_RESTART_AND_CLEANUP_VERIFIED_AWAITING_LAPTOP_REVIEWER_AND_PROTECTED_PARITY",
       "candidate": "7eb467f5f14095a0583f11d0aa1f357d63511660",
       "predecessor_candidate": "57ce58823d500069663615751a7cc320449e941d",
       "expected_migration_head": "i7k9m1o3q5s7",
@@ -1759,6 +1759,17 @@
         "changed, duplicate and wrong-scope commands are denied and restart persistence passes",
         "exact-SHA qualification and cleanup receipts are sealed for Laptop Reviewer"
       ],
+      "qualification_receipt": {
+        "directory": "/Users/michaelfouse/Development/om2-accounting-receipts-20261217/7eb467f5-inventory",
+        "manifest_sha256": "fbb3211b6e118a261a24f3343d757703f34c26d7f41b33bed65ffd92230b9d62",
+        "manifest_verification": "all files listed by SHA256SUMS pass and sealed Python 3.12 verifier confirms exact receipt, job-use, damage, count-loss, GL, audit, scope, replay and restart evidence",
+        "candidate": "7eb467f5f14095a0583f11d0aa1f357d63511660",
+        "migration": "empty up/down/up passes at i7k9m1o3q5s7; populated downgrade is refused while version, validated constraint and valued loss row remain intact; no backfill or historical rewrite",
+        "result": "400 receipt value less 320 job use, 8 damage and 4 count loss leaves 51 units valued at 68; native job cost is 320; controlled journals tie inventory 68, material expense 320 and loss expense 12 to a 400 test-only credit; ledger gross debits and credits are 732 each",
+        "controls": "counter cannot self-complete; exact replay preserves identity; supplied replay cost, changed quantity and foreign scopes are denied; distinct actors prepare, approve and post",
+        "restart_and_cleanup": "rendered inventory/count, GL, journals, actors, audit and checksums persist across PostgreSQL/API restart; PostgreSQL, Redis, API/SPA and browser stopped, ports 57171 and 57349 absent and /tmp/acloss.sB7Gs3 removed",
+        "claim_boundary": "synthetic qualification only; protected parity, supplier transmission, independent Laptop Reviewer execution, deployment and real financial execution remain open"
+      },
       "return_procedure": [
         "stop campaign browser/application if used, Redis if used and the private PostgreSQL process",
         "remove only the fresh disposable database, socket directory and campaign-owned artifacts",
