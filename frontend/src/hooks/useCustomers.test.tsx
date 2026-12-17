@@ -7,6 +7,7 @@ import * as customerApi from "../api/customers";
 import {
   useCustomerCleanMajorityAdmission,
   useCustomerMutations,
+  useCustomerConsents,
   useCustomerPopulationRefresh,
 } from "./useCustomers";
 
@@ -14,6 +15,7 @@ vi.mock("../api/customers", async (original) => ({
   ...await original<typeof import("../api/customers")>(),
   addCustomerNote: vi.fn().mockResolvedValue({ id: "note-1" }),
   admitCustomerCleanMajority: vi.fn(),
+  listCustomerConsents: vi.fn(),
   recordCustomerConsent: vi.fn().mockResolvedValue({ id: "consent-1" }),
   refreshCustomerPopulation: vi.fn(),
 }));
@@ -114,6 +116,29 @@ describe("useCustomerMutations activity consistency", () => {
     await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ["customer-timeline", "customer-1"] }));
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["customers"] });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["customer", "customer-1"] });
+  });
+
+  it("finds a withdrawn preference beyond the newest page and pages without duplicates", async () => {
+    const list = vi.mocked(customerApi.listCustomerConsents);
+    const sms = Array.from({ length: 26 }, (_, index) => ({
+      id: String(index), customer_id: "customer-1", channel: "sms" as const,
+      decision: "granted" as const, recorded_at: "2026-01-02T00:00:00Z",
+      source: "staff_confirmed", reason: null, recorded_by_user_id: null, branch_id: null,
+    }));
+    const email = { ...sms[0], id: "older", channel: "email" as const, decision: "withdrawn" as const,
+      recorded_at: "2026-01-01T00:00:00Z" };
+    list.mockResolvedValueOnce(sms).mockResolvedValueOnce([email]).mockResolvedValueOnce([sms[25], email]);
+    const client = new QueryClient();
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+    const { result } = renderHook(() => useCustomerConsents("customer-1"), { wrapper });
+    await waitFor(() => expect(result.current.hasNextPage).toBe(true));
+    expect(result.current.data).toHaveLength(25);
+    expect(result.current.latest?.find(row => row.channel === "email")).toEqual(email);
+    expect(list).toHaveBeenCalledWith("customer-1", { channel: "email", limit: 1, offset: 0 }, expect.anything());
+    await act(async () => { await result.current.fetchNextPage(); });
+    await waitFor(() => expect(result.current.hasNextPage).toBe(false));
+    expect(list).toHaveBeenLastCalledWith("customer-1", { limit: 26, offset: 25 }, expect.anything());
+    expect(result.current.data).toEqual([...sms, email]);
   });
 
   it("refreshes consent state and Customer history after recording consent", async () => {

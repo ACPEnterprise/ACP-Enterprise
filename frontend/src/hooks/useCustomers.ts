@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
 
 import {
@@ -97,14 +97,40 @@ export function useCustomerCleanMajorityAdmission() {
     },
   });
 }
+const consentPageSize = 25;
+
 export function useCustomerConsents(customerId: string | null) {
   const scope = useCustomerScope();
-  return useQuery({
-    queryKey: ["customer-consents", customerId, scope],
-    queryFn: () => listCustomerConsents(customerId as string),
+  const query = useInfiniteQuery({
+    queryKey: ["customer-consents", customerId, scope, "pages"],
     enabled: Boolean(customerId),
+    initialPageParam: 0,
+    queryFn: async ({ pageParam, signal }) => {
+      if (!customerId) throw new Error("Customer is required");
+      const rows = await listCustomerConsents(customerId, {
+        offset: pageParam, limit: consentPageSize + 1,
+      }, signal);
+      const items = rows.slice(0, consentPageSize);
+      const more = rows.length > consentPageSize;
+      // A long run of one channel must never hide the other channel's latest decision.
+      const missing = (["sms", "email"] as const).find(channel =>
+        !items.some(row => row.channel === channel));
+      const additional = !pageParam && more && missing
+        ? await listCustomerConsents(customerId, { offset: 0, limit: 1, channel: missing }, signal)
+        : [];
+      return { items, additional, next: more ? pageParam + consentPageSize : undefined };
+    },
+    getNextPageParam: page => page.next,
   });
+  const pages = query.data?.pages;
+  const rows = pages?.flatMap(page => page.items);
+  return {
+    ...query,
+    data: rows && [...new Map(rows.map(row => [row.id, row])).values()],
+    latest: pages && [...pages[0].items, ...pages[0].additional],
+  };
 }
+
 export function useCustomerTimeline(customerId: string | null, page = 1, pageSize = 25) {
   const scope = useCustomerScope();
   return useQuery({

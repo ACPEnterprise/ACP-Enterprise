@@ -21,6 +21,7 @@ from app.customers.normalization import (
 )
 from app.customers.repository import CustomerRepository
 from app.customers.schemas import (
+    ConsentChannel,
     CustomerConsentCreate,
     CustomerConsentResponse,
     CustomerIntakeCreate,
@@ -377,6 +378,7 @@ class CustomerLaunchService:
         customer_id: UUID,
         limit: int = 100,
         offset: int = 0,
+        channel: ConsentChannel | None = None,
     ) -> list[CustomerConsentResponse]:
         if not 1 <= limit <= 200 or offset < 0:
             raise ValueError("Customer consent pagination is invalid.")
@@ -386,22 +388,22 @@ class CustomerLaunchService:
         )
         if customer is None:
             raise CustomerNotFoundError(customer_id)
-        events = list(
-            (
-                await session.scalars(
-                    select(BusinessEvent)
-                    .where(
-                        BusinessEvent.company_id == context.company.id,
-                        BusinessEvent.entity_id == customer.id,
-                        BusinessEvent.event_type
-                        == EventType.CUSTOMER_CONSENT_RECORDED.value,
-                    )
-                    .order_by(BusinessEvent.occurred_at.desc(), BusinessEvent.id.desc())
-                    .offset(offset)
-                    .limit(limit)
-                )
-            ).all()
+        statement = select(BusinessEvent).where(
+            BusinessEvent.company_id == context.company.id,
+            BusinessEvent.entity_type == "customer",
+            BusinessEvent.entity_id == customer.id,
+            BusinessEvent.event_type == EventType.CUSTOMER_CONSENT_RECORDED.value,
         )
+        if channel is not None:
+            statement = statement.where(
+                BusinessEvent.payload["channel"].as_string() == channel.value
+            )
+        statement = (
+            statement.order_by(BusinessEvent.occurred_at.desc(), BusinessEvent.id.desc())
+            .offset(offset)
+            .limit(limit)
+        )
+        events = (await session.scalars(statement)).all()
         return [
             CustomerConsentResponse(
                 id=event.id,

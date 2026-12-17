@@ -15,6 +15,7 @@ from app.customers.launch import customer_launch_service
 from app.customers.lifecycle import customer_lifecycle_service
 from app.customers.payment_activity import router as activity_router
 from app.customers.schemas import (
+    ConsentChannel,
     ContactCreate,
     ContactResponse,
     ContactUpdate,
@@ -489,6 +490,7 @@ async def list_customer_consents(
     session: DatabaseSession,
     limit: Annotated[int, Query(ge=1, le=200)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
+    channel: ConsentChannel | None = None,
 ) -> list[CustomerConsentResponse]:
     try:
         return await customer_launch_service.list_consents(
@@ -497,6 +499,7 @@ async def list_customer_consents(
             customer_id=customer_id,
             limit=limit,
             offset=offset,
+            channel=channel,
         )
     except CustomerError as error:
         raise not_found(error) from error

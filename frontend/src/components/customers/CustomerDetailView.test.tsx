@@ -400,7 +400,7 @@ describe("CustomerDetailView", () => {
 
     render(<CustomerDetailView customerId={customer.id} onBack={vi.fn()} />);
     expect(screen.getByText("SMS")).toBeInTheDocument();
-    expect(screen.getByText(/withdrawn/)).toBeInTheDocument();
+    expect(screen.getByText(/· withdrawn/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Record consent" }));
     expect(recordConsent).toHaveBeenCalledWith({
       channel: "sms",
@@ -408,7 +408,20 @@ describe("CustomerDetailView", () => {
       source: "staff_confirmed",
       reason: null,
     });
-    expect(screen.getByText("Recorded preference unavailable")).toBeInTheDocument();
+    expect(screen.getByText("Consent withdrawn")).toBeInTheDocument();
+  });
+
+  it("withholds stale grants after a failed refresh and keeps the customer record usable", async () => {
+    const refetch = vi.fn();
+    vi.mocked(customerHooks.useCustomerConsents).mockReturnValue({
+      isError: true, data: [{ id: "stale", channel: "sms", decision: "granted", source: "test" }],
+      error: new Error("unavailable"), refetch,
+    } as never);
+    render(<CustomerDetailView customerId={customer.id} onBack={vi.fn()} />);
+    expect(screen.queryByText("Recipient and recorded preference available")).toBeNull();
+    expect(screen.getByText("Authoritative customer context")).toBeVisible();
+    await userEvent.click(screen.getByText("Retry consent history"));
+    expect(refetch).toHaveBeenCalledOnce();
   });
 
   it("restores archived evidence without rewriting history", async () => {

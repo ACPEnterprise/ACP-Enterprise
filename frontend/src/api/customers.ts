@@ -1,5 +1,6 @@
 import { apiClient } from "./client";
 import type {
+  ConsentChannel,
   CustomerContact,
   CustomerContactInput,
   CustomerConsent,
@@ -548,11 +549,14 @@ function propertyPayload(
 
 export async function listCustomerConsents(
   customerId: string,
+  params?: { limit: number; offset: number; channel?: ConsentChannel },
+  signal?: AbortSignal,
 ): Promise<CustomerConsent[]> {
   const response = await apiClient.get<CustomerConsent[]>(
     `/api/v1/customers/${customerId}/consents`,
+    { params, signal },
   );
-  if (response.data.some((entry) => entry.customer_id !== customerId)) {
+  if (response.data.some((entry) => entry.customer_id !== customerId || (params?.channel && entry.channel !== params.channel))) {
     throw new Error("Customer consent ownership mismatch");
   }
   return response.data;
@@ -566,5 +570,9 @@ export async function recordCustomerConsent(
     `/api/v1/customers/${customerId}/consents`,
     input,
   );
+  if (response.data.customer_id !== customerId || response.data.channel !== input.channel
+      || response.data.decision !== input.decision) {
+    throw new Error("Customer consent confirmation mismatch");
+  }
   return response.data;
 }

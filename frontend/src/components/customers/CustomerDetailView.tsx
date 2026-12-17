@@ -99,12 +99,15 @@ function CustomerRecord({ customerId, onBack }: CustomerDetailViewProps) {
   }
   const archived = Boolean(customer.archived_at);
   const workLocations = new Set(serviceLocationsForWork(customer, customerId));
-  const latestConsent = (channel: "sms" | "email") =>
-    [...(consents.data ?? [])]
-      .filter((item) => item.channel === channel)
-      .sort((a, b) => b.recorded_at.localeCompare(a.recorded_at))[0];
-  const smsConsent = latestConsent("sms");
-  const emailConsent = latestConsent("email");
+  const readiness = (channel: "sms" | "email", recipient: string | null) => {
+    if (!recipient) return "Missing recipient";
+    if (consents.isLoading) return "Loading preference…";
+    if (consents.isError || mutations.recordConsent.isError) return "Preference unavailable";
+    if (mutations.recordConsent.isPending) return "Updating preference…";
+    const latest = (consents.latest ?? consents.data ?? []).find(row => row.channel === channel);
+    if (!latest) return "Preference not established";
+    return latest.decision === "granted" ? "Recipient and recorded preference available" : "Consent withdrawn";
+  };
 
   const saveCustomer = (input: CustomerInput) => {
     const changes = changedFields<CustomerInput>(customer, input);
@@ -259,11 +262,11 @@ function CustomerRecord({ customerId, onBack }: CustomerDetailViewProps) {
         <div className="mt-4 grid gap-3 md:grid-cols-2" aria-label="Communication readiness">
           <div className="rounded-xl border border-stroke p-4">
             <p className="font-medium">Email readiness</p>
-            <p className="mt-1 text-sm text-content-muted">{!customer.email ? "Missing recipient" : emailConsent?.decision === "granted" ? "Recipient and recorded preference available" : emailConsent?.decision === "withdrawn" ? "Recorded preference unavailable" : "Preference not established"}</p>
+            <p className="mt-1 text-sm text-content-muted">{readiness("email", customer.email)}</p>
           </div>
           <div className="rounded-xl border border-stroke p-4">
             <p className="font-medium">SMS readiness</p>
-            <p className="mt-1 text-sm text-content-muted">{!customer.primary_phone ? "Missing recipient" : smsConsent?.decision === "granted" ? "Recipient and recorded preference available" : smsConsent?.decision === "withdrawn" ? "Recorded preference unavailable" : "Preference not established"}</p>
+            <p className="mt-1 text-sm text-content-muted">{readiness("sms", customer.primary_phone)}</p>
           </div>
         </div>
         {canManage && !archived && (
@@ -275,10 +278,19 @@ function CustomerRecord({ customerId, onBack }: CustomerDetailViewProps) {
             <Button type="button" variant="outline" disabled={mutations.recordConsent.isPending} onClick={() => mutations.recordConsent.mutate({ channel: consentChannel, decision: "withdrawn", source: "customer_request", reason: null })}>Record withdrawal</Button>
           </div>
         )}
-        {consents.isError && <Alert variant="danger" title="Consent history unavailable">{getOperatorApiError(consents.error, "Customer consent").message}</Alert>}
+        {mutations.recordConsent.isError && <Alert variant="danger" title="Consent update could not be confirmed">
+          Check the latest decision before recording it again.
+          <Button type="button" onClick={() => { mutations.recordConsent.reset(); void consents.refetch(); }}>Refresh decisions</Button>
+        </Alert>}
+        {consents.isError && <Alert variant="danger" title="Consent history unavailable"
+          action={<Button type="button" onClick={() => void consents.refetch()}>Retry consent history</Button>}>{getOperatorApiError(consents.error, "Customer consent").message}</Alert>}
         <div className="mt-4 space-y-2">
-          {(consents.data ?? []).map((consent) => <div key={consent.id} className="rounded-lg border border-stroke p-3 text-sm"><span className="font-medium uppercase">{consent.channel}</span> · {consent.decision.replaceAll("_", " ")}<p className="mt-1 text-xs text-content-muted">{new Date(consent.recorded_at).toLocaleString()} · {consent.source.replaceAll("_", " ")}</p></div>)}
-          {consents.isSuccess && consents.data.length === 0 && <p className="text-sm text-content-muted">No consent decisions have been recorded.</p>}
+          {!consents.isError && (consents.data ?? []).map((consent) => <div key={consent.id} className="rounded-lg border border-stroke p-3 text-sm"><span className="font-medium uppercase">{consent.channel}</span> · {consent.decision.replaceAll("_", " ")}<p className="mt-1 text-xs text-content-muted">{new Date(consent.recorded_at).toLocaleString()} · {consent.source.replaceAll("_", " ")}</p></div>)}
+          {!consents.isError && consents.hasNextPage && (
+            <Button type="button" variant="outline" disabled={consents.isFetching}
+              onClick={() => void consents.fetchNextPage()}>Older consent decisions</Button>
+          )}
+          {consents.isSuccess && consents.data?.length === 0 && <p className="text-sm text-content-muted">No consent decisions have been recorded.</p>}
         </div>
       </Card>
 
