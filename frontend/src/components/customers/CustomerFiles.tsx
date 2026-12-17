@@ -103,7 +103,11 @@ type CheckedBody = { file: CustomerFile; blob: Blob };
 async function readFileBody(file: CustomerFile, signal: AbortSignal): Promise<CheckedBody | undefined> {
   const url = `/api/v1/customers/${encodeURIComponent(file.customer_id)}/files/${encodeURIComponent(file.id)}`;
   const { data } = await apiClient.get<Blob>(url, {
-    params: { branch_id: file.branch_id }, responseType: "blob", signal, timeout: 90000,
+    params: {
+      branch_id: file.branch_id,
+      ...(file.linked_job_id && { job_id: file.linked_job_id }),
+      ...(file.archive_version !== undefined && { expected_version: file.archive_version }),
+    }, responseType: "blob", signal, timeout: 90000,
   });
   if (signal.aborted || data.size > limit || data.size !== file.size_bytes
     || await digest(await data.arrayBuffer()) !== file.sha256) return;
@@ -199,8 +203,10 @@ export function SavedFilePreview({ match, close, refresh }: {
       if (result) setVerified(result);
       else setError("File integrity check failed. This file cannot be opened.");
     }
-    void load().catch(() => {
-      if (!signal.aborted) setError("Could not verify the saved file.");
+    void load().catch(error => {
+      if (!signal.aborted) setError(error?.response?.status === 404
+        ? "The saved file changed or is no longer available. Refresh the results."
+        : "Could not verify the saved file.");
     });
     return () => controller.abort();
   }, [match, attempt, setVerified]);
@@ -570,9 +576,13 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
     } });
   }
 
-  function refreshReceipt(row: CustomerFile) {
+  function refreshReceipt(row: CustomerFile, removedJob?: string) {
     setUploads(items => items.map(item => item.saved?.id === row.id && item.saved.sha256 === row.sha256
-      ? { ...item, saved: { ...item.saved, caption: row.caption, caption_version: row.caption_version } }
+      ? { ...item, saved: {
+        ...item.saved, caption: row.caption, caption_version: row.caption_version,
+        archive_version: row.archive_version ?? item.saved.archive_version,
+        linked_job_id: removedJob === item.saved.linked_job_id ? undefined : item.saved.linked_job_id,
+      } }
       : item));
   }
 
@@ -638,6 +648,7 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
           unconfirmed();
           return;
         }
+        refreshReceipt(data, adding ? undefined : targetJob);
         loadFiles(jobOnly && result?.items.length === 1 ? 1 : page, filename,
           adding ? "File linked to the job." : "Job link removed. The customer file and its location links are unchanged.");
       } catch (error) {
@@ -664,6 +675,7 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
         loadFiles(page, filename, "Location change unconfirmed. Check the refreshed file list.");
         return;
       }
+      refreshReceipt(data);
       if (exactFile === file.id && site) {
         if (from?.id === site) setLocationFilter(location.id);
         else if (!add && location.id === site) setLocationFilter("");

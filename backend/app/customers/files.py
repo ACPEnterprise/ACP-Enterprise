@@ -193,6 +193,24 @@ def apply_file_filters(query, filename, category, without_location, *, matching_
     return query
 
 
+def _matching_file_job(job_id: UUID | None, number: str = ""):
+    """Recheck the live job owner and explicit file link in the file read."""
+    jobs = Job.__table__
+    return (
+        select(jobs.c.id)
+        .join_from(job_links, jobs, (job_links.c.job_id == jobs.c.id)
+                   & (job_links.c.company_id == jobs.c.company_id)
+                   & (job_links.c.branch_id == jobs.c.branch_id)
+                   & (job_links.c.customer_id == jobs.c.customer_id))
+        .where(
+            job_links.c.file_id == files.c.id, job_links.c.company_id == files.c.company_id,
+            job_links.c.branch_id == files.c.branch_id, job_links.c.customer_id == files.c.customer_id,
+            jobs.c.id == job_id if job_id else jobs.c.job_number == number,
+        )
+        .correlate(files)
+    )
+
+
 @router.get("/files/search")
 async def search_files(
     branch_id: UUID,
@@ -254,20 +272,7 @@ async def search_files(
     number = filename.strip().upper()
     job_id = _file_search_uuid(number)
     if (job_id or re.fullmatch(r"JOB-[0-9]{6,}", number)) and context.has_permission(JobPermission.READ):
-        jobs = Job.__table__
-        matching_job = (
-            select(jobs.c.id)
-            .join_from(job_links, jobs, (job_links.c.job_id == jobs.c.id)
-                       & (job_links.c.company_id == jobs.c.company_id)
-                       & (job_links.c.branch_id == jobs.c.branch_id)
-                       & (job_links.c.customer_id == jobs.c.customer_id))
-            .where(
-                job_links.c.file_id == files.c.id, job_links.c.company_id == files.c.company_id,
-                job_links.c.branch_id == files.c.branch_id, job_links.c.customer_id == files.c.customer_id,
-                jobs.c.id == job_id if job_id else jobs.c.job_number == number,
-            )
-            .correlate(files).scalar_subquery()
-        )
+        matching_job = _matching_file_job(job_id, number).scalar_subquery()
         query = query.add_columns(matching_job.label("matching_job_id"))
     query = apply_file_filters(query, filename, category, without_location, matching_job=matching_job)
     if customer_query:
@@ -942,13 +947,26 @@ async def upload_file(
 
 @router.get("/{customer_id}/files/{file_id}", response_class=Response)
 async def download_file(
-    customer_id: UUID, branch_id: UUID, file_id: UUID, context: Reader, db: Database
+    customer_id: UUID, branch_id: UUID, file_id: UUID, context: Reader, db: Database,
+    job_id: UUID | None = None,
+    expected_version: Annotated[int | None, Query(ge=0, le=2147483647)] = None,
 ) -> Response:
     owner = scope(context, customer_id, branch_id)
+    if job_id is not None and not context.has_permission(JobPermission.READ):
+        raise HTTPException(403, "Job access required.")
     await require_customer(db, owner)
-    query = select(files).filter_by(**owner, id=file_id).where(
-        ~select(1).select_from(archives).where(archive_join, archives.c.archived.is_(True)).exists()
+    query = select(files).select_from(files.outerjoin(archives, archive_join)).where(
+        *(files.c[key] == value for key, value in owner.items()),
+        files.c.id == file_id, archived.is_(False),
+        select(1).select_from(customers).where(
+            customers.c.company_id == files.c.company_id,
+            customers.c.id == files.c.customer_id, customers.c.archived_at.is_(None),
+        ).exists(),
     )
+    if expected_version is not None:
+        query = query.where(func.coalesce(archives.c.version, 0) == expected_version)
+    if job_id is not None:
+        query = query.where(_matching_file_job(job_id).exists())
     row = (await db.execute(query)).first()
     if row is None:
         raise HTTPException(404, "File unavailable.")

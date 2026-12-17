@@ -707,6 +707,9 @@ async def test_site_file_move(fixture):
             result = await move()
             assert result.headers["cache-control"] == "private, no-store"
             assert result.json() == {**saved, "location_ids": sorted([new, retained]), "archive_version": 2}
+        old_read = await client.get(path, params={**f.params, "expected_version": before["archive_version"]})
+        assert old_read.status_code == 404 and PDF not in old_read.content
+        assert (await client.get(path, params={**f.params, "expected_version": 2})).content == PDF
         assert (await move(destination=stale)).status_code == 409
         assert (await move(source=new, destination=retained)).json()["location_ids"] == [retained]
         assert (await client.get(path, params=f.params)).content == PDF
@@ -1079,6 +1082,17 @@ async def test_job_file_links(fixture):
         assert not (await client.get("/files/search", params={**search, "filename": "JOB-000002"})).json()["items"]
         path = f.url + "/" + item["id"]
         association = path + "/jobs/" + sibling
+        initial = {**params, "expected_version": item["archive_version"]}
+        assert (await client.get(path, params=initial)).content == PDF
+        for wrong in (sibling, *invalid):
+            response = await client.get(path, params={**initial, "job_id": wrong})
+            assert response.status_code == 404 and PDF not in response.content
+        f.conn.exec_driver_sql("UPDATE jobs SET customer_id=? WHERE id=?", (f.second.hex, ids[0].hex))
+        f.conn.commit()
+        assert (await client.get(path, params=initial)).status_code == 404
+        assert (await client.get(path, params=f.params)).content == PDF
+        f.conn.exec_driver_sql("UPDATE jobs SET customer_id=? WHERE id=?", (f.first.hex, ids[0].hex))
+        f.conn.commit()
         assert "linked_job_id" not in (await client.get(f.url, params=f.params)).json()["items"][0]
         assert (await client.get(f.url, params=only)).json()["items"] == [item]
         other = {**only, "job_id": sibling, "location_id": site}
@@ -1098,6 +1112,9 @@ async def test_job_file_links(fixture):
         assert (await client.get(f.url, params=other)).json()["job_id"] == sibling
         f.permissions.add(CustomerPermission.MANAGE)
         assert linked.json()["archive_version"] == 1
+        assert (await client.get(path, params=initial)).status_code == 404
+        current = {**initial, "job_id": sibling, "expected_version": 1}
+        assert (await client.get(path, params=current)).content == PDF
         for version in (0, 1):
             changed = await client.put(path + "/archive", params=f.params, json={
                 "version": linked.json()["archive_version"] + version, "sha256": item["sha256"], "archived": not version,
@@ -1124,6 +1141,7 @@ async def test_job_file_links(fixture):
         for _ in range(2):
             assert (await client.delete(association, params=f.params)).status_code == 200
         assert not (await client.get(f.url, params=other)).json()["items"]
+        assert (await client.get(path, params={**f.params, "job_id": sibling})).status_code == 404
         assert not (await client.get("/files/search", params=sibling_search)).json()["items"]
         assert (await client.get("/files/search", params=by_id)).json()["items"] == [hit]
         assert (await client.get(f.url, params=only)).json()["items"][0]["location_ids"] == [site]
@@ -1132,6 +1150,7 @@ async def test_job_file_links(fixture):
         assert not (await client.get("/files/search", params=search)).json()["items"]
         assert (await client.put(association, params=f.params)).status_code == 403
         assert (await client.get(f.url, params=only)).status_code == 403
+        assert (await client.get(path, params=params)).status_code == 403
         assert (await client.get(path, params=f.params)).content == PDF
 
 

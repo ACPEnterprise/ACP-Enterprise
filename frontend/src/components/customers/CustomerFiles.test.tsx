@@ -210,7 +210,7 @@ it("keeps unconfirmed uploads across new selections and allows individual remova
 });
 
 it("opens an older PDF by its duplicate receipt without losing the current file search", async () => {
-  const pdf = { ...file, id: "older", filename: "permit.pdf", media_type: "application/pdf", caption: "Old permit", caption_version: 3 };
+  const pdf = { ...file, id: "older", filename: "permit.pdf", media_type: "application/pdf", caption: "Old permit", caption_version: 3, archive_version: 6 };
   const empty = { data: { items: [], has_more: false } };
   const get = vi.mocked(apiClient.get).mockResolvedValueOnce(page).mockResolvedValueOnce(empty)
     .mockResolvedValueOnce(empty).mockResolvedValueOnce({ data: photo("abc", "permit.pdf", "application/pdf") });
@@ -230,13 +230,18 @@ it("opens an older PDF by its duplicate receipt without losing the current file 
   expect(screen.queryByRole("img")).toBeNull();
   expect(screen.getByLabelText("File name")).toHaveValue("other");
   get.mockResolvedValueOnce(empty);
-  const put = vi.mocked(apiClient.put).mockResolvedValueOnce({ data: { ...pdf, caption: "Revised", caption_version: 4 } });
+  const put = vi.mocked(apiClient.put).mockResolvedValueOnce({ data: { ...pdf, caption: "Revised", caption_version: 4, archive_version: 7 } });
   fireEvent.click(screen.getByLabelText("Caption saved file permit.pdf"));
   expect(screen.getByLabelText("File caption")).toHaveValue("Old permit");
   fireEvent.change(screen.getByLabelText("File caption"), { target: { value: "Revised" } });
   fireEvent.click(screen.getByText("Save caption"));
   await screen.findByText("File caption saved.");
   expect(put.mock.calls[0][1]).toMatchObject({ caption: "Revised", version: 3 });
+  get.mockResolvedValueOnce({ data: photo("abc", "permit.pdf", "application/pdf") });
+  fireEvent.click(await screen.findByLabelText("Open saved file permit.pdf"));
+  await waitFor(() => expect(get.mock.calls.at(-1)?.[1]).toMatchObject({
+    params: { branch_id: "branch", expected_version: 7 },
+  }));
   fireEvent.click(await screen.findByLabelText("Caption saved file permit.pdf"));
   expect(screen.getByLabelText("File caption")).toHaveValue("Revised");
 });

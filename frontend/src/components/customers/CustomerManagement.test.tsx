@@ -764,15 +764,16 @@ describe("CustomerManagement", () => {
     const row = { branch_id: "branch", customer_id: "customer", customer_number: "CUS-123456", display_name: "Sample",
       id: "doc", matching_job_id: jobId, filename: "permit.pdf", caption: "", media_type: "application/pdf",
       has_location: false, size_bytes: 3, created_at: "2026-01-01T12:00:00Z" };
+    let linked = false;
     const get = vi.spyOn(apiClient, "get").mockImplementation(async url => {
       if (url === "/api/v1/customers/files/search") return { data: { items: [
         row, ...(!term.startsWith("job-") ? [{ ...row, id: "different", filename: "wrong.pdf", matching_job_id: "job-2" }] : []),
       ], has_more: false } } as never;
       if (url === "/api/v1/customers/customer/files") return { data: {
         job_id: jobId, job_only: true, items: [{ ...row, archived: false, location_ids: [], sha256: "b".repeat(64),
-          linked_job_id: "another" }], has_more: false,
+          archive_version: 4, linked_job_id: linked ? jobId : "another" }], has_more: false,
       } } as never;
-      throw new Error();
+      throw Object.assign(new Error(), { response: { status: 404 } });
     });
     try {
       render(<MemoryRouter><CustomerManagement /></MemoryRouter>);
@@ -788,6 +789,13 @@ describe("CustomerManagement", () => {
         params: { branch_id: "branch", file_id: "doc", page: 1, job_id: jobId, job_only: true },
       }));
       expect(get.mock.calls.some(([url]) => url.endsWith("/files/doc"))).toBe(false);
+      linked = true;
+      await user.click(screen.getByText("Retry saved file"));
+      expect(await screen.findByText(/saved file changed/)).toBeVisible();
+      expect(get).toHaveBeenLastCalledWith("/api/v1/customers/customer/files/doc", expect.objectContaining({
+        params: { branch_id: "branch", expected_version: 4, job_id: jobId }, responseType: "blob",
+      }));
+      expect(screen.queryByRole("link", { name: "Download" })).toBeNull();
     } finally { get.mockRestore(); }
   });
 
@@ -798,7 +806,7 @@ describe("CustomerManagement", () => {
     const row = { branch_id: "branch", customer_id: "customer", customer_number: "CUS-123456", display_name: "Sample",
       id: "doc", filename: "permit.pdf", caption: "Front yard", media_type: "application/pdf", has_location: false,
       size_bytes: 3, created_at: "2026-01-01T12:00:00Z" };
-    const detail = { ...row, archived: false, location_ids: [], sha256: createHash("sha256").update("abc").digest("hex") };
+    const detail = { ...row, archive_version: 0, archived: false, location_ids: [], sha256: createHash("sha256").update("abc").digest("hex") };
     const create = vi.fn(() => "blob:verified");
     const revoke = vi.fn();
     vi.stubGlobal("crypto", webcrypto);
@@ -838,7 +846,7 @@ describe("CustomerManagement", () => {
         params: { branch_id: "branch", file_id: "doc", page: 1 },
       }));
       expect(get).toHaveBeenLastCalledWith("/api/v1/customers/customer/files/doc", expect.objectContaining({
-        params: { branch_id: "branch" }, responseType: "blob",
+        params: { branch_id: "branch", expected_version: 0 }, responseType: "blob",
       }));
       corrupted = false;
       await user.click(screen.getByText("Retry saved file"));
