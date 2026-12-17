@@ -884,3 +884,99 @@ async def test_history_http_journey_with_scoped_permissions(
             assert download.status_code == 200
             assert download.content == document
             assert download.headers["x-content-sha256"] == stage.sha(document)
+
+
+@pytest.fixture
+def case_index_source(inputs, tmp_path, monkeypatch):
+    import sys
+
+    old, current, _ = inputs
+    monkeypatch.syspath_prepend(str(script.parent))
+    monkeypatch.setitem(sys.modules, "hcp_customer_history_stage", stage)
+    monkeypatch.delitem(sys.modules, "hcp_crm_exceptions", raising=False)
+    loader = importlib.util.spec_from_file_location(
+        "case_index", script.with_name("hcp_crm_case_index.py")
+    )
+    index = importlib.util.module_from_spec(loader)
+    loader.loader.exec_module(index)
+    packet = index.export.build(old, current)
+    tmp_path.chmod(0o700)
+    path = tmp_path / "packet.json"
+    pin = index.export.publish(packet, path)
+    return index, old, current, path, pin
+
+
+def test_case_index_positions(case_index_source, tmp_path):
+    index, old, current, path, pin = case_index_source
+    result = index.build(old, current, path, pin)
+    assert result == index.build(old, current, path, pin)
+    assert result["mutation_authority"] == "none" and not result["blocks_ordinary_crm"]
+    assert result["packet_sha256"] == pin and result["selection"] == "all_crm"
+    assert len(result["failed_lookups"]) == 2
+    assert all(row["request_timestamp"] is None for row in result["failed_lookups"].values())
+    assert sorted(entry["manifest_entry"] for entry in result["failed_lookups"].values()) == [1, 2]
+    assert sum(bool(row["retry_sha256"]) for row in result["failed_lookups"].values()) == 1
+    for case in json.loads(path.read_bytes())["cases"]:
+        link = result["cases"][case["case_id"]]
+        assert link["reason"] == case["reason"]
+        for ref, key in zip(case["evidence"], link["references"], strict=True):
+            position = result["references"][key]
+            assert position.items() >= ref.items()
+            if ref["record_type"] == "unlisted":
+                assert position["row"] == position["manifest_entry"] == 0
+            elif ref["record_type"] in ("jobs", "customers", "estimates"):
+                root = current if ref["acquisition_sha256"] == stage.CURRENT else old
+                family = ref["record_type"]
+                page = root / f"raw/{family}/page-{position['manifest_entry']+1:04d}.json"
+                document, _ = stage.read(page, ref["artifact_sha256"])
+                row = document[family][position["row"]]
+                assert index.export.digest(row) == ref["digest"]
+                assert stage.sha(row["id"].encode()) == ref["record_id"]
+    output = tmp_path / "index.json"
+    index.export.publish(result, output)
+    assert output.stat().st_mode & 0o777 == 0o400
+    for value in ("Earlier Surname", "7275550199", "known", "Original terms", str(old)):
+        assert value not in output.read_text()
+    with pytest.raises(ValueError):
+        index.export.publish(result, output)
+
+
+def test_case_index_isolates_unrelated_failure(case_index_source):
+    index, old, current, path, pin = case_index_source
+    case = next(row for row in json.loads(path.read_bytes())["cases"] if row["reason"] == "CONTACT_CHANGED")
+    retry = old / "raw/job-appointments-retry" / (stage.sha(b"two") + ".json")
+    retry.write_bytes(b"{}")
+    with pytest.raises(ValueError, match="digest mismatch"):
+        index.build(old, current, path, pin)
+    result = index.build(old, current, path, pin, selected_case=case["case_id"])
+    assert list(result["cases"]) == [case["case_id"]]
+    assert result["selection"] == "single" and not result["failed_lookups"]
+    assert len(result["references"]) == 2
+    with pytest.raises(ValueError, match="unknown CRM case"):
+        index.build(old, current, path, pin, selected_case="0" * 64)
+
+
+@pytest.mark.parametrize("fault", ["permissions", "packet", "duplicate", "authority", "row", "source"])
+def test_case_index_rejects_mismatch(case_index_source, fault, tmp_path):
+    index, old, current, path, pin = case_index_source
+    if fault == "permissions":
+        path.chmod(0o644)
+    elif fault == "packet":
+        pin = "0" * 64
+    elif fault == "source":
+        (old / "raw/jobs/page-0001.json").write_bytes(b"{}")
+    else:
+        packet = json.loads(path.read_bytes())
+        case = next(c for c in packet["cases"] if c["reason"] == "CONTACT_CHANGED")
+        if fault == "duplicate":
+            packet["cases"].append(case)
+            packet["counts"][case["reason"]] += 1
+        elif fault == "authority":
+            case["blocks_ordinary_crm"] = True
+        else:
+            case["evidence"][0]["digest"] = "f" * 64
+            case["case_id"] = index.export.digest([case["reason"], case["evidence"], case["facts"]])
+        path = tmp_path / "invalid.json"
+        pin = index.export.publish(packet, path)
+    with pytest.raises(ValueError):
+        index.build(old, current, path, pin)
