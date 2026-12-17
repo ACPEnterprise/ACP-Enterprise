@@ -103,6 +103,9 @@ from app.qbo_source import (  # noqa: F401
     billpayment_check_admission_models as qbo_billpayment_check_admission_models,
 )
 from app.qbo_source import (  # noqa: F401
+    card_tax_admission_models as qbo_card_tax_admission_models,
+)
+from app.qbo_source import (  # noqa: F401
     credit_refund_admission_models as qbo_credit_refund_admission_models,
 )
 from app.qbo_source import (  # noqa: F401

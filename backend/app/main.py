@@ -113,6 +113,7 @@ from app.purchasing.router import router as purchasing_router
 from app.qbo_source.billpayment_check_router import (
     router as qbo_billpayment_check_router,
 )
+from app.qbo_source.card_tax_router import router as qbo_card_tax_router
 from app.qbo_source.credit_refund_router import router as qbo_credit_refund_router
 from app.qbo_source.deposit_transfer_router import (
     router as qbo_deposit_transfer_router,
@@ -273,6 +274,7 @@ app.include_router(worker_transport_router)
 app.include_router(worker_recovery_router)
 app.include_router(worker_recovery_transport_router)
 app.include_router(qbo_source_router)
+app.include_router(qbo_card_tax_router)
 app.include_router(qbo_billpayment_check_router)
 app.include_router(qbo_credit_refund_router)
 app.include_router(qbo_deposit_transfer_router)
