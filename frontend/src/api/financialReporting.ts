@@ -32,6 +32,9 @@ export interface ReportQuality {
   source_population_count: number;
   active_exception_count: number;
   latest_source_as_of: string | null;
+  control_state?: string | null;
+  control_digest?: string | null;
+  control_version?: number | null;
 }
 
 export interface ReportScope {

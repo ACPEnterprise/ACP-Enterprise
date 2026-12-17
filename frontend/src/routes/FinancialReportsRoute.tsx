@@ -30,6 +30,16 @@ import {
   Spinner,
 } from "../ui";
 
+const controlMessages: Record<string, string> = {
+  matched: "All posted movements in this scope match the approved source ledger.",
+  difference: "The posted movements differ from the approved source ledger. Review the source mapping and line amounts.",
+  held: "An active exception affects this source ledger. Review the exception before relying on these balances.",
+  invalid_source: "The source export failed its integrity check.",
+  invalid_manifest: "The source ledger failed its integrity check.",
+  unsupported_precision: "A movement exceeds the supported decimal precision.",
+  unavailable: "The approved source ledger is unavailable or no longer current.",
+};
+
 const today = new Date().toISOString().slice(0, 10);
 const yearStart = `${today.slice(0, 4)}-01-01`;
 
@@ -515,6 +525,26 @@ export function FinancialReportsRoute() {
                 </span>
                 <span>Review: {report.data.quality.review}</span>
               </div>
+              {report.data.quality.control_state && (
+                <div className="mb-4">
+                  <Alert
+                    variant={report.data.quality.control_state === "matched" ? "success" : "warning"}
+                    title={report.data.quality.control_state === "matched" ? "Source ledger verified" : "Source review required"}
+                  >
+                    {controlMessages[report.data.quality.control_state] ?? "Source verification is incomplete."}
+                    {report.data.quality.control_digest && (
+                      <p className="mt-1 break-all text-xs">
+                        Control v{report.data.quality.control_version} · SHA-256 {report.data.quality.control_digest}
+                      </p>
+                    )}
+                    {report.data.quality.active_exception_count > 0 && (
+                      <p className="mt-1 text-xs">
+                        Active exceptions across the company · {report.data.quality.active_exception_count}
+                      </p>
+                    )}
+                  </Alert>
+                </div>
+              )}
               <div className="overflow-x-auto">
                 <ReportBody report={report.data} />
               </div>

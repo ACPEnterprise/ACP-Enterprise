@@ -375,6 +375,8 @@ class CanonicalCloseReportEvidenceProvider:
                 start_date=period.start_date,
                 period_id=period.id,
             )
+            if report_tb.quality.control_state not in (None, "matched"):
+                return None
             return CanonicalReportEvidence(  # type: ignore[arg-type]
                 **common,  # type: ignore[arg-type]
                 currency=report_tb.manifest.currency,
@@ -406,6 +408,8 @@ class CanonicalCloseReportEvidenceProvider:
                 end_date=period.end_date,
                 period_id=period.id,
             )
+            if report_pl.quality.control_state not in (None, "matched"):
+                return None
             rows = (*report_pl.revenue, *report_pl.expenses)
             return CanonicalReportEvidence(  # type: ignore[arg-type]
                 **common,  # type: ignore[arg-type]
@@ -437,6 +441,8 @@ class CanonicalCloseReportEvidenceProvider:
                 as_of=period.end_date,
                 period_id=period.id,
             )
+            if report_bs.quality.control_state not in (None, "matched"):
+                return None
             rows = (*report_bs.assets, *report_bs.liabilities, *report_bs.equity)
             return CanonicalReportEvidence(  # type: ignore[arg-type]
                 **{**common, "start_date": None},  # type: ignore[arg-type]
@@ -474,6 +480,8 @@ class CanonicalCloseReportEvidenceProvider:
                 end_date=period.end_date,
                 period_id=period.id,
             )
+            if report_gl.quality.control_state not in (None, "matched"):
+                return None
             return CanonicalReportEvidence(  # type: ignore[arg-type]
                 **common,  # type: ignore[arg-type]
                 currency=report_gl.manifest.currency,
@@ -533,6 +541,8 @@ class CanonicalCloseReportEvidenceProvider:
             end_date=period.end_date,
             period_id=period.id,
         )
+        if ledger.quality.control_state not in (None, "matched"):
+            return None
         # Include previous periods' original costs when a reversal posts now.
         company_id = context.company.id
         reversed_ids = select(Journal.reversal_of_id).where(

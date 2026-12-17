@@ -91,6 +91,10 @@ vi.mock("../hooks/useFinancialReporting", () => ({
               completeness: "complete",
               freshness: "current",
               reconciliation: "reconciled",
+              control_state: "matched",
+              control_version: 3,
+              control_digest: "c".repeat(64),
+              active_exception_count: 2,
               review: "unreviewed",
             },
             rows: reportRows,
@@ -181,6 +185,9 @@ describe("FinancialReportsRoute", () => {
     expect(useFinancialReport).toHaveBeenCalledWith(expect.any(Object), true);
     expect(screen.getByText(/Company · USD · accrual · cutoff/)).toBeVisible();
     expect(screen.getByText("Integrity: passed")).toBeVisible();
+    expect(screen.getByText("Source ledger verified")).toBeVisible();
+    expect(screen.getByText(/Control v3/)).toHaveTextContent("c".repeat(64));
+    expect(screen.getByText(/Active exceptions across the company/)).toHaveTextContent("2");
     expect(screen.getByText("Reconciliation: reconciled")).toBeVisible();
     expect(screen.getByText(/Definition acc-rpt-1.0/)).toBeVisible();
     expect(screen.getByText("Audit & source evidence")).toBeVisible();
@@ -196,6 +203,30 @@ describe("FinancialReportsRoute", () => {
     expect(
       screen.getByRole("link", { name: "Open Cash Flow" }),
     ).toHaveAttribute("href", "/accounting/banking?section=cash-flow");
+  });
+
+  it("retains report detail when the source comparison fails", () => {
+    allowed = true;
+    reportOverride = {
+      scope: { scope_label: "Company" },
+      manifest: {
+        ...manifestEvidence,
+        report_name: "trial_balance",
+        currency: "USD",
+        accounting_basis: "accrual",
+        ledger_cutoff: "a".repeat(64),
+        checksum: "b".repeat(64),
+      },
+      quality: { control_state: "difference", reconciliation: "review_required" },
+      rows: reportRows,
+      total_debits: "20",
+      total_credits: "5",
+    };
+    renderFinancialReports();
+    expect(screen.getByText("Source review required")).toBeVisible();
+    expect(screen.getByText(/posted movements differ/)).toBeVisible();
+    expect(screen.queryByText("Source ledger verified")).not.toBeInTheDocument();
+    expect(screen.getByText("USD 140.50")).toBeVisible();
   });
 
   it("renders Profit & Loss revenue and expense totals", () => {

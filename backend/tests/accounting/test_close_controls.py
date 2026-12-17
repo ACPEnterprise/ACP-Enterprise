@@ -526,6 +526,7 @@ async def test_missing_server_evidence_remains_blocking(
 async def test_native_trial_balance_is_adapted_to_canonical_close_evidence() -> None:
     account_id = UUID("55555555-5555-4555-8555-555555555555")
     report = SimpleNamespace(
+        quality=SimpleNamespace(control_state=None),
         manifest=SimpleNamespace(
             currency="USD",
             checksum="b" * 64,
@@ -582,6 +583,14 @@ async def test_native_trial_balance_is_adapted_to_canonical_close_evidence() -> 
         start_date=period.start_date,
         period_id=period.id,
     )
+    report.quality.control_state = "difference"
+    rejected, _ = await provider.evidence(
+        AsyncMock(),
+        context=context,  # type: ignore[arg-type]
+        family=ReportFamily.TRIAL_BALANCE,
+        period=period,  # type: ignore[arg-type]
+    )
+    assert rejected is None
 
 
 @pytest.mark.asyncio

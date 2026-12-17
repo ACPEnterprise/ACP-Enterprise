@@ -26,6 +26,9 @@ class ReportQuality(ReportingModel):
     source_population_count: int
     active_exception_count: int
     latest_source_as_of: datetime | None
+    control_state: str | None = None
+    control_digest: str | None = None
+    control_version: int | None = None
 
 
 class ReportManifest(ReportingModel):

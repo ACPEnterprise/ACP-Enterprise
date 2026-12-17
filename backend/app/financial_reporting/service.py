@@ -34,6 +34,7 @@ from app.financial_reporting.repository import (
     ReportingQualityFact,
     financial_reporting_repository,
 )
+from app.financial_reporting.source_control import source_quality
 from app.platform.permissions.authorization import AuthorizationContext
 from app.platform.permissions.codes import AccountingPermission
 
@@ -190,7 +191,7 @@ class FinancialReportingService:
         expenses = self._statement_rows(balances, "expense", activity_only=True)
         total_revenue = sum((row.amount for row in revenue), ZERO)
         total_expenses = sum((row.amount for row in expenses), ZERO)
-        quality = self._quality(quality_fact, as_of=end_date)
+        quality = self._quality(quality_fact, as_of=end_date, activity=True)
         return IncomeStatementResult(
             scope=self._scope(context, branch_id),
             manifest=self._manifest(
@@ -259,7 +260,7 @@ class FinancialReportingService:
         rows = tuple(detail)
         total_debits = sum((row.debit for row in rows), ZERO)
         total_credits = sum((row.credit for row in rows), ZERO)
-        quality = self._quality(quality_fact, as_of=end_date)
+        quality = self._quality(quality_fact, as_of=end_date, activity=True)
         return GeneralLedgerResult(
             scope=self._scope(context, branch_id),
             manifest=self._manifest(
@@ -333,10 +334,20 @@ class FinancialReportingService:
         self._validate_integrity(lines, report_context)
         if branch_id is not None:
             lines = tuple(line for line in lines if line.branch_id == branch_id)
+        quality = await source_quality(
+            session,
+            fact=quality,
+            chart=report_context,
+            branch_id=branch_id,
+            as_of=as_of,
+            lines=lines,
+        )
         return report_context, quality, period, lines
 
     @staticmethod
-    def _quality(fact: ReportingQualityFact, *, as_of: date) -> ReportQuality:
+    def _quality(
+        fact: ReportingQualityFact, *, as_of: date, activity: bool = False
+    ) -> ReportQuality:
         # A registered source population proves evidence custody, not population
         # completeness or a source-to-ledger tie.  Do not manufacture those
         # stronger assertions.  Active exceptions make the known incompleteness
@@ -352,17 +363,29 @@ class FinancialReportingService:
                 and fact.latest_source_as_of.date() >= as_of
                 else "stale"
             )
-        reconciliation = (
-            "review_required" if fact.active_exception_count else "unknown"
-        )
+        reconciliation = "review_required" if fact.active_exception_count else "unknown"
         review = "required" if fact.active_exception_count else "unreviewed"
+        verified = fact.control_state == "matched"
+        if verified:
+            completeness = "complete"
+            freshness = "current"
+            reconciliation = "not_applicable" if activity else "reconciled"
+            # All exceptions applicable to this control have already been checked.
+            # Company-wide exception counts remain disclosed independently.
+            review = "not_required"
+        elif fact.control_state:
+            reconciliation = "review_required"
+            review = "required"
         return ReportQuality(
+            control_state=fact.control_state,
+            control_digest=fact.control_digest,
+            control_version=fact.control_version,
             completeness=completeness,
             freshness=freshness,
             reconciliation=reconciliation,
             integrity="passed",
             review=review,
-            variance=None,
+            variance=ZERO if verified else None,
             source_population_count=fact.source_population_count,
             active_exception_count=fact.active_exception_count,
             latest_source_as_of=fact.latest_source_as_of,
