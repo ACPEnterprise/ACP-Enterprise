@@ -280,6 +280,60 @@ async def test_execution_is_idempotent_and_replay_skips_completed_phase() -> Non
     assert first["state"] == second["state"] == "EXECUTION_COMPLETED"
     assert gateway.calls == 1
     assert [item["state"] for item in ledger.items] == ["STARTED", "COMPLETED"]
+    completed = ledger.items[1]
+    assert completed["service_result_receipt"]["result_digest"] == completed["result_digest"]
+    assert first["completed_event_digests"] == [completed["event_digest"]]
+    assert first["event_chain_root"] == canonical_digest(
+        first["completed_event_digests"]
+    )
+
+
+@pytest.mark.asyncio
+async def test_resume_rejects_self_attested_completed_event_without_service_receipt() -> None:
+    plan = _plan()
+    ledger = InMemoryExecutionLedger()
+    await _run(plan, gateway=FakeGateway(), ledger=ledger)
+    completed = ledger.items[1]
+    del completed["service_result_receipt"]
+    unsigned = dict(completed)
+    unsigned.pop("event_digest")
+    completed["event_digest"] = canonical_digest(unsigned)
+
+    with pytest.raises(
+        NativeApplicationExecutionError,
+        match="completed_service_result_receipt_invalid",
+    ):
+        await _run(plan, gateway=FakeGateway(), ledger=ledger)
+
+
+@pytest.mark.asyncio
+async def test_resume_rejects_completed_event_without_matching_start() -> None:
+    plan = _plan()
+    ledger = InMemoryExecutionLedger()
+    await _run(plan, gateway=FakeGateway(), ledger=ledger)
+    ledger.items.pop(0)
+
+    with pytest.raises(
+        NativeApplicationExecutionError, match="completed_event_start_missing"
+    ):
+        await _run(plan, gateway=FakeGateway(), ledger=ledger)
+
+
+@pytest.mark.asyncio
+async def test_resume_rejects_changed_service_receipt_and_event_chain() -> None:
+    plan = _plan(["VERIFY_EXISTING_INVOICE", "VERIFY_EXISTING_INVOICE"])
+    ledger = InMemoryExecutionLedger()
+    await _run(plan, gateway=FakeGateway(), ledger=ledger)
+    completed = ledger.items[-1]
+    receipt = completed["service_result_receipt"]
+    assert isinstance(receipt, dict)
+    receipt["native_entity_id"] = "fabricated-native-target"
+
+    with pytest.raises(
+        NativeApplicationExecutionError,
+        match="native_service_result_digest_mismatch",
+    ):
+        await _run(plan, gateway=FakeGateway(), ledger=ledger)
 
 
 @pytest.mark.asyncio

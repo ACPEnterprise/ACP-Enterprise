@@ -490,12 +490,27 @@ def _runtime_identity(
     }
 
 
+def _completed_event_chain(
+    completed: Mapping[int, Mapping[str, object]],
+) -> tuple[list[str], str]:
+    digests = [
+        _digest(completed[sequence].get("event_digest"), "execution_event_digest")
+        for sequence in sorted(completed)
+    ]
+    return digests, canonical_digest(digests)
+
+
 def _completed_events(
-    events: Sequence[Mapping[str, object]], *, identity_digest: str
+    events: Sequence[Mapping[str, object]],
+    *,
+    identity_digest: str,
+    phases: Sequence[Mapping[str, object]],
+    identity: Mapping[str, object],
 ) -> tuple[dict[int, Mapping[str, object]], dict[int, int]]:
     completed: dict[int, Mapping[str, object]] = {}
     attempts: dict[int, int] = {}
     seen: set[tuple[int, int, str]] = set()
+    started: dict[tuple[int, int], Mapping[str, object]] = {}
     for raw in events:
         event = _mapping(raw, "execution_event")
         if event.get("identity_digest") != identity_digest:
@@ -513,11 +528,59 @@ def _completed_events(
             raise NativeApplicationExecutionError("execution_event_duplicate")
         seen.add(key)
         attempts[sequence] = max(attempts.get(sequence, 0), attempt)
+        if state_text == "STARTED":
+            started[(sequence, attempt)] = event
         if state_text == "COMPLETED":
             prior = completed.get(sequence)
-            if prior is not None and prior.get("result_digest") != event.get("result_digest"):
+            if prior is not None:
                 raise NativeApplicationExecutionError("completed_event_conflict")
             completed[sequence] = event
+    phase_by_sequence = {int(phase["sequence"]): phase for phase in phases}
+    prior_event_digest: str | None = None
+    for sequence in sorted(completed):
+        event = completed[sequence]
+        phase = phase_by_sequence.get(sequence)
+        if phase is None:
+            raise NativeApplicationExecutionError("completed_phase_unknown")
+        if (
+            event.get("record_key") != phase["record_key"]
+            or event.get("idempotency_key") != phase["idempotency_key"]
+            or event.get("operation_digest") != phase["operation_digest"]
+        ):
+            raise NativeApplicationExecutionError("completed_phase_conflict")
+        attempt = int(event["attempt"])
+        started_event = started.get((sequence, attempt))
+        if started_event is None or any(
+            started_event.get(key) != event.get(key)
+            for key in (
+                "identity_digest",
+                "record_key",
+                "idempotency_key",
+                "operation_digest",
+            )
+        ):
+            raise NativeApplicationExecutionError("completed_event_start_missing")
+        receipt = _validate_result(
+            _mapping(
+                event.get("service_result_receipt"),
+                "completed_service_result_receipt",
+            ),
+            phase=phase,
+            identity=identity,
+        )
+        if (
+            event.get("result_digest") != receipt["result_digest"]
+            or event.get("result_disposition") != receipt["disposition"]
+            or event.get("previous_completed_event_digest") != prior_event_digest
+        ):
+            raise NativeApplicationExecutionError("completed_service_receipt_mismatch")
+        unsigned_event = dict(event)
+        event_digest = _digest(
+            unsigned_event.pop("event_digest", None), "execution_event_digest"
+        )
+        if canonical_digest(unsigned_event) != event_digest:
+            raise NativeApplicationExecutionError("execution_event_digest_mismatch")
+        prior_event_digest = event_digest
     return completed, attempts
 
 
@@ -603,7 +666,10 @@ async def execute_native_application_plan(
 
     await ledger.bind(identity | {"identity_digest": identity_digest})
     completed, attempts = _completed_events(
-        await ledger.events(), identity_digest=identity_digest
+        await ledger.events(),
+        identity_digest=identity_digest,
+        phases=phases,
+        identity=identity,
     )
     completed_keys = {
         str(event["record_key"])
@@ -672,7 +738,8 @@ async def execute_native_application_plan(
             await ledger.append(
                 common | {"state": "FAILED", "failure_reason_digest": reason}
             )
-            return {
+            event_digests, event_chain_root = _completed_event_chain(completed)
+            halted = {
                 "contract": "twelvehats.qbo-native-application-execution-receipt.v1",
                 "state": "EXECUTION_HALTED",
                 "identity": identity,
@@ -687,20 +754,31 @@ async def execute_native_application_plan(
                 "provider_write": False,
                 "external_mutation": False,
                 "financial_posting": False,
+                "completed_event_digests": event_digests,
+                "event_chain_root": event_chain_root,
             }
-        await ledger.append(
-            common
-            | {
-                "state": "COMPLETED",
-                "result_digest": result["result_digest"],
-                "result_disposition": result["disposition"],
-            }
+            halted["execution_receipt_digest"] = canonical_digest(halted)
+            return halted
+        prior_event_digest = (
+            _digest(
+                completed[max(completed)].get("event_digest"),
+                "execution_event_digest",
+            )
+            if completed
+            else None
         )
-        completed[sequence] = common | {
+        completed_event = common | {
             "state": "COMPLETED",
             "result_digest": result["result_digest"],
+            "result_disposition": result["disposition"],
+            "service_result_receipt": result,
+            "previous_completed_event_digest": prior_event_digest,
         }
+        completed_event["event_digest"] = canonical_digest(completed_event)
+        await ledger.append(completed_event)
+        completed[sequence] = completed_event
         completed_keys.add(str(phase["record_key"]))
+    event_digests, event_chain_root = _completed_event_chain(completed)
     final = {
         "contract": "twelvehats.qbo-native-application-execution-receipt.v1",
         "state": "EXECUTION_COMPLETED",
@@ -714,6 +792,8 @@ async def execute_native_application_plan(
         "provider_write": False,
         "external_mutation": False,
         "financial_posting": False,
+        "completed_event_digests": event_digests,
+        "event_chain_root": event_chain_root,
     }
     final["execution_receipt_digest"] = canonical_digest(final)
     return final

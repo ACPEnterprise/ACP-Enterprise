@@ -307,6 +307,17 @@ def _authority_receipts(
         != receipts["native_application_plan"]["receipt_digest"]
     ):
         issues.append("native_application_execution:plan_receipt_mismatch")
+    _digest(
+        execution_subject.get("execution_receipt_digest"),
+        "native_application_execution_receipt_execution_digest",
+    )
+    _digest(
+        execution_subject.get("event_chain_root"),
+        "native_application_execution_event_chain_root",
+    )
+    completed_event_count = execution_subject.get("completed_event_count")
+    if not isinstance(completed_event_count, int) or completed_event_count < 1:
+        issues.append("native_application_execution:completed_event_count_invalid")
     return receipts, issues
 
 

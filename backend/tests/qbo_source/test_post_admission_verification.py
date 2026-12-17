@@ -181,6 +181,11 @@ def _input() -> dict[str, object]:
         | {
             "native_application_plan_receipt_digest": plan["receipt_digest"],
             "family_disposition_digests": family_digests,
+            "execution_receipt_digest": "e" * 64,
+            "event_chain_root": "f" * 64,
+            "completed_event_count": sum(
+                len(family["record_dispositions"]) for family in families
+            ),
         },
     )
     authority_receipts = {
@@ -625,6 +630,32 @@ def test_missing_native_application_execution_receipt_is_rejected() -> None:
         match="native_application_execution_receipt_invalid",
     ):
         build_native_migration_verification(value)
+
+
+@pytest.mark.parametrize(
+    ("field", "replacement", "match"),
+    [
+        ("event_chain_root", None, "event_chain_root_invalid"),
+        ("execution_receipt_digest", "not-a-digest", "execution_digest_invalid"),
+        ("completed_event_count", 0, "completed_event_count_invalid"),
+    ],
+)
+def test_native_execution_receipt_requires_bound_event_chain(
+    field: str, replacement: object, match: str
+) -> None:
+    value = _input()
+    receipt = value["authority_receipts"]["native_application_execution"]
+    receipt["subject"][field] = replacement
+    _reseal_receipt(receipt)
+    _reseal_top(value)
+
+    if field == "completed_event_count":
+        result = build_native_migration_verification(value)
+        assert result["state"] == "REVIEW_REQUIRED"
+        assert any(match in issue for issue in result["issues"])
+    else:
+        with pytest.raises(NativeMigrationVerificationError, match=match):
+            build_native_migration_verification(value)
 
 
 def test_cross_family_count_drift_never_verifies() -> None:
