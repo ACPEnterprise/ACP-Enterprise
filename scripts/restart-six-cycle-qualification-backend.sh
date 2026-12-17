@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+# Restart only the caller-owned disposable six-cycle backend.  The runner
+# passes cycle metadata for evidence correlation; the compose project and
+# private env file remain explicit runtime custody inputs.
+: "${PAYROLL_QUALIFICATION_COMPOSE_PROJECT:?PAYROLL_QUALIFICATION_COMPOSE_PROJECT is required}"
+: "${PAYROLL_QUALIFICATION_ENV_FILE:?PAYROLL_QUALIFICATION_ENV_FILE is required}"
+: "${PAYROLL_QUALIFICATION_COMPOSE_FILE:?PAYROLL_QUALIFICATION_COMPOSE_FILE is required}"
+
+docker compose \
+  --project-name "$PAYROLL_QUALIFICATION_COMPOSE_PROJECT" \
+  --file "$PAYROLL_QUALIFICATION_COMPOSE_FILE" \
+  --env-file "$PAYROLL_QUALIFICATION_ENV_FILE" \
+  restart backend >/dev/null

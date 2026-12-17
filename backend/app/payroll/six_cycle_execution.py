@@ -134,6 +134,7 @@ class ControlProbeResult:
     evidence_digest: str
     serving_sha: str | None = None
     status_code: int | None = None
+    details: Mapping[str, object] | None = None
 
     def projection(
         self,
@@ -166,6 +167,81 @@ class ControlProbeResult:
             and self.serving_sha != expected_candidate_sha
         ):
             raise ExecutionFailure("browser probe serving SHA conflicts")
+        details = dict(self.details or {})
+        if self.control == "authenticated_browser" and self.details is not None:
+            paper_checks_rendered = details.get("paper_checks_rendered")
+            pay_statements_rendered = details.get("pay_statements_rendered")
+            artifact_count = details.get("artifact_count")
+            artifacts = details.get("artifacts")
+            if (
+                details.get("authenticated") is not True
+                or details.get("authenticated_api") is not True
+                or details.get("rendered") is not True
+                or details.get("run_id") != run_id
+                or details.get("cycle") != cycle
+                or details.get("serving_sha") != expected_candidate_sha
+                or details.get("rendered_path") != "/payroll"
+                or not isinstance(details.get("company_id"), str)
+                or not str(details.get("company_id")).strip()
+                or not isinstance(paper_checks_rendered, int)
+                or isinstance(paper_checks_rendered, bool)
+                or paper_checks_rendered <= 0
+                or not isinstance(pay_statements_rendered, int)
+                or isinstance(pay_statements_rendered, bool)
+                or pay_statements_rendered <= 0
+                or not isinstance(artifact_count, int)
+                or isinstance(artifact_count, bool)
+                or artifact_count <= 0
+                or not isinstance(artifacts, list)
+                or len(artifacts) != artifact_count
+            ):
+                raise ExecutionFailure(
+                    "browser probe lacks authenticated rendered payroll evidence"
+                )
+            _sha(str(details.get("artifact_digest")), "browser artifact evidence")
+            if details.get("artifact_digest") != _digest(artifacts):
+                raise ExecutionFailure("browser artifact manifest digest conflicts")
+            for artifact in artifacts:
+                if not isinstance(artifact, dict):
+                    raise ExecutionFailure("browser artifact metadata is invalid")
+                name = artifact.get("name")
+                size = artifact.get("bytes")
+                if (
+                    not isinstance(name, str)
+                    or re.fullmatch(r"[A-Za-z0-9._-]+", name) is None
+                    or not isinstance(size, int)
+                    or isinstance(size, bool)
+                    or size <= 0
+                ):
+                    raise ExecutionFailure("browser artifact metadata is invalid")
+                _sha(str(artifact.get("sha256")), "browser artifact digest")
+        if self.control == "restart_persistence" and self.details is not None:
+            before = details.get("before_restart_digest")
+            after = details.get("after_restart_digest")
+            if (
+                details.get("persisted") is not True
+                or details.get("run_id") != run_id
+                or details.get("cycle") != cycle
+                or before != after
+            ):
+                raise ExecutionFailure(
+                    "restart probe lacks matching persisted before/after evidence"
+                )
+            _sha(str(before), "restart persistence evidence")
+        if self.control in {"idempotent_replay", "concurrency"} and self.details is not None:
+            if (
+                details.get("run_id") != run_id
+                or details.get("cycle") != cycle
+                or details.get("replay_states") != [False, True]
+            ):
+                raise ExecutionFailure(
+                    "replay control lacks exact concurrent replay evidence"
+                )
+            _sha(str(details.get("run_digest")), "replay run digest")
+            _sha(
+                str(details.get("idempotency_key_digest")),
+                "replay idempotency-key digest",
+            )
         return {
             "control": self.control,
             "run_id": self.run_id,
@@ -174,6 +250,7 @@ class ControlProbeResult:
             "evidence_digest": self.evidence_digest,
             "serving_sha": self.serving_sha,
             "status_code": self.status_code,
+            "details": details,
         }
 
 
@@ -516,6 +593,7 @@ class AuthenticatedPayrollClient(Protocol):
         *,
         json_body: Mapping[str, Any] | None = None,
         query: Mapping[str, str] | None = None,
+        headers: Mapping[str, str] | None = None,
     ) -> tuple[int, object]: ...
 
 
@@ -565,12 +643,14 @@ class HttpxAuthenticatedPayrollClient:
         *,
         json_body: Mapping[str, Any] | None = None,
         query: Mapping[str, str] | None = None,
+        headers: Mapping[str, str] | None = None,
     ) -> tuple[int, object]:
         response = await self._client.request(
             method,
             path,
             json=dict(json_body) if json_body is not None else None,
             params=query,
+            headers=dict(headers) if headers is not None else None,
         )
         try:
             body: object = response.json()
