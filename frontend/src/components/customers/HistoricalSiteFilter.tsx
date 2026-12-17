@@ -36,3 +36,9 @@ export function HeldLocationNotice({ count }: { count?: number }) {
     Job addresses reflect the original service records.
   </p>;
 }
+
+export function JobLocationIdentity({ id }: { id?: string | null }) {
+  return <p className="break-all text-xs text-content-muted">
+    {id ? "HCP location ID · " + id : "No location ID in source"}
+  </p>;
+}

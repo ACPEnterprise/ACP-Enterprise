@@ -1,5 +1,5 @@
 import { repeatedPhoneDigits } from "../../types/customers";
-import { HistoricalSiteFilter, HeldLocationNotice } from "./HistoricalSiteFilter";
+import { HistoricalSiteFilter, HeldLocationNotice, JobLocationIdentity } from "./HistoricalSiteFilter";
 import { historicalLabels, historicalSearchText, matchesHistoricalSite } from "./historicalSearchText";
 import { serviceTime } from "./serviceTime";
 import { hasRecoveredMedia, historicalFileName, historicalFileText, pendingMediaUrl, verifiedDownloadName } from "./recoveredMedia";
@@ -549,6 +549,7 @@ function CustomerJobFiles({ jobs, history, showJob }: {
           <button type="button" className="min-h-11 text-sm font-medium text-action-primary underline"
             onClick={() => showJob(job, file)}>View job {job.number || job.source_id}</button>
           <p className="break-words text-sm text-content-muted">{dateValue(date)} · {location}</p>
+          <JobLocationIdentity id={job.source_location_id} />
           <HistoricalFile file={file} scope={scope} />
         </div>;
       })}
@@ -1022,7 +1023,7 @@ export function HcpHistoryDetails({
               </div>
               <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
                 <div><dt className="text-content-muted">Scheduled service date</dt><dd>{dateValue(job.service_times?.scheduled_start ?? job.service_date ?? job.scheduled_start)}</dd></div>
-                <div><dt className="text-content-muted">Service address</dt><dd>{sourceLocationLabel(history, job.source_location_id, job.source_location)}</dd></div>
+                <div><dt className="text-content-muted">Service address</dt><dd>{sourceLocationLabel(history, job.source_location_id, job.source_location)}<JobLocationIdentity id={job.source_location_id} /></dd></div>
                 <div><dt className="text-content-muted">Invoice amount</dt><dd>{invoices.length ? invoices.map((invoice) => money(invoice.amount_cents)).join(", ") : money(null)}</dd></div>
                 <div><dt className="text-content-muted">Payment status</dt><dd>{invoices.length ? invoices.map(invoiceStatus).join(", ") : invoiceStatus(undefined)}</dd></div>
                 <div><dt className="text-content-muted">Technicians</dt><dd>{assignedEmployeeNames.length ? assignedEmployeeNames.join(", ") : assignedEmployees.length ? assignedEmployees.join(", ") : "Technician assignment unavailable in source evidence"}</dd></div>

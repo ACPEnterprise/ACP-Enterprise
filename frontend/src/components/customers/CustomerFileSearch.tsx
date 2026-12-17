@@ -9,6 +9,7 @@ import type { HcpCustomerSourceHistory } from "../../types/hcpSourceHistory";
 import { Alert, Button, Card, Input, Spinner } from "../../ui";
 import { NativeCustomerLink } from "./NativeCustomerLink";
 import type { NativeBinding } from "./nativeCustomerTarget";
+import { JobLocationIdentity } from "./HistoricalSiteFilter";
 import { ImportedServiceHistory } from "./ImportedServiceHistory";
 import { RecoveredAttachment } from "./HcpHistoryDetails";
 import { hasRecoveredMedia, validMediaDigest } from "./recoveredMedia";
@@ -90,9 +91,7 @@ function ImportedFile({ refresh, customer, match, pin, branch, term, scope, rost
   return <li className="space-y-2 border-t border-stroke py-3">
     <p className="break-all font-medium">{match.filename}</p>
     {(match.job_address || location) && <p className="break-words text-sm">Job address · {match.job_address || match.matching_locations?.[0]}</p>}
-    {match.source_location_id !== undefined && <p className="break-all text-sm">
-      {match.source_location_id ? "HCP location ID · " + match.source_location_id : "No location ID in source"}
-    </p>}
+    {match.source_location_id !== undefined && <JobLocationIdentity id={match.source_location_id} />}
     <p className="break-words text-sm">{match.display_name} · Source customer {match.customer_id} · Job {match.job_number || match.job_id} · File {match.id}</p>
     <div className="flex flex-wrap items-center gap-3">
       <NativeCustomerLink match={match} rosterKey={rosterKey} />

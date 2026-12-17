@@ -413,11 +413,14 @@ describe("RecoveredAttachment source evidence integrity", () => {
     const site = screen.getByLabelText("Historical service location");
     fireEvent.change(site, { target: { value: "missing" } });
     expect(screen.getByText("View job J-2")).toBeVisible();
+    const gallery = () => within(screen.getByRole("region", { name: "Files across historical jobs" }));
+    expect(gallery().getByText("No location ID in source")).toBeVisible();
     expect(screen.queryByText("View job J-0")).toBeNull();
     fireEvent.change(site, { target: { value: "id:b" } });
     fireEvent.change(screen.getByLabelText("Filter historical jobs"), { target: { value: "unrelated" } });
     expect(screen.getByText("1–1 of 1 historical files")).toBeVisible();
     expect(screen.queryByText("View job J-2")).toBeNull();
+    expect(gallery().getByText("HCP location ID · b")).toBeVisible();
     fireEvent.click(screen.getByText("View job J-1"));
     expect(site).toHaveValue("id:b");
     expect(screen.getByText("Job J-1").closest("article")).toHaveFocus();

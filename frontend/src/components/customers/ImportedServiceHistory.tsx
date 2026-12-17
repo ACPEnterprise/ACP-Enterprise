@@ -1,5 +1,5 @@
 import { historicalFileName, historicalFileText, pendingMediaUrl } from "./recoveredMedia";
-import { HistoricalSiteFilter, HeldLocationNotice } from "./HistoricalSiteFilter";
+import { HistoricalSiteFilter, HeldLocationNotice, JobLocationIdentity } from "./HistoricalSiteFilter";
 import { historicalLabels, historicalSearchText, matchesHistoricalSite } from "./historicalSearchText";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -126,7 +126,9 @@ function ServiceRecords({ selection, scope, scheduling }: { selection: Selection
       if (selection.sourceId && selection.locationId !== undefined) {
         const locations = data.locations.filter(location => location?.source_id === selection.locationId);
         if (!selection.locationId || locations.length !== 1) throw new Error("Imported location unavailable");
-        const jobs = data.jobs.filter(job => job?.address?.source_id === selection.locationId);
+        // Retain unlinked work only for the separate customer-level view.
+        const jobs = data.jobs.filter(job => job && (job.address?.source_id == null
+          || job.address.source_id === selection.locationId));
         return { ...data, locations, jobs };
       }
       if (selection.sourceId && selection.jobId) {
@@ -166,9 +168,13 @@ function ServiceList({ locationId, history, scheduling, refresh, filter, setFilt
   const { query } = filter;
   const manifest = history.source_manifest_sha256;
   const site = filter.manifest === manifest ? filter.site : "";
-  const sites = history.jobs.map(job => ({ id: job.address?.source_id, label: address(job.address) }));
+  const unlinked = locationId ? history.jobs.filter(job => job.address?.source_id == null) : [];
+  const reviewingUnlinked = !!locationId && site === "missing";
+  const jobs = !locationId ? history.jobs : reviewingUnlinked ? unlinked
+    : history.jobs.filter(job => job.address?.source_id === locationId);
+  const sites = jobs.map(job => ({ id: job.address?.source_id, label: address(job.address) }));
   const terms = historicalSearchText(query).split(/\s+/).filter(Boolean);
-  const matches = history.jobs.filter(job => {
+  const matches = jobs.filter(job => {
     if (!matchesHistoricalSite(site, job.address?.source_id)) return false;
     const text = historicalSearchText([
       ...historicalLabels(job.tags), ...(scheduling ? historicalLabels(job.assigned_employee_names) : []),
@@ -191,14 +197,22 @@ function ServiceList({ locationId, history, scheduling, refresh, filter, setFilt
     {!!historicalLabels(history.customer_tags).length && <p>Customer tags · {historicalLabels(history.customer_tags).join(", ")}</p>}
     <HeldJobNotice count={history.held_job_count} />
     <HeldLocationNotice count={history.held_location_count} />
-    {locationId ? <p className="font-medium">Matched location · {locationId} · {address(history.locations[0])}</p>
-      : <HistoricalSiteFilter sites={sites} selection={site}
+    {locationId ? <div className="space-y-1">
+      {reviewingUnlinked
+        ? <p role="status">Customer jobs without location IDs. The source does not establish which property these jobs belong to.</p>
+        : <p className="font-medium">Matched location · {locationId} · {address(history.locations[0])}</p>}
+      {(unlinked.length > 0 || reviewingUnlinked) && <Button type="button" variant="outline"
+        onClick={() => setFilter({ query: "", page: 0, site: reviewingUnlinked ? "" : "missing", manifest })}>
+        {reviewingUnlinked ? "Return to matched location · " + locationId
+          : "View customer jobs without location IDs (" + unlinked.length + ")"}
+      </Button>}
+    </div> : <HistoricalSiteFilter sites={sites} selection={site}
       select={value => setFilter({ query, page: 0, site: value, manifest })} />}
     {!locationId && history.locations.length > 0 && <details>
       <summary className="cursor-pointer">Imported locations ({history.locations.length})</summary>
       <ul>{history.locations.map((site, i) => <li key={i}>{address(site)}</li>)}</ul>
     </details>}
-    {!history.attachment_index_unavailable && history.jobs.some(job => job.attachments.length > 0) &&
+    {!history.attachment_index_unavailable && jobs.some(job => job.attachments.length > 0) &&
       <Button type="button" variant="ghost" onClick={refresh}>Refresh imported file list</Button>}
     {history.attachment_index_unavailable && <Alert variant="warning" title="Imported file list unavailable"
       action={<Button onClick={refresh}>Retry imported files</Button>}>Service records are still available.</Alert>}
@@ -207,14 +221,15 @@ function ServiceList({ locationId, history, scheduling, refresh, filter, setFilt
     <div className="flex flex-wrap items-center gap-2">
       <span role="status">{matches.length ? `${start + 1}–${Math.min(start + 10, matches.length)} of ${matches.length} imported jobs`
         : terms.length || site ? "No imported jobs match." : locationId ? "No verified imported jobs reference this location ID." : history.held_job_count ? "No verified jobs to display." : "No jobs in this source record."}</span>
-      {(query || site) && <Button type="button" variant="ghost"
-        onClick={() => setFilter({ query: "", site: "", page: 0, manifest })}>Clear imported job filters</Button>}
+      {(query || (site && !locationId)) && <Button type="button" variant="ghost"
+        onClick={() => setFilter({ query: "", site: reviewingUnlinked ? "missing" : "", page: 0, manifest })}>Clear imported job filters</Button>}
       {page > 0 && <Button onClick={() => setFilter({ query, site, manifest, page: page - 1 })}>Previous imported jobs</Button>}
       {start + 10 < matches.length && <Button onClick={() => setFilter({ query, site, manifest, page: page + 1 })}>More imported jobs</Button>}
     </div>
     {matches.slice(start, start + 10).map(job => <article key={job.source_id} className="space-y-2 break-words border-t border-stroke py-3">
       <h5 className="font-medium">Job {job.number || job.source_id} · {job.status || "Status unavailable"}</h5>
       <p>{address(job.address)}</p>
+      <JobLocationIdentity id={job.address?.source_id} />
       <p className="text-sm">Created {date(job.created_at)}{job.canceled_at && " · Canceled " + date(job.canceled_at)}
         {job.deleted_at && " · Deleted in source " + date(job.deleted_at)}</p>
       {job.service_times?.on_my_way_at && <p>On my way · {serviceTime(job.service_times.on_my_way_at)}</p>}

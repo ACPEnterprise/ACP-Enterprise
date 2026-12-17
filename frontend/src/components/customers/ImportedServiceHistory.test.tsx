@@ -219,3 +219,35 @@ it("withholds ambiguous location history and never broadens an empty match on re
   expect(screen.getByText("Matched location · site · Maple")).toBeVisible();
   expect(screen.queryByText(/Visit 0|No jobs in this source record/)).toBeNull();
 });
+
+it("separates work without location IDs from the matched site across search, paging and file retries", async () => {
+  const site = { source_id: "site", street: "Maple" };
+  const selected = { ...response.jobs[0], source_id: "selected", address: site, description: "Selected property" };
+  const other = { ...selected, source_id: "other", address: { ...site, source_id: "other" }, description: "Other property" };
+  const jobs = response.jobs.map((job, i) => i ? job : { ...job, address: null,
+    attachments: [{ source_id: "file", file_name: "unlinked.pdf", status: "UNRESOLVED", body_available: false }] });
+  const data = { ...response, locations: [site], jobs: [selected, ...jobs, other] };
+  get.mockResolvedValueOnce({ data: { ...data, attachment_index_unavailable: true } }).mockResolvedValueOnce({ data });
+  render(<QueryClientProvider client={new QueryClient()}>
+    <ImportedServiceHistory sourceId="source" manifest={pin} locationId="site" />
+  </QueryClientProvider>);
+  expect(await screen.findByText("Selected property")).toBeVisible();
+  expect(screen.queryByText(/Visit |Other property/)).toBeNull();
+  fireEvent.click(screen.getByText("View customer jobs without location IDs (11)"));
+  expect(screen.getByText(/does not establish which property/)).toBeVisible();
+  expect(screen.queryByText(/Matched location|Selected property|Other property/)).toBeNull();
+  fireEvent.click(screen.getByText("More imported jobs"));
+  expect(screen.getByText("Visit 0")).toBeVisible();
+  fireEvent.click(screen.getByText("Retry imported files"));
+  expect(await screen.findByText("Visit 0")).toBeVisible();
+  fireEvent.change(screen.getByLabelText("Find an imported service job"), { target: { value: "unlinked.pdf" } });
+  expect(screen.getByText("No location ID in source")).toBeVisible();
+  expect(screen.getByText("1–1 of 1 imported jobs")).toBeVisible();
+  fireEvent.click(screen.getByText("Clear imported job filters"));
+  expect(screen.getByText("1–10 of 11 imported jobs")).toBeVisible();
+  expect(screen.queryByText(/Selected property|Other property/)).toBeNull();
+  fireEvent.click(screen.getByText("Return to matched location · site"));
+  expect(screen.getByText("Selected property")).toBeVisible();
+  expect(screen.queryByText(/Visit |Other property/)).toBeNull();
+  expect(get).toHaveBeenCalledTimes(2);
+});
