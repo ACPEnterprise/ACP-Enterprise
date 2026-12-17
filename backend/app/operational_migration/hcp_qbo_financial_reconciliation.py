@@ -168,6 +168,10 @@ def build_reconciliation(
                 "qbo_provider_unapplied_amount": unapplied_discrepancy.get(
                     "provider_unapplied_amount"
                 ),
+                "provider_unapplied_minus_unlinked": str(
+                    Decimal(str(unapplied_discrepancy["provider_unapplied_amount"]))
+                    - Decimal(str(unapplied_discrepancy["total"]))
+                ),
                 "resolution": unapplied_discrepancy.get("next_action"),
             },
         ]
