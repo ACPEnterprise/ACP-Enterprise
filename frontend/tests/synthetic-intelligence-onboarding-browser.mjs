@@ -106,7 +106,7 @@ async function acceptRequiredAgreementIfShown() {
     const path = await evaluate("location.pathname");
     if (path !== "/access-agreement") return path;
     const text = await bodyText();
-    if (!text.includes("Required before Demo access")) throw new Error(`agreement view is still loading at ${path}: ${text.slice(0, 400)}`);
+    if (!text.toLocaleLowerCase().includes("required before demo access")) throw new Error(`agreement view is still loading at ${path}: ${text.slice(0, 400)}`);
     return path;
   }, 20_000);
   if (initialPath !== "/access-agreement") return;
