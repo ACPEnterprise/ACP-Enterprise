@@ -1414,6 +1414,65 @@
       ]
     },
     {
+      "sequence": 10.15,
+      "assignment": "OM2-ACCOUNTING-AUTHENTICATED-NONZERO-OPENING-DOCUMENTS-57CE5882",
+      "assignment_id": "OM2-ACCOUNTING-AUTHENTICATED-NONZERO-OPENING-DOCUMENTS-57CE5882",
+      "owner": "OM2_ENTERPRISE_ACCOUNTING",
+      "executor_thread": "01a28146-dcc5-7c42-8bb7-3d435eccd110",
+      "machine": "OM2_ENTERPRISE_IMAC19_1",
+      "weight": "HEAVY_BOUNDED_BROWSER",
+      "status": "AUTHORIZED_NOT_STARTED",
+      "candidate": "57ce58823d500069663615751a7cc320449e941d",
+      "expected_migration_head": "h6j8l0n2p4r6",
+      "registration_authority": "OM2_ENTERPRISE_AFTER_VERIFIED_SYNTHETIC_OPENING_CONTROLS_SLOT_RETURN",
+      "integration_owner": "LAPTOP_MASTER",
+      "qualification_boundary": "authenticated synthetic nonzero opening-document campaign using one native issued invoice, one approved bill, nonzero controls and matching source items in a private test-only authority; covers document coverage, rendered checks, independent posting/application, replay, duplicate coverage prevention and restart; no protected evidence, providers, deployment or real financial activity",
+      "runtime_contract": {
+        "postgres_version": "16",
+        "database_network": "private Unix socket only; no PostgreSQL TCP listener",
+        "application_network": "single same-origin loopback ephemeral port for native FastAPI and locally built SPA; no external connections",
+        "compose": false,
+        "workers": 1,
+        "browser": "one disposable headless browser",
+        "redis": "campaign-local Redis 7.4.12 only; no shared state",
+        "database": "fresh disposable synthetic database",
+        "evidence_root": "campaign-private test-only nonzero opening package; never protected custody",
+        "concurrency": "sole authenticated accounting executor"
+      },
+      "redis_dependency_preparation": {
+        "state": "AUTHORIZED_PRELAUNCH_ONLY",
+        "authorized_source": "official Redis 7.4.12 release archive used by 03ae60f9",
+        "expected_archive_sha256": "56588ee1648539556f2b6cf4e873e3734afbbe40fa952fec2fcd6b6d7dae2924",
+        "requirements": "retrieve without credentials or cost, verify official checksum before extraction, build privately, seal archive/source/binary SHA-256 evidence, and start no runtime until verification passes",
+        "prohibitions": "no shared Redis, nonofficial mirror, package-pin weakening, nonloopback listener or additional expenditure"
+      },
+      "preflight": [
+        "verify exact clean candidate 57ce58823d500069663615751a7cc320449e941d and migration head h6j8l0n2p4r6",
+        "verify prior accounting PostgreSQL, Redis, API/UI, browser, ports and temporary directory remain absent",
+        "verify official Redis dependency evidence and seal the synthetic nonzero opening package before preview",
+        "verify the issued invoice, approved bill, actors, accounts and source items are synthetic and listeners are loopback only"
+      ],
+      "acceptance": [
+        "native issued invoice and approved bill reconcile exactly to nonzero AR and AP controls and matching sealed source items",
+        "authenticated rendered preview shows document identities, amounts, coverage and balanced opening movements",
+        "independent actors approve, post and apply one opening package with exact journal and document links",
+        "replay preserves identity and duplicate document coverage or changed evidence is rejected",
+        "rendered and API readbacks tie to native GL, AR and AP before and after restart, while foreign scope is denied",
+        "logout denies access and exact serving-SHA application, browser, qualification and cleanup receipts are sealed"
+      ],
+      "return_procedure": [
+        "stop the campaign browser, FastAPI/SPA, Redis and PostgreSQL process",
+        "remove only the fresh disposable database, private evidence root, socket directory and campaign-owned artifacts",
+        "verify no loopback listeners remain and publish qualification and cleanup receipts"
+      ],
+      "stop_conditions": [
+        "candidate SHA or migration head differs from the reservation",
+        "non-loopback network, Compose, shared Redis, multiple browser workers or persistent shared service is required",
+        "protected evidence, provider access, real financial activity or deployment is required",
+        "Laptop Master publishes a conflicting reservation"
+      ]
+    },
+    {
       "sequence": 11,
       "assignment": "OM2-ENTERPRISE-SUCCESSOR-INTEGRATION-01",
       "owner": "OM2_ENTERPRISE",
