@@ -372,6 +372,54 @@ class NativeReadbackCollector:
         )
         if readiness.get("native_financial_mutation_authority") != "none":
             raise NativeReadbackCollectionError("family_readiness_authority_invalid")
+        native_records: list[object] = []
+        record_offset = 0
+        record_total: int | None = None
+        while True:
+            page = get(
+                f"native_application_records_{record_offset}",
+                _path(
+                    "/api/v1/accounting/source-evidence/qbo/native-application/records",
+                    offset=record_offset,
+                    limit=500,
+                ),
+            )
+            if page.get("contract") != "twelvehats.qbo-native-record-readback.v1":
+                raise NativeReadbackCollectionError("native_record_contract_invalid")
+            if (
+                str(page.get("company_id")) != company_id
+                or str(page.get("branch_id")) != branch_id
+                or page.get("source_bytes_included") is not False
+                or page.get("qbo_write_performed") is not False
+                or page.get("accounting_posting_performed") is not False
+            ):
+                raise NativeReadbackCollectionError("native_record_scope_mismatch")
+            page_run = _mapping(page.get("admission_run"), "native_record_admission_run")
+            if (
+                page_run != admission_run
+                or page_run.get("run_id") != scope.get("admission_run_id")
+            ):
+                raise NativeReadbackCollectionError("native_record_run_mismatch")
+            if _count(page.get("offset"), "native_record_offset") != record_offset:
+                raise NativeReadbackCollectionError("native_record_page_invalid")
+            declared_total = _count(page.get("total"), "native_record_total")
+            if record_total is None:
+                record_total = declared_total
+            elif record_total != declared_total:
+                raise NativeReadbackCollectionError("native_record_total_changed")
+            page_items = list(_sequence(page.get("items"), "native_record_items"))
+            native_records.extend(page_items)
+            next_offset = page.get("next_offset")
+            if next_offset is None:
+                break
+            expected_offset = record_offset + len(page_items)
+            if _count(next_offset, "native_record_next_offset") != expected_offset:
+                raise NativeReadbackCollectionError("native_record_page_invalid")
+            if expected_offset <= record_offset:
+                raise NativeReadbackCollectionError("native_record_page_invalid")
+            record_offset = expected_offset
+        if record_total != len(native_records):
+            raise NativeReadbackCollectionError("native_record_population_incomplete")
         audit = get(
             "audit_export",
             _path(
@@ -446,6 +494,7 @@ class NativeReadbackCollector:
         families = self._families(
             _sequence(request.get("family_authority"), "family_authority"),
             runtime_families=_sequence(native_ledger.get("families"), "runtime_families"),
+            runtime_records=native_records,
         )
         subject: dict[str, object] = {
             "contract": "twelvehats.qbo-native-migration-verification-input.v1",
@@ -705,7 +754,8 @@ class NativeReadbackCollector:
 
     @staticmethod
     def _families(
-        values: Sequence[object], *, runtime_families: Sequence[object]
+        values: Sequence[object], *, runtime_families: Sequence[object],
+        runtime_records: Sequence[object]
     ) -> list[dict[str, object]]:
         authority: dict[str, dict[str, object]] = {}
         for raw in values:
@@ -773,6 +823,36 @@ class NativeReadbackCollector:
             REQUIRED_FAMILY_IDS
         ):
             raise NativeReadbackCollectionError("family_population_incomplete")
+        runtime_states = {
+            "APPLIED": "NATIVE_APPLIED",
+            "BOUND": "VERIFIED_EXISTING_BOUND",
+            "QUARANTINED": "HELD",
+            "PROVIDER_UNAVAILABLE": "HELD",
+            "UNSUPPORTED": "HELD",
+            "REJECTED_WITH_REASON": "HELD",
+        }
+        exact_runtime: dict[str, Mapping[str, object]] = {}
+        for raw in runtime_records:
+            item = _mapping(raw, "native_record")
+            family = canonical_family(
+                _text(item.get("source_family"), "native_record_family")
+            )
+            provider_id = _text(
+                item.get("provider_record_id"), "native_record_provider_id"
+            )
+            record_key = f"{family}:{provider_id}"
+            if item.get("record_key") != record_key or record_key in exact_runtime:
+                raise NativeReadbackCollectionError("native_record_identity_invalid")
+            _digest(item.get("source_digest"), "native_record_source_digest")
+            _digest(item.get("evidence_digest"), "native_record_evidence_digest")
+            state = runtime_states.get(str(item.get("disposition")))
+            if state is None:
+                raise NativeReadbackCollectionError("native_record_disposition_invalid")
+            if state in {"NATIVE_APPLIED", "VERIFIED_EXISTING_BOUND"} and (
+                not item.get("native_type") or not item.get("native_id")
+            ):
+                raise NativeReadbackCollectionError("native_record_target_missing")
+            exact_runtime[record_key] = item
         result: list[dict[str, object]] = []
         for family in REQUIRED_FAMILY_IDS:
             source = authority[family]
@@ -837,6 +917,61 @@ class NativeReadbackCollector:
                     f"family_hold_accounting_invalid:{family}"
                 )
             records.sort(key=lambda item: str(item.get("record_key")))
+            for record in records:
+                record_key = _text(record.get("record_key"), "record_key")
+                expected_state = _text(
+                    record.get("disposition"), "record_disposition"
+                )
+                # Approved non-accounting records are bound by the independently
+                # sealed policy receipt below and intentionally have no native row.
+                if expected_state == "APPROVED_NON_ADMISSIBLE":
+                    continue
+                runtime_record = exact_runtime.pop(record_key, None)
+                if runtime_record is None:
+                    raise NativeReadbackCollectionError(
+                        f"native_record_missing:{record_key}"
+                    )
+                expected_runtime = {
+                    "provider_version": record.get("provider_version"),
+                    "source_digest": _digest(
+                        record.get("source_digest"), "record_source_digest"
+                    ),
+                    "evidence_digest": _digest(
+                        record.get("runtime_evidence_digest"),
+                        "record_runtime_evidence_digest",
+                    ),
+                    "native_type": record.get("native_type"),
+                    "native_id": record.get("native_id"),
+                    "application_version": _count(
+                        record.get("application_version"),
+                        "record_application_version",
+                    ),
+                }
+                if any(
+                    runtime_record.get(key) != expected
+                    for key, expected in expected_runtime.items()
+                ):
+                    raise NativeReadbackCollectionError(
+                        f"native_record_evidence_mismatch:{record_key}"
+                    )
+                runtime_state = runtime_states[str(runtime_record["disposition"])]
+                if runtime_state != expected_state:
+                    raise NativeReadbackCollectionError(
+                        f"native_record_disposition_mismatch:{record_key}"
+                    )
+            sealed_records = [
+                {
+                    "record_key": _text(item.get("record_key"), "record_key"),
+                    "disposition": _text(
+                        item.get("disposition"), "record_disposition"
+                    ),
+                    "evidence_receipt_digest": _digest(
+                        item.get("evidence_receipt_digest"),
+                        "record_evidence_receipt_digest",
+                    ),
+                }
+                for item in records
+            ]
             disposition = {
                 "family_id": family,
                 "source_count": source_count,
@@ -847,8 +982,8 @@ class NativeReadbackCollector:
                 "explained_hold_count": explained,
                 "approved_exception_count": approved,
                 "unexplained_hold_count": unexplained,
-                "record_dispositions": records,
-                "disposition_digest": canonical_digest(records),
+                "record_dispositions": sealed_records,
+                "disposition_digest": canonical_digest(sealed_records),
             }
             if counts["APPROVED_NON_ADMISSIBLE"]:
                 disposition["non_admissible_policy"] = dict(
@@ -858,4 +993,6 @@ class NativeReadbackCollector:
                     )
                 )
             result.append(disposition)
+        if exact_runtime:
+            raise NativeReadbackCollectionError("unexpected_native_records")
         return sorted(result, key=lambda item: str(item["family_id"]))

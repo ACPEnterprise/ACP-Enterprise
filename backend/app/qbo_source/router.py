@@ -159,6 +159,7 @@ AGED_RECEIVABLES_PATH = (
     "/api/v1/accounting/source-evidence/qbo/reports/aged-receivables"
 )
 NATIVE_APPLICATION_PATH = "/api/v1/accounting/source-evidence/qbo/native-application"
+NATIVE_APPLICATION_RECORDS_PATH = f"{NATIVE_APPLICATION_PATH}/records"
 NATIVE_REVIEW_PATH = f"{NATIVE_APPLICATION_PATH}/review-queue"
 HISTORICAL_INVOICE_ADMISSION_PATH = (
     f"{NATIVE_APPLICATION_PATH}/historical-invoice-evidence"
@@ -1002,6 +1003,62 @@ async def qbo_native_application_ledger(
                 ),
             },
             "admission_run": admission_run,
+            "qbo_write_performed": False,
+            "accounting_posting_performed": False,
+        },
+        headers={"Cache-Control": "private, no-store"},
+    )
+
+
+@router.get(
+    NATIVE_APPLICATION_RECORDS_PATH,
+    name="qbo-native-application-record-readback",
+)
+async def qbo_native_application_record_readback(
+    authorization: _Reconcile,
+    factory: _ApplicationFactory,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=500)] = 500,
+) -> JSONResponse:
+    page = await qbo_native_application_service.current_records(
+        factory, context=authorization, offset=offset, limit=limit
+    )
+    admission_run = await qbo_admission_run_ledger.latest_status(
+        factory, context=authorization
+    )
+    items = [
+        {
+            "record_key": f"{item.source_family}:{item.provider_record_id}",
+            "source_family": item.source_family,
+            "provider_record_id": item.provider_record_id,
+            "provider_version": item.provider_version,
+            "source_digest": item.source_digest,
+            "evidence_digest": item.evidence_digest,
+            "disposition": item.disposition,
+            "reason_code": item.reason_code,
+            "native_type": item.native_type,
+            "native_id": str(item.native_id) if item.native_id is not None else None,
+            "application_version": item.version,
+        }
+        for item in page.items
+    ]
+    next_offset = page.offset + len(items)
+    return JSONResponse(
+        content={
+            "contract": "twelvehats.qbo-native-record-readback.v1",
+            "company_id": str(authorization.company.id),
+            "branch_id": (
+                str(authorization.active_branch.id)
+                if authorization.active_branch is not None
+                else None
+            ),
+            "admission_run": admission_run,
+            "items": items,
+            "total": page.total,
+            "offset": page.offset,
+            "limit": page.limit,
+            "next_offset": next_offset if next_offset < page.total else None,
+            "source_bytes_included": False,
             "qbo_write_performed": False,
             "accounting_posting_performed": False,
         },

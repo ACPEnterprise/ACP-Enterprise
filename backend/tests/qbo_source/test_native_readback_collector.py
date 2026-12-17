@@ -110,9 +110,37 @@ def family_records() -> tuple[list[dict[str, object]], dict[str, str]]:
                 "record_key": f"{family}:1",
                 "disposition": disposition,
                 "evidence_receipt_digest": hashlib.sha256(family.encode()).hexdigest(),
+                **(
+                    {}
+                    if disposition == "APPROVED_NON_ADMISSIBLE"
+                    else {
+                        "provider_version": "1",
+                        "source_digest": hashlib.sha256(
+                            f"{family}:source".encode()
+                        ).hexdigest(),
+                        "runtime_evidence_digest": hashlib.sha256(
+                            family.encode()
+                        ).hexdigest(),
+                        "native_type": family,
+                        "native_id": "33333333-3333-3333-3333-333333333333",
+                        "application_version": 1,
+                    }
+                ),
             }
         ]
-        digests[family] = canonical_digest(records)
+        digests[family] = canonical_digest(
+            [
+                {
+                    key: record[key]
+                    for key in (
+                        "record_key",
+                        "disposition",
+                        "evidence_receipt_digest",
+                    )
+                }
+                for record in records
+            ]
+        )
         family_value: dict[str, object] = {
                 "family_id": family,
                 "source_count": 1,
@@ -168,6 +196,9 @@ def authority_receipts(family_digests: dict[str, str]) -> tuple[dict[str, object
             **base,
             "native_application_plan_receipt_digest": plan["receipt_digest"],
             "family_disposition_digests": family_digests,
+            "execution_receipt_digest": "7" * 64,
+            "event_chain_root": "8" * 64,
+            "completed_event_count": 1,
         },
     )
     return {
@@ -267,6 +298,23 @@ def payloads() -> dict[str, object]:
         }
         for family in REQUIRED_FAMILY_IDS
     ]
+    runtime_records = [
+        {
+            "record_key": f"{family}:1",
+            "source_family": family,
+            "provider_record_id": "1",
+            "provider_version": "1",
+            "source_digest": hashlib.sha256(f"{family}:source".encode()).hexdigest(),
+            "evidence_digest": hashlib.sha256(family.encode()).hexdigest(),
+            "disposition": "BOUND" if family == "company_info" else "APPLIED",
+            "reason_code": "exact_test_evidence",
+            "native_type": family,
+            "native_id": "33333333-3333-3333-3333-333333333333",
+            "application_version": 1,
+        }
+        for family in REQUIRED_FAMILY_IDS
+        if family not in APPROVED_NON_ACCOUNTING_FAMILIES
+    ]
     return {
         "/health": {
             "status": "healthy",
@@ -326,6 +374,20 @@ def payloads() -> dict[str, object]:
                 "readiness_digest": "e" * 64,
                 "native_financial_mutation_authority": "none",
             },
+        },
+        "native-application/records": {
+            "contract": "twelvehats.qbo-native-record-readback.v1",
+            "company_id": COMPANY,
+            "branch_id": BRANCH,
+            "admission_run": {"run_id": "run-1"},
+            "items": runtime_records,
+            "total": len(runtime_records),
+            "offset": 0,
+            "limit": 500,
+            "next_offset": None,
+            "source_bytes_included": False,
+            "qbo_write_performed": False,
+            "accounting_posting_performed": False,
         },
         "audit/export": {
             "complete": True,
@@ -441,6 +503,33 @@ def test_bad_line_checksum_fails_closed() -> None:
         "proof"
     ] = "0" * 64
     with pytest.raises(NativeReadbackCollectionError, match="ledger_line_proof_invalid"):
+        collect(values=values)
+
+
+@pytest.mark.parametrize(
+    ("field", "replacement", "error"),
+    [
+        ("source_digest", "0" * 64, "native_record_evidence_mismatch"),
+        ("native_id", "44444444-4444-4444-4444-444444444444", "native_record_evidence_mismatch"),
+        ("provider_record_id", "other", "native_record_identity_invalid"),
+    ],
+)
+def test_record_level_identity_drift_fails_closed(
+    field: str, replacement: str, error: str
+) -> None:
+    values = payloads()
+    records = values["native-application/records"]["items"]  # type: ignore[index]
+    records[0][field] = replacement  # type: ignore[index]
+    with pytest.raises(NativeReadbackCollectionError, match=error):
+        collect(values=values)
+
+
+def test_record_readback_must_match_exact_admission_run() -> None:
+    values = payloads()
+    values["native-application/records"]["admission_run"] = {  # type: ignore[index]
+        "run_id": "other-run"
+    }
+    with pytest.raises(NativeReadbackCollectionError, match="native_record_run_mismatch"):
         collect(values=values)
 
 

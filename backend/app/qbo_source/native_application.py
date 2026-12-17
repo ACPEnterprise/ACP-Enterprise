@@ -104,6 +104,14 @@ class ApplicationLedgerSummary:
 
 
 @dataclass(frozen=True, slots=True)
+class NativeApplicationRecordPage:
+    items: tuple[QboNativeApplicationRecord, ...]
+    total: int
+    offset: int
+    limit: int
+
+
+@dataclass(frozen=True, slots=True)
 class ReviewDecisionCommand:
     action: str
     reason: str
@@ -915,6 +923,55 @@ class QboNativeApplicationService:
                 rejected=counts[ApplicationDisposition.REJECTED_WITH_REASON.value],
             )
             for family, counts in sorted(grouped.items())
+        )
+
+    async def current_records(
+        self,
+        factory: async_sessionmaker[AsyncSession],
+        *,
+        context: AuthorizationContext,
+        offset: int = 0,
+        limit: int = 500,
+    ) -> NativeApplicationRecordPage:
+        """Return an exact, stable page of current native dispositions.
+
+        This is deliberately read-only and exposes no source payload bytes.  The
+        stable family/provider ordering lets an independent collector prove it
+        consumed the complete current record population rather than only family
+        aggregates.
+        """
+
+        self._authorize(context)
+        if offset < 0 or limit < 1 or limit > 500:
+            raise QboApplicationError("native record page is invalid")
+        predicates = (
+            QboNativeApplicationRecord.company_id == context.company.id,
+            QboNativeApplicationRecord.superseded_at.is_(None),
+        )
+        async with factory() as session:
+            total = int(
+                await session.scalar(
+                    select(func.count(QboNativeApplicationRecord.id)).where(*predicates)
+                )
+                or 0
+            )
+            items = tuple(
+                (
+                    await session.scalars(
+                        select(QboNativeApplicationRecord)
+                        .where(*predicates)
+                        .order_by(
+                            QboNativeApplicationRecord.source_family,
+                            QboNativeApplicationRecord.provider_record_id,
+                            QboNativeApplicationRecord.id,
+                        )
+                        .offset(offset)
+                        .limit(limit)
+                    )
+                ).all()
+            )
+        return NativeApplicationRecordPage(
+            items=items, total=total, offset=offset, limit=limit
         )
 
     async def open_review_items(
