@@ -50,10 +50,21 @@ GET-only policy, company binding, every manifest artifact digest, domain counts,
 and source identity uniqueness without opening a provider connection or writing
 evidence. On the authorized All County HCP v2 packet it verified 12,573
 artifacts and the 5,489/6,052/1,389/5,987/444 domain counts, then correctly
-returned closed because 998 job-detail artifacts are provider-error payloads
-(with 4,902 appointment-shaped artifacts in the same family). This is now a
-machine-readable source-completeness blocker rather than an inferred repair.
-The focused QBO/HCP regression set is `8 passed`.
+returned `PASS_CURRENT_PROVIDER_PACKAGE_WITH_DISCLOSED_LIMITATIONS`: the 998
+provider responses are `Archived job` appointment responses, not failed
+job-detail responses, and 4,902 additional artifacts are appointment payloads
+stored in the same family. Unclassified provider errors still return closed;
+no archived appointment is inferred. The focused QBO/HCP regression set is
+`11 passed`.
+
+The cross-source command `qualify_all_county_hcp_qbo_reconciliation.py` now
+builds a digest-bound, secret-free receipt from the HCP package and sealed QBO
+register. The authorized run returns `PASS_WITH_DISCLOSED_EXCEPTIONS` and
+records the HCP imported-payment count of 1,448 versus QBO payment count 1,237
+as an exact-ID crosswalk exception (`+211`), 19 HCP refunds without provider
+identity, the QBO `$100,801.91` A/R bridge difference, and the 73 unlinked QBO
+payments totaling `$85,414.91`. It explicitly refuses to compare aggregate HCP
+and QBO rows without a shared cutoff and does not admit Accounting facts.
 
 Exact runtime dependency:
 

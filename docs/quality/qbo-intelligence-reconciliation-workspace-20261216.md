@@ -61,11 +61,33 @@ PYTHONPATH=backend python backend/scripts/qualify_hcp_current_provider_package.p
 Manifest digest `114c6c90848e409df4c964d79a8589c0ea7299ad267bdb56287ddd178477185b`
 has 12,573 present, hash-valid artifacts and unchanged domain counts of 5,489
 Customers, 6,052 Jobs, 1,389 Estimates, 5,987 Invoices, and 444 Appointments.
-The packet is not admitted as complete: 6,052 job-detail objects coexist with
-4,902 appointment payloads and 998 provider-error payloads in the job-detail
-artifact family. The qualifier therefore returns
-`BLOCKED_SOURCE_INVALID` with `job_detail_provider_error_payloads`; this is a
-source completeness blocker, not a permission to infer or repair records.
+The packet contains 6,052 job-detail objects plus 4,902 appointment payloads
+and 998 `Archived job` responses from the appointment endpoint in the same
+artifact directory. The qualifier distinguishes these known archived-job
+appointment limitations from actual job-detail errors and returns
+`PASS_CURRENT_PROVIDER_PACKAGE_WITH_DISCLOSED_LIMITATIONS`. No appointment is
+inferred for an archived job, and any unclassified provider error remains a
+closed qualification.
+
+The HCP/QBO cross-source qualification can be run against the authorized
+evidence lanes without opening either provider connection:
+
+```sh
+PYTHONPATH=backend python backend/scripts/qualify_all_county_hcp_qbo_reconciliation.py \
+  --hcp-package-root /protected/hcp/migration-company-source-20261127/current-provider-history-package-20261127-v2 \
+  --qbo-register /protected/qbo/reconciliation-register.json \
+  --expected-company-id f8b460b4-e08c-4437-abc0-f8fd17ad8966
+```
+
+The protected run returns `PASS_WITH_DISCLOSED_EXCEPTIONS`, not Accounting
+admission. It records 1,448 HCP payments marked `imported_from_quickbooks`
+against 1,237 QBO payment records, a `+211` exact-ID crosswalk exception; 19
+HCP refunds without provider identity; the QBO A/R bridge difference of
+`$100,801.91`; and the QBO 73-payment / `$85,414.91` unlinked-payment review.
+Because the HCP manifest has no source cutoff, aggregate HCP and QBO counts are
+explicitly not treated as row matches. Resolutions require provider IDs,
+same-cutoff evidence, and accountant review; the receipt has no mutation or
+Accounting authority.
 
 ## Implemented behavior
 
@@ -154,8 +176,10 @@ amount controls. The receipt always reports mutation authority `none`.
 Passed locally:
 
 - Python compilation for the changed QBO/Beacon modules and tests.
-- HCP current-provider qualification tests: `3 passed`; protected v2 artifact
-  check completed with the disclosed 998-error fail-closed result.
+- HCP current-provider qualification tests: `4 passed`; protected v2 artifact
+  check completed with the disclosed archived-job appointment limitation.
+- HCP/QBO cross-source reconciliation tests included in the focused set; the
+  protected run returned `PASS_WITH_DISCLOSED_EXCEPTIONS`.
 - Read-only digest-bound register projection smoke logic was statically checked.
 - Focused backend QBO reconciliation/qualification tests: `5 passed` in a
   temporary pytest environment.

@@ -99,3 +99,25 @@ def test_blocks_provider_error_payload(tmp_path: Path) -> None:
     assert receipt["state"] == "BLOCKED_SOURCE_INVALID"
     assert receipt["job_detail_error_count"] == 1
     assert "job_detail_provider_error_payloads" in receipt["errors"]
+
+
+def test_discloses_archived_appointment_unavailability(tmp_path: Path) -> None:
+    root = _write_package(tmp_path)
+    old_path = root / "raw" / "job-details" / "detail-1.json"
+    path = root / "raw" / "job-details" / "job-appointments-hash-http-400.json"
+    path.write_text(json.dumps({"error": {"message": "Archived job"}}))
+    old_path.unlink()
+    manifest_path = root / "current-source-manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    for entry in manifest["files"]:
+        if entry["file"] == "raw/job-details/detail-1.json":
+            entry["file"] = "raw/job-details/job-appointments-hash-http-400.json"
+            entry["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    manifest_path.write_text(json.dumps(manifest))
+
+    receipt = qualify_current_provider_package(root)
+
+    assert receipt["state"] == "PASS_CURRENT_PROVIDER_PACKAGE_WITH_DISCLOSED_LIMITATIONS"
+    assert receipt["archived_appointment_error_count"] == 1
+    assert receipt["job_detail_error_count"] == 0
+    assert "archived_job_appointments_unavailable" in receipt["limitations"]

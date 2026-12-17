@@ -53,7 +53,8 @@ def _detail_shape(path: Path) -> tuple[str, str | None]:
     if isinstance(value.get("appointments"), list):
         return "appointment_payload", None
     if isinstance(value.get("error"), dict):
-        return "provider_error", None
+        message = value["error"].get("message")
+        return "provider_error", message if isinstance(message, str) else None
     raise ValueError("invalid_job_detail")
 
 
@@ -102,6 +103,7 @@ def qualify_current_provider_package(
         identities: dict[str, set[str]] = {family: set() for family in ROW_FAMILIES}
         job_detail_ids: set[str] = set()
         job_appointment_artifact_count = 0
+        archived_appointment_error_count = 0
         job_detail_error_count = 0
         verified_file_count = 0
         for entry in entries:
@@ -133,7 +135,13 @@ def qualify_current_provider_package(
                     elif shape == "appointment_payload":
                         job_appointment_artifact_count += 1
                     elif shape == "provider_error":
-                        job_detail_error_count += 1
+                        if (
+                            path.name.startswith("job-appointments-")
+                            and source_id == "Archived job"
+                        ):
+                            archived_appointment_error_count += 1
+                        else:
+                            job_detail_error_count += 1
             except (OSError, TypeError, ValueError, json.JSONDecodeError) as error:
                 errors.append(f"{family}:{error}")
 
@@ -171,6 +179,7 @@ def qualify_current_provider_package(
                 "verified_file_count": verified_file_count,
                 "job_detail_count": len(job_detail_ids),
                 "job_appointment_artifact_count": job_appointment_artifact_count,
+                "archived_appointment_error_count": archived_appointment_error_count,
                 "job_detail_error_count": job_detail_error_count,
                 "resumed_detail_acquisition": manifest.get(
                     "resumed_detail_acquisition"
@@ -182,5 +191,24 @@ def qualify_current_provider_package(
 
     result["errors"] = tuple(sorted(set(errors)))
     if not errors:
-        result["state"] = "PASS_CURRENT_PROVIDER_PACKAGE"
+        result["state"] = (
+            "PASS_CURRENT_PROVIDER_PACKAGE_WITH_DISCLOSED_LIMITATIONS"
+            if result.get("job_appointment_artifact_count")
+            or result.get("archived_appointment_error_count")
+            else "PASS_CURRENT_PROVIDER_PACKAGE"
+        )
+        result["limitations"] = tuple(
+            limitation
+            for limitation, present in (
+                (
+                    "appointment_artifacts_stored_in_job_detail_family",
+                    bool(result.get("job_appointment_artifact_count")),
+                ),
+                (
+                    "archived_job_appointments_unavailable",
+                    bool(result.get("archived_appointment_error_count")),
+                ),
+            )
+            if present
+        )
     return result
