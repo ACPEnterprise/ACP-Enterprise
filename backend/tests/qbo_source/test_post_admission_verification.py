@@ -332,3 +332,34 @@ def test_invalid_evidence_dates_are_rejected(
     _reseal(value)
     with pytest.raises(NativeMigrationVerificationError, match=f"{field}_invalid"):
         build_native_migration_verification(value)
+
+
+@pytest.mark.parametrize("omitted", ["credit_card_payment", "tax_payment"])
+def test_readback_cannot_drop_a_supported_family_from_both_lists(omitted: str) -> None:
+    value = _input()
+    required = value["required_families"]
+    rows = value["family_dispositions"]
+    assert isinstance(required, list) and isinstance(rows, list)
+    required.remove(omitted)
+    value["family_dispositions"] = [row for row in rows if row["family_id"] != omitted]
+    _reseal(value)
+    receipt = build_native_migration_verification(value)
+    assert "required_family_contract_incomplete" in receipt["issues"]
+    assert f"{omitted}:required_family_missing" in receipt["issues"]
+    assert receipt["disposition_complete"] is False
+    assert receipt["zero_unexplained_variance"] is False
+
+
+def test_empty_population_cannot_prove_a_migration() -> None:
+    value = _input()
+    families = value["family_dispositions"]
+    assert isinstance(families, list)
+    for row in families:
+        for key in row:
+            if key.endswith("_count"):
+                row[key] = 0
+    _reseal(value)
+    receipt = build_native_migration_verification(value)
+    assert "source_population_empty" in receipt["issues"]
+    assert receipt["disposition_complete"] is False
+    assert receipt["zero_unexplained_variance"] is False

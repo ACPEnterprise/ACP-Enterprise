@@ -51,6 +51,8 @@ REQUIRED_FAMILY_IDS = (
     "bill_payment",
     "check",
     "sales_receipt",
+    "credit_card_payment",
+    "tax_payment",
 )
 
 _HEX64 = re.compile(r"[0-9a-f]{64}")
@@ -283,6 +285,8 @@ def _normalize_families(
             issues.append(f"{identity}:hold_accounting_mismatch")
         if unexplained:
             issues.append(f"{identity}:unexplained_holds")
+    if not any(item["source_count"] for item in families.values()):
+        issues.append("source_population_empty")
     for identity in REQUIRED_FAMILY_IDS:
         if identity not in families:
             issues.append(f"{identity}:required_family_missing")

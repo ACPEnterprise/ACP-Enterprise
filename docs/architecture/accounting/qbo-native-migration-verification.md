@@ -28,3 +28,9 @@ This verifier is evidence-only. It performs no database mutation, journal
 posting, QBO write, external provider operation, or deployment. The checked-in
 All County acceptance record intentionally remains unverified until the
 protected runtime and independent review supply this receipt.
+
+The required family list includes credit_card_payment and tax_payment. A family
+with no records still needs a zero-count disposition. The entire source
+population cannot be empty. The reviewer must use a distinct session and
+attest at or after capture with a timezone-aware timestamp. Any unresolved
+verification issue prevents a zero-unexplained-variance assertion.
