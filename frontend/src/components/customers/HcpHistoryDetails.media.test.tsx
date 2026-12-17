@@ -358,6 +358,27 @@ describe("RecoveredAttachment source evidence integrity", () => {
     expect(get).not.toHaveBeenCalled();
   });
 
+  it("takes a file from a later gallery page to the top of its job even with identical names", () => {
+    const history = {
+      source_customer_id: "owner", source_manifest_sha256: "pin", counts: {},
+      appointments: [], estimates: [], invoices: [],
+      jobs: [{ source_id: "job", number: "J-1", source_customer_id: "owner",
+        attachments: Array.from({ length: 10 }, (_, i) => ({
+          source_id: "photo-" + i, file_name: "photo.jpg", status: "UNRESOLVED", body_available: false,
+        })) }],
+    } as unknown as HcpCustomerSourceHistory;
+    render(<HcpHistoryDetails history={history} compact />);
+    fireEvent.click(screen.getByText("Browse files across jobs"));
+    fireEvent.click(screen.getByText("More historical files"));
+    fireEvent.click(screen.getAllByText("View job J-1")[1]);
+    expect(screen.getByText("Selected file · photo-9")).toBeVisible();
+    expect(screen.getByText("1–8 of 10 files")).toBeVisible();
+    fireEvent.click(screen.getByText("More job files"));
+    expect(screen.queryByText("Selected file · photo-9")).toBeNull();
+    expect(screen.getByText("9–10 of 10 files")).toBeVisible();
+    expect(get).not.toHaveBeenCalled();
+  });
+
   it("keeps the historical file browser on the selected property when opening a job", () => {
     const history = {
       source_customer_id: "owner", source_manifest_sha256: "pin", counts: {}, held_location_count: 2,

@@ -63,9 +63,14 @@ export function pendingMediaUrl(attachment: Attachment) {
   }
 }
 
+export function historicalFileName(file: Attachment) {
+  const leaf = typeof file.file_name === "string" && file.file_name.split(/[\\/]/).pop()?.trim();
+  return !leaf || leaf === "." || leaf === ".." ? file.source_id || "attachment" : leaf;
+}
+
 export function historicalFileText(file: Attachment) {
   if (!file?.source_id) return "";
-  return historicalSearchText([file.file_name, file.source_id, file.file_type].join(" "));
+  return historicalSearchText([historicalFileName(file), file.source_id, file.file_type].join(" "));
 }
 
 // Suggest a local name only after checking the exact bytes. Never change the

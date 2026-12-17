@@ -100,7 +100,9 @@ function ImportedFile({ refresh, customer, match, pin, branch, term, scope, rost
         {showJob ? "Close" : "View"} parent job
       </Button>
     </div>
-    {showJob && <ImportedServiceHistory sourceId={match.customer_id} jobId={match.job_id} manifest={pin} />}
+    {showJob && <ImportedServiceHistory sourceId={match.customer_id} jobId={match.job_id} manifest={pin}
+      fileTarget={{ id: match.id, filename: match.filename, unavailable: match.unavailable,
+        verificationKey: match.verification_key, sha256: match.sha256, locationId: match.source_location_id }} />}
     {match.unavailable ? <p className="text-sm">File unavailable in the import. The original job is still accessible.</p>
       : !bound ? <Alert variant="warning" title="File verification details unavailable">
       <Button type="button" onClick={refresh}>Refresh imported results</Button>

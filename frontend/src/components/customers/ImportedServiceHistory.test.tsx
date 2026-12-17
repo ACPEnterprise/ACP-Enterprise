@@ -181,3 +181,28 @@ it("finds a named file by ID, type and accent-folded name beyond both first page
   expect(screen.getByText(/Café, plan.pdf/)).toBeVisible();
   expect(get).toHaveBeenCalledTimes(1);
 });
+
+it("keeps a selected file bound to its declaration and leaves sibling files accessible after a change", async () => {
+  const target = { id: "doc", filename: "permit.pdf", sha256: "b".repeat(64), verificationKey: "c".repeat(64), locationId: "site" };
+  const service = (key: string) => ({ ...response, jobs: [{ ...response.jobs[0], address: { source_id: "site" },
+    attachments: [
+      { source_id: "other", file_name: "sibling.jpg", status: "UNRESOLVED", body_available: false },
+      { source_id: "doc", file_name: "permit.pdf", status: "VERIFICATION_PENDING", verification_key: key,
+        content_sha256: target.sha256, size_bytes: 10, body_available: false, view_url: null },
+    ],
+  }] });
+  get.mockResolvedValueOnce({ data: service(target.verificationKey) }).mockResolvedValueOnce({ data: service("d".repeat(64)) });
+  render(<QueryClientProvider client={new QueryClient()}>
+    <ImportedServiceHistory sourceId="source" manifest={pin} jobId="job-0" fileTarget={target} />
+  </QueryClientProvider>);
+  expect(await screen.findByText("Selected file · doc")).toBeVisible();
+  expect(screen.getByText("Verify and open permit.pdf")).toBeVisible();
+  expect(get).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByText("Refresh imported file list"));
+  expect(await screen.findByText(/The selected file changed/)).toBeVisible();
+  expect(screen.getByText("Visit 0")).toBeVisible();
+  fireEvent.click(screen.getByText("Job photos and documents (1)"));
+  expect(screen.getByText(/sibling.jpg/)).toBeVisible();
+  expect(screen.queryByText(/permit.pdf/)).toBeNull();
+  expect(get).toHaveBeenCalledTimes(2);
+});

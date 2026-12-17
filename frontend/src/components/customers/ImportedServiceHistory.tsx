@@ -1,4 +1,4 @@
-import { historicalFileText } from "./recoveredMedia";
+import { historicalFileName, historicalFileText, pendingMediaUrl } from "./recoveredMedia";
 import { HistoricalSiteFilter, HeldLocationNotice } from "./HistoricalSiteFilter";
 import { historicalLabels, historicalSearchText, matchesHistoricalSite } from "./historicalSearchText";
 import { useQuery } from "@tanstack/react-query";
@@ -54,8 +54,27 @@ type ServiceHistory = {
   held_job_count?: number;
   held_location_count?: number;
 };
+type FileTarget = {
+  id: string; filename: string; unavailable?: boolean; verificationKey?: string; sha256?: string;
+  locationId?: string | null;
+};
+
+function selectedFile(job: ServiceJob, target: FileTarget) {
+  if (target.locationId !== undefined && (job.address?.source_id ?? null) !== target.locationId) return;
+  const candidates = job.attachments.filter(file => file?.source_id === target.id);
+  if (candidates.length !== 1) return;
+  const file = candidates[0];
+  if (target.filename !== historicalFileName(file)) return;
+  if (target.unavailable) {
+    return file.status === "UNRESOLVED" && !file.body_available && !file.verification_key && !file.view_url
+      ? file : undefined;
+  }
+  return pendingMediaUrl(file) && file.verification_key === target.verificationKey
+    && file.content_sha256 === target.sha256 ? file : undefined;
+}
+
 type Selection = { customerId: string; sourceId?: never; manifest?: never } |
-  { sourceId: string; manifest: string; jobId?: string; customerId?: never };
+  { sourceId: string; manifest: string; jobId?: string; fileTarget?: FileTarget; customerId?: never };
 type Unlinked = { contract: "hcp-customer-history-unlinked/v1"; native_customer_id: string; mutation_authority: "none" };
 
 function address(location: Location | null) {
@@ -125,12 +144,14 @@ function ServiceRecords({ selection, scope, scheduling }: { selection: Selection
         </Alert>
       : history.data === null ? <p>No Housecall Pro history is linked to this customer in this branch.</p>
       : <ServiceList key={history.data.source_manifest_sha256} history={history.data}
+          target={selection.sourceId && selection.jobId ? selection.fileTarget : undefined}
           filter={filter} setFilter={setFilter} scheduling={scheduling} refresh={() => void history.refetch()} />)}
   </section>;
 }
 
 type Filter = { query: string; page: number; site: string; manifest: string };
-function ServiceList({ history, scheduling, refresh, filter, setFilter }: {
+function ServiceList({ history, scheduling, refresh, filter, setFilter, target }: {
+  target?: FileTarget;
   history: ServiceHistory; scheduling: boolean; refresh: () => void;
   filter: Filter; setFilter: (next: Filter) => void;
 }) {
@@ -202,11 +223,24 @@ function ServiceList({ history, scheduling, refresh, filter, setFilter }: {
         {!job.appointments?.length && <p className="text-sm">No appointment details available in the source for this job.</p>}
         {job.appointment_evidence && <p className="text-sm">Appointment evidence · {job.appointment_evidence.replaceAll("_", " ")}</p>}
       </>}
-      {job.attachments.length > 0 && <details>
-        <summary className="cursor-pointer">Job photos and documents ({job.attachments.length})</summary>
-        <ImportedJobFiles files={job.attachments} scope={JSON.stringify([history.source_manifest_sha256, history.source_customer_id, job.source_id])}
-          terms={terms} jobLabel={job.number || job.source_id} />
-      </details>}
+      <ServiceFiles job={job} target={target} terms={terms} history={history} />
     </article>)}
+  </>;
+}
+
+function ServiceFiles({ job, target, terms, history }: {
+  job: ServiceJob; target?: FileTarget; terms: string[]; history: ServiceHistory;
+}) {
+  const selected = target && !history.attachment_index_unavailable ? selectedFile(job, target) : undefined;
+  const changed = target && !selected;
+  const files = changed ? job.attachments.filter(file => file?.source_id !== target.id) : job.attachments;
+  return <>
+    {changed && <p role="status" className="text-sm">The selected file changed or is no longer listed. Refresh the file search to check again.</p>}
+    {files.length > 0 && <details open={!!selected}>
+      <summary className="cursor-pointer">Job photos and documents ({files.length})</summary>
+      <ImportedJobFiles files={files} selected={selected}
+        scope={JSON.stringify([history.source_manifest_sha256, history.source_customer_id, job.source_id])}
+        terms={terms} jobLabel={job.number || job.source_id} />
+    </details>}
   </>;
 }

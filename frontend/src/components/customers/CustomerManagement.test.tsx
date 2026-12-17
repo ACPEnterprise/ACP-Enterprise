@@ -452,6 +452,14 @@ describe("CustomerManagement", () => {
     const user = userEvent.setup();
     const get = vi.spyOn(apiClient, "get").mockImplementation(async (url, config) => {
       if (url === "/api/v1/customers/files/search") return { data: { items: [], has_more: false } } as never;
+      if (url === "/api/v1/migration/source-history/service") return { data: {
+        contract: "hcp-service-history/v1", mutation_authority: "none", branch_id: "branch",
+        source_customer_id: "source", source_manifest_sha256: "f".repeat(64), locations: [],
+        jobs: [{ source_id: "job", notes: [], attachments: [
+          ...Array.from({ length: 9 }, (_, i) => ({ source_id: "other-" + i, file_name: "other.pdf" })),
+          { source_id: "id-2", file_name: "old/permit-2.pdf", status: "UNRESOLVED", body_available: false },
+        ] }],
+      } } as never;
       const { page, unavailable_only } = config?.params as { page: number; unavailable_only?: boolean };
       return { data: { branch_id: "branch", source_manifest_sha256: "f".repeat(64),
         has_more: page === 1, unavailable_only,
@@ -475,6 +483,12 @@ describe("CustomerManagement", () => {
         expect(config?.params).toMatchObject({ unavailable_only: true });
         expect(config?.params).not.toHaveProperty("verify_id");
       }
+      await user.click(screen.getByText("View parent job"));
+      expect(await screen.findByText("Selected file · id-2")).toBeVisible();
+      expect(screen.getByText("permit-2.pdf · UNRESOLVED")).toBeVisible();
+      expect(screen.queryByText(/Verify and open/)).toBeNull();
+      expect(get).toHaveBeenCalledTimes(3);
+      await user.click(screen.getByText("Close parent job"));
       await user.click(screen.getByLabelText("Unavailable imported files only"));
       await user.type(screen.getByLabelText("Branch file name"), "permit");
       await user.click(screen.getByText("Find files"));
@@ -655,6 +669,7 @@ describe("CustomerManagement", () => {
       expect(await screen.findByText("Open linked customer")).toHaveAttribute("href", "/customers/mapped");
       await user.click(screen.getByText("View parent job"));
       expect(await screen.findByText("Details job")).toBeVisible();
+      expect(screen.getByText(/The selected file changed/)).toBeVisible();
       expect(screen.queryByText("Details sibling")).toBeNull();
       await user.click(screen.getByText("Close parent job"));
       await user.click(await screen.findByText("Verify imported file"));
