@@ -70,7 +70,7 @@ from app.customers.timeline import TimelineKind, customer_timeline_service
 from app.customers.update import customer_update_service
 from app.database.session import get_database_session
 from app.jobs.query import JobSearchQuery
-from app.jobs.query_service import jobs_query_service
+from app.jobs.query_service import JOB_NUMBER, jobs_query_service
 from app.platform.idempotency.errors import reliability_http_error
 from app.platform.idempotency.reliability import MutationReliabilityError
 from app.platform.permissions.authorization import AuthorizationContext
@@ -332,11 +332,16 @@ async def find_customer_jobs(
 ):
     require_branch(context, query.branch_id)
     response.headers["Cache-Control"] = "private, no-store"
+    # A complete saved job number identifies one job. Do not substitute a
+    # different job that mentions it in the description or appointment text.
+    number = query.term.upper().removeprefix("#").strip()
+    exact = JOB_NUMBER.fullmatch(number) is not None
     page = await jobs_query_service.search_jobs(
         session, context=context,
         query=JobSearchQuery(
             branch_id=query.branch_id, page=query.page, page_size=20,
-            search_text=query.term or None, customer_query=query.customer_query, location_query=query.location_query,
+            job_number=number if exact else None, search_text=None if exact else query.term or None,
+            customer_query=query.customer_query, location_query=query.location_query,
         ),
     )
     return {

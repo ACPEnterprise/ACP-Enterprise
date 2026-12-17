@@ -17,10 +17,14 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.customer_migration.models import CustomerSourceIdentity
-from app.customers.models import Customer
+from app.customer_migration.models import (
+    CustomerSourceIdentity,
+    ServiceLocationSourceIdentity,
+)
+from app.customers.models import Customer, ServiceLocation
 from app.customers.schemas import CustomerServiceLookup
 from app.database.session import get_database_session
+from app.jobs.models import Job
 from app.platform.permissions.authorization import AuthorizationContext
 from app.platform.permissions.codes import (
     AdministrationPermission,
@@ -51,6 +55,7 @@ from .hcp_customer_source_history import (
     search_historical_jobs,
     verified_source_attachment,
 )
+from .models import JobSourceIdentity
 from .product_projection import build_migration_product_projection
 
 router = APIRouter(prefix="/api/v1/migration", tags=["Migration Administration"])
@@ -307,6 +312,90 @@ async def _native_history_identity(
 
 
 JobRead = Annotated[AuthorizationContext, Depends(require_permission(JobPermission.READ))]
+
+
+def _saved_job_binding(
+    company: UUID, branch: UUID, customer: UUID, location: UUID, job: UUID, number: str,
+):
+    """Require a reversible job and property binding under the eligible customer."""
+    owner = CustomerSourceIdentity.__table__.c
+    work = JobSourceIdentity.__table__.c
+    site = ServiceLocationSourceIdentity.__table__.c
+    native = Job.__table__.c
+    address = ServiceLocation.__table__.c
+
+    def ambiguous(table, target, source):
+        other = table.alias()
+        return exists(select(1).select_from(other).where(
+            other.c.company_id == company,
+            other.c.branch_id == branch,
+            other.c.source_system.in_(("housecall_pro", "housecall_pro_source4")),
+            or_(
+                (other.c[target] == table.c[target]) & (other.c[source] != table.c[source]),
+                (other.c[source] == table.c[source]) & (other.c[target] != table.c[target]),
+            ),
+        ))
+
+    return _history_bindings(company, branch).add_columns(
+        work.source_job_id, site.source_location_id,
+    ).where(
+        owner.customer_id == customer, ~_binding_conflict(company, branch),
+        work.company_id == company, work.branch_id == branch,
+        work.customer_source_identity_id == owner.id, work.source_system == owner.source_system,
+        work.customer_id == customer, work.job_id == job, work.service_location_id == location,
+        site.id == work.service_location_source_identity_id,
+        site.company_id == company, site.branch_id == branch, site.customer_id == customer,
+        site.customer_source_identity_id == owner.id, site.source_system == owner.source_system,
+        site.service_location_id == location,
+        native.id == work.job_id, native.company_id == company, native.branch_id == branch,
+        native.customer_id == customer, native.service_location_id == location,
+        native.job_number == number,
+        address.id == site.service_location_id, address.customer_id == customer,
+        address.archived_at.is_(None),
+        ~ambiguous(JobSourceIdentity.__table__, "job_id", "source_job_id"),
+        ~ambiguous(ServiceLocationSourceIdentity.__table__, "service_location_id", "source_location_id"),
+    ).limit(2)
+
+
+@router.get("/source-history/service/jobs/{job_id}")
+async def hcp_saved_job_history(
+    job_id: UUID, customer_id: UUID, location_id: UUID,
+    job_number: Annotated[str, Query(pattern=r"^JOB-[0-9]{6,20}$")],
+    context: CustomerRead, job_context: JobRead, session: DatabaseSession,
+) -> JSONResponse:
+    if not settings.hcp_source4_evidence_root:
+        return _history_unavailable()
+    root = Path(settings.hcp_source4_evidence_root)
+    try:
+        branch = _history_source_branch(root, context, job_context)
+    except (OSError, ValueError, TypeError, PermissionError) as error:
+        return _history_scope_response(error)
+    try:
+        pairs = (await session.execute(_saved_job_binding(
+            context.company.id, branch, customer_id, location_id, job_id, job_number,
+        ))).all()
+        if len(pairs) != 1:
+            return _history_unavailable()
+        source_customer, _, source_job, source_location = pairs[0]
+        if not all(isinstance(key, str) and key.strip() and key == key.strip()
+                   for key in (source_customer, source_job, source_location)):
+            return _history_unavailable()
+        result = await run_in_threadpool(
+            project_service_history, root, source_customer_id=source_customer,
+            expected_company_id=str(context.company.id), expected_branch_id=str(branch),
+            scheduling=context.has_permission(SchedulingPermission.READ),
+            selected_job=(source_job, source_location), defer_files=True,
+            attachment_root=Path(settings.hcp_historical_attachment_root)
+            if settings.hcp_historical_attachment_root else None,
+        )
+    except (OSError, ValueError, TypeError, SQLAlchemyError):
+        return _history_unavailable(status.HTTP_503_SERVICE_UNAVAILABLE)
+    result.update(
+        native_customer_id=str(customer_id), native_job_id=str(job_id),
+        native_location_id=str(location_id), native_job_number=job_number,
+        source_job_id=source_job, source_location_id=source_location,
+    )
+    return JSONResponse(content=result, headers={"Cache-Control": "private, no-store"})
 
 
 @router.get("/source-history/service")

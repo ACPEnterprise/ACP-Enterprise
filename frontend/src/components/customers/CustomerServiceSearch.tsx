@@ -330,10 +330,18 @@ export function CustomerServiceSearch({ state, change, scope, rosterKey, focusSe
                     row.created_at?.slice(0, 10)].filter(Boolean).join(" · ")}</p>
                   {selected === row.id && <ImportedEstimate row={row} state={state} pin={results.data.source_manifest_sha256!}
                     branch={branch!} scope={scope} />}
-                </> : source === "jobs" ? <div className="flex flex-wrap gap-3">
-                  <Link className="underline" state={{ rosterKey }} to={site}>{row.display_name} · {row.address}</Link>
-                  <Link className="underline" state={{ rosterKey }} to={jobDetailPath(row.id) + "?returnTo=" + encodeURIComponent(site)}>{row.job_number}</Link>
-                </div> : <>
+                </> : source === "jobs" ? <>
+                  <div className="flex flex-wrap gap-3">
+                    <Link className="underline" state={{ rosterKey }} to={site}>{row.display_name} · {row.address}</Link>
+                    <Link className="underline" state={{ rosterKey }} to={jobDetailPath(row.id) + "?returnTo=" + encodeURIComponent(site)}>{row.job_number}</Link>
+                    <Button type="button" variant="outline" aria-expanded={selected === row.id}
+                      onClick={() => setSelected(selected === row.id ? "" : row.id)}>
+                      {selected === row.id ? "Hide" : "View"} imported history for {row.job_number}
+                    </Button>
+                  </div>
+                  {selected === row.id && <ImportedServiceHistory customerId={row.customer_id}
+                    savedJob={{ id: row.id, number: row.job_number!, site: row.site! }} />}
+                </> : <>
                   <div className="flex flex-wrap items-center gap-3">
                     <Button variant="outline" aria-expanded={selected === row.id} onClick={() => setSelected(selected === row.id ? "" : row.id)}>
                       {row.display_name} · Imported job {row.job_number || row.id}

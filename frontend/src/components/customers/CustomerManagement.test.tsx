@@ -184,6 +184,55 @@ describe("CustomerManagement", () => {
     } finally { post.mockRestore(); }
   });
 
+  it("opens only the exact imported service record from a saved job number", async () => {
+    permissions.add("COMPANY_CUSTOMER_READ");
+    permissions.add("COMPANY_JOB_READ");
+    vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({ isLoading: false } as never);
+    const user = userEvent.setup();
+    const row = { customer_id: "native", display_name: "Ada", site: "site", address: "81 Bay",
+      id: "job", job_number: "JOB-001234" };
+    const post = vi.spyOn(apiClient, "post").mockResolvedValue({ data: {
+      items: [row], branch_id: "branch", has_more: false,
+    } } as never);
+    const data = {
+      contract: "hcp-service-history/v1", mutation_authority: "none", branch_id: "branch",
+      native_customer_id: "native", native_location_id: "site", native_job_id: "job", native_job_number: row.job_number,
+      source_customer_id: "source", source_job_id: "old", source_location_id: "Bay",
+      source_manifest_sha256: "d".repeat(64), locations: [],
+      jobs: [{ source_id: "old", address: { source_id: "Bay", street: "81 Bay" },
+        notes: ["Original repair"], attachments: [
+          { source_id: "photo", file_name: "repair.jpg", status: "UNRESOLVED", body_available: false },
+        ] }],
+    };
+    const get = vi.spyOn(apiClient, "get")
+      .mockResolvedValueOnce({ data: { ...data, native_job_number: "JOB-001235" } } as never)
+      .mockResolvedValueOnce({ data: { ...data, source_location_id: "Other" } } as never)
+      .mockResolvedValueOnce({ data } as never);
+    try {
+      render(<MemoryRouter><CustomerManagement /></MemoryRouter>);
+      await user.click(screen.getByText("Find a customer by job or note"));
+      await user.type(screen.getByLabelText("Job or note text"), row.job_number);
+      await user.click(screen.getByText("Find records"));
+      expect(await screen.findByRole("link", { name: row.job_number })).toBeVisible();
+      expect(get).not.toHaveBeenCalled();
+      await user.click(screen.getByText("View imported history for JOB-001234"));
+      for (let i = 0; i < 2; i++) {
+        const retry = await screen.findByText("Retry service history");
+        expect(screen.queryByText(/Original repair|repair.jpg/)).toBeNull();
+        expect(screen.getByRole("link", { name: row.job_number })).toBeVisible();
+        await user.click(retry);
+      }
+      expect(await screen.findByText("Job note · Original repair")).toBeVisible();
+      expect(get).toHaveBeenLastCalledWith("/api/v1/migration/source-history/service/jobs/job", expect.objectContaining({
+        params: { customer_id: "native", location_id: "site", job_number: row.job_number },
+      }));
+      await user.click(screen.getByText("Job photos and documents (1)"));
+      expect(screen.getByText(/repair.jpg/)).toBeVisible();
+      await user.click(screen.getByText("Hide imported history for JOB-001234"));
+      expect(screen.queryByText(/Original repair/)).toBeNull();
+    } finally { get.mockRestore(); post.mockRestore(); }
+  });
+
   it("separates imported jobs by exact or absent HCP site even at the same street address", async () => {
     permissions.add("COMPANY_CUSTOMER_READ");
     permissions.add("COMPANY_JOB_READ");

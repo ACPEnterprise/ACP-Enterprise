@@ -4217,3 +4217,119 @@ def test_unavailable_file_count_tracks_filtered_pages_without_opening_bodies(tmp
     first, second = find(1, True), find(2, True)
     assert first["has_more"] and not second["has_more"] and len(second["items"]) == 1
     assert [item["id"] for item in first["items"] + second["items"]] == [row["source_id"] for row in rows]
+
+
+@pytest.mark.asyncio
+async def test_exact_saved_job_service_link(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    from app.database.session import get_database_session
+    from app.operational_migration import product_router
+    from app.platform.permissions.codes import (
+        CustomerPermission,
+        JobPermission,
+        SchedulingPermission,
+    )
+    from app.platform.permissions.dependencies import get_authorization_context
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
+    from sqlalchemy import create_engine
+
+    company, branch, owner, site, job, contact, place, other = [uuid4() for _ in range(8)]
+    root = _source(tmp_path)
+    page = root / "raw/jobs/page-0001.json"
+    jobs = json.loads(page.read_bytes())
+    jobs["jobs"][0]["description"] = "Original repair"
+    jobs["jobs"].append({**jobs["jobs"][0], "id": "job-sibling", "description": "Private sibling"})
+    page.write_text(json.dumps(jobs))
+    _seal_collection_pages(root)
+    package = root / "acquisition-package-manifest.json"
+    package.write_text(json.dumps({
+        **json.loads(package.read_bytes()), "company_id": str(company), "branch_id": str(branch),
+    }))
+    monkeypatch.setattr(product_router.settings, "hcp_source4_evidence_root", str(root))
+    monkeypatch.setattr(product_router.settings, "hcp_historical_attachment_root", None)
+    grants = {CustomerPermission.READ}
+    principal = SimpleNamespace(
+        company=SimpleNamespace(id=company), user=SimpleNamespace(id=uuid4()),
+        active_branch=SimpleNamespace(id=branch, company_id=company),
+        authorized_branch_ids={branch}, has_permission=grants.__contains__,
+    )
+
+    async def context():
+        return principal
+
+    app = FastAPI()
+    app.include_router(product_router.router)
+    app.dependency_overrides[get_authorization_context] = context
+    url = f"/api/v1/migration/source-history/service/jobs/{job}"
+    params = {"job_number": "JOB-001234", "customer_id": str(owner), "location_id": str(site)}
+    with create_engine("sqlite://").connect() as db:
+        source = "housecall_pro_source4"
+        bindings = "operational_migration_job_source_identities"
+        db.exec_driver_sql("CREATE TABLE customers (id, company_id, archived_at)")
+        db.exec_driver_sql("INSERT INTO customers VALUES (?,?,NULL)", (owner.hex, company.hex))
+        db.exec_driver_sql("CREATE TABLE service_locations (id, customer_id, archived_at)")
+        db.exec_driver_sql("INSERT INTO service_locations VALUES (?,?,NULL)", (site.hex, owner.hex))
+        db.exec_driver_sql("CREATE TABLE jobs (id,company_id,branch_id,customer_id,service_location_id,job_number)")
+        db.exec_driver_sql("INSERT INTO jobs VALUES (?,?,?,?,?,?)",
+                           (job.hex, company.hex, branch.hex, owner.hex, site.hex, params["job_number"]))
+        db.exec_driver_sql("CREATE TABLE customer_source_identities "
+                           "(id,company_id,branch_id,customer_id,source_system,source_customer_id)")
+        db.exec_driver_sql("INSERT INTO customer_source_identities VALUES (?,?,?,?,?,?)",
+                           (contact.hex, company.hex, branch.hex, owner.hex, source, "customer-1"))
+        db.exec_driver_sql("CREATE TABLE service_location_source_identities "
+                           "(id,company_id,branch_id,customer_id,source_system,source_location_id,"
+                           "customer_source_identity_id,service_location_id)")
+        db.exec_driver_sql("INSERT INTO service_location_source_identities VALUES (?,?,?,?,?,?,?,?)",
+                           (place.hex, company.hex, branch.hex, owner.hex, source, "location-1", contact.hex, site.hex))
+        db.exec_driver_sql(f"CREATE TABLE {bindings} "
+                           "(job_id,company_id,branch_id,customer_id,source_system,source_job_id,"
+                           "customer_source_identity_id,service_location_id,service_location_source_identity_id)")
+        db.exec_driver_sql(f"INSERT INTO {bindings} VALUES (?,?,?,?,?,?,?,?,?)",
+                           (job.hex, company.hex, branch.hex, owner.hex, source, "job-1", contact.hex, site.hex, place.hex))
+
+        class Session:
+            async def execute(self, query):
+                return db.execute(query)
+
+        async def database():
+            return Session()
+
+        app.dependency_overrides[get_database_session] = database
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://fixture") as client:
+            assert (await client.get(url, params=params)).status_code == 403
+            grants.add(JobPermission.READ)
+            result = await client.get(url, params=params)
+            assert result.status_code == 200 and result.headers["cache-control"] == "private, no-store"
+            view = result.json()
+            assert view["native_job_id"] == str(job) and view["native_job_number"] == params["job_number"]
+            assert view["native_customer_id"] == str(owner) and view["native_location_id"] == str(site)
+            assert view["source_job_id"] == "job-1" and view["source_location_id"] == "location-1"
+            assert view["attachment_index_unavailable"] and not view["locations"]
+            (selected,) = view["jobs"]
+            assert selected["description"] == "Original repair" and "appointments" not in selected
+            assert "Private sibling" not in result.text
+            grants.add(SchedulingPermission.READ)
+            assert "appointments" in (await client.get(url, params=params)).json()["jobs"][0]
+            for change in ({"job_number": "JOB-001235"}, {"customer_id": str(other)}, {"location_id": str(other)}):
+                assert (await client.get(url, params={**params, **change})).status_code == 404
+            principal.active_branch.id = other
+            assert (await client.get(url, params=params)).status_code == 403
+            principal.active_branch.id = branch
+            for sql in (
+                "UPDATE service_locations SET archived_at=1",
+                "UPDATE customers SET archived_at=1",
+                "UPDATE service_location_source_identities SET source_location_id='moved'",
+                "UPDATE customer_source_identities SET source_customer_id='customer-other'",
+                f"UPDATE {bindings} SET branch_id='wrong'",
+                (f"INSERT INTO {bindings} SELECT 'other', company_id,branch_id,customer_id,'housecall_pro',"
+                f"source_job_id,customer_source_identity_id,service_location_id,service_location_source_identity_id FROM {bindings}"),
+            ):
+                with db.begin_nested() as transaction:
+                    db.exec_driver_sql(sql)
+                    denied = await client.get(url, params=params)
+                    assert denied.status_code in (404, 503) and "job-1" not in denied.text
+                    transaction.rollback()
+            assert (await client.get(url, params=params)).status_code == 200

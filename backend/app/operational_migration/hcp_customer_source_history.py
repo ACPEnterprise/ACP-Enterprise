@@ -3660,7 +3660,7 @@ def _service_revisions(indexes, owner: str, pin: str, scheduling: bool) -> dict[
 def project_service_history(
     root: Path, *, source_customer_id: str, expected_company_id: str,
     expected_branch_id: str, attachment_root: Path | None, scheduling: bool,
-    defer_files: bool = False,
+    defer_files: bool = False, selected_job: tuple[str, str] | None = None,
 ) -> dict[str, Any]:
     """Allowlist operational fields from sealed jobs without projecting other domains."""
     pin, indexes = _directory_indexes(root, expected_company_id)
@@ -3679,6 +3679,11 @@ def project_service_history(
         and job["customer"].get("id") == source_customer_id
         and isinstance(job.get("id"), str) and job["id"]
     ]
+    if selected_job:
+        key, site = selected_job
+        jobs = [job for job in jobs if job["id"] == key]
+        if len(jobs) != 1 or _site_id(jobs[0].get("address")) != site:
+            raise HcpCustomerSourceHistoryError("saved_job_source_mismatch")
     media, unavailable = _customer_media(
         root, attachment_root, indexes, jobs, manifest, expected_company_id,
         allow_unavailable_media=True, defer_files=defer_files,
@@ -3777,13 +3782,18 @@ def project_service_history(
                 assigned_employee_names=_technicians(job),
                 appointment_evidence=label(retrieval[0].get("disposition")) if retrieval else None,
             )
+        if selected_job and key in revisions and revisions[key]["address_changed"]:
+            previous = revisions[key].get("address") or {}
+            if previous.get("source_id") != selected_job[1]:
+                for field in ("earlier", "earlier_lookup_failure", "earlier_appointments", "incomplete_earlier_visits"):
+                    row.pop(field, None)
         rows.append(row)
-    locations = customer.get("addresses")
+    locations = [] if selected_job else customer.get("addresses")
     return {
         "contract": "hcp-service-history/v1", "mutation_authority": "none",
         **_missing_profile_notice(customer),
-        **_held_service_notice(indexes, source_customer_id),
-        **({"unlinked_earlier_lookup_count": len(failed_lookups)} if failed_lookups else {}),
+        **({} if selected_job else _held_service_notice(indexes, source_customer_id)),
+        **({"unlinked_earlier_lookup_count": len(failed_lookups)} if failed_lookups and not selected_job else {}),
         "branch_id": expected_branch_id, "source_customer_id": source_customer_id,
         "source_manifest_sha256": pin, "attachment_index_unavailable": unavailable,
         "customer_tags": _source_tags(customer),

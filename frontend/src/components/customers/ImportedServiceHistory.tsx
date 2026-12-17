@@ -76,6 +76,11 @@ type ServiceHistory = {
   source_customer_id: string;
   source_manifest_sha256: string;
   native_customer_id?: string;
+  native_job_id?: string;
+  native_job_number?: string;
+  native_location_id?: string;
+  source_job_id?: string;
+  source_location_id?: string;
   branch_id: string;
   locations: Location[];
   jobs: ServiceJob[];
@@ -104,7 +109,7 @@ function selectedFile(job: ServiceJob, target: FileTarget) {
     && file.content_sha256 === target.sha256 ? file : undefined;
 }
 
-type Selection = { customerId: string; sourceId?: never; manifest?: never } |
+type Selection = { savedJob?: { id: string; number: string; site: string }; customerId: string; sourceId?: never; manifest?: never } |
   { sourceId: string; manifest: string; jobId?: string; jobSite?: string | null; earlierCutoff?: string; earlierVisitId?: string; fileTarget?: FileTarget; customerId?: never; locationId?: string };
 type Unlinked = { contract: "hcp-customer-history-unlinked/v1"; native_customer_id: string; mutation_authority: "none" };
 
@@ -233,21 +238,24 @@ function ServiceRecords({ selection, scope, scheduling }: { selection: Selection
   const { activeCompany } = useAuth();
   const branch = activeCompany?.default_branch_id ?? activeCompany?.branches?.[0]?.id;
   const [filter, setFilter] = useState({ query: "", page: 0, site: "", manifest: "" });
-  const [open, setOpen] = useState(Boolean(selection.sourceId));
+  const saved = selection.customerId ? selection.savedJob : undefined;
+  const [open, setOpen] = useState(Boolean(selection.sourceId || saved));
   const history = useQuery({
-    queryKey: ["hcp-service-history", scope, selection, scheduling],
+    queryKey: ["hcp-service-history", scope, selection, scheduling, branch],
     enabled: open && Boolean(branch),
     retry: false,
     queryFn: async ({ signal }) => {
-      const { data } = await apiClient.get<ServiceHistory | Unlinked>("/api/v1/migration/source-history/service", {
-        params: { defer_files: true, ...(selection.customerId
+      const service = "/api/v1/migration/source-history/service";
+      const { data } = await apiClient.get<ServiceHistory | Unlinked>(saved ? service + "/jobs/" + encodeURIComponent(saved.id) : service, {
+        params: saved ? { customer_id: selection.customerId, location_id: saved.site, job_number: saved.number }
+          : { defer_files: true, ...(selection.customerId
           ? { customer_id: selection.customerId } : { source_customer_id: selection.sourceId }) },
         timeout: 90000, signal,
       });
       if (data?.mutation_authority !== "none" || data.native_customer_id !== selection.customerId) {
         throw new Error("Unexpected customer history");
       }
-      if (data.contract === "hcp-customer-history-unlinked/v1" && selection.customerId) return null;
+      if (!saved && data.contract === "hcp-customer-history-unlinked/v1" && selection.customerId) return null;
       if (data.contract !== "hcp-service-history/v1" || data.branch_id !== branch
         || !data.source_customer_id || !/^[a-f0-9]{64}$/.test(data.source_manifest_sha256)
         || (selection.sourceId && (data.source_customer_id !== selection.sourceId || data.source_manifest_sha256 !== selection.manifest))
@@ -256,6 +264,15 @@ function ServiceRecords({ selection, scope, scheduling }: { selection: Selection
       }
       const history = readableHistory(data, scheduling);
       const records = history.jobs;
+      if (saved) {
+        if (data.native_job_id !== saved.id || data.native_job_number !== saved.number
+          || data.native_location_id !== saved.site || data.jobs.length !== 1 || records.length !== 1
+          || data.source_job_id !== records[0].source_id || typeof data.source_location_id !== "string"
+          || !data.source_location_id.trim() || data.source_location_id !== records[0].address?.source_id) {
+          throw new Error("Unexpected saved job binding");
+        }
+        return { ...history, locations: [], jobs: scopedJob(records[0], "id:" + data.source_location_id, "current") };
+      }
       if (selection.sourceId && selection.locationId !== undefined) {
         const locations = history.locations.filter(location => location?.source_id === selection.locationId);
         if (!selection.locationId || locations.length !== 1) throw new Error("Imported location unavailable");
@@ -288,19 +305,20 @@ function ServiceRecords({ selection, scope, scheduling }: { selection: Selection
   });
   if (!branch) return <p>Select a branch to view imported service history.</p>;
   return <section className="my-4 space-y-3 rounded-xl border border-stroke p-4" aria-label="Imported service history">
-    {selection.customerId && <Button type="button" variant="outline" aria-expanded={open} onClick={() => setOpen(!open)}>
+    {selection.customerId && !saved && <Button type="button" variant="outline" aria-expanded={open} onClick={() => setOpen(!open)}>
       {open ? "Hide" : "View"} imported service history
     </Button>}
     {open && (history.isFetching ? <Spinner label="Loading imported service history" />
       : history.isError || history.data === undefined ?
         <Alert variant="warning" title="Imported service history unavailable"
           action={<Button onClick={() => void history.refetch()}>Retry service history</Button>}>
-          Check the selected customer and refresh the directory if the source changed.
+          {saved ? "The import or exact job link could not be verified. The saved job remains available."
+            : "Check the selected customer and refresh the directory if the source changed."}
         </Alert>
       : history.data === null ? <p>No Housecall Pro history is linked to this customer in this branch.</p>
       : <ServiceList key={history.data.source_manifest_sha256} history={history.data}
           locationId={selection.sourceId ? selection.locationId : undefined}
-          singleJob={Boolean(selection.sourceId && selection.jobId)}
+          singleJob={Boolean(saved || (selection.sourceId && selection.jobId))}
           target={selection.sourceId && selection.jobId ? selection.fileTarget : undefined}
           filter={filter} setFilter={setFilter} scheduling={scheduling} refresh={() => void history.refetch()} />)}
   </section>;

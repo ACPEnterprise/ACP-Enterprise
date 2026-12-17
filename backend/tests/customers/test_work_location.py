@@ -237,7 +237,7 @@ async def test_job_lookup_matches_literal_description_and_scoped_visits(sites):
     company, branch, job = customer.company_id, uuid4(), uuid4()
     db.execute(Job.__table__.insert().values(
         company_id=company, branch_id=branch, customer_id=customer.id, service_location_id=site.id,
-        id=job, job_number="JOB-812", internal_description="Valve_% replacement",
+        id=job, job_number="JOB-000812", internal_description="Valve_% replacement for JOB-000813",
     ))
     visits = {}
     when = datetime(2026, 9, 3, 12, tzinfo=UTC)
@@ -260,7 +260,7 @@ async def test_job_lookup_matches_literal_description_and_scoped_visits(sites):
         filters = JobQueryRepository._filters(scope, JobSearchQuery(search_text=term))
         return db.scalars(JobQueryRepository._base().with_only_columns(Job.id).where(*filters)).all()
 
-    for term in ("job-812", "valve_%", "abc"):
+    for term in ("job-000812", "valve_%", "abc"):
         assert matches(term) == [job]
     for term in ("DEF", "WRONGPERSON", "WRONGSITE", "WRONGLINK", "job_812", "valve__"):
         assert not matches(term)
@@ -330,7 +330,8 @@ async def test_job_lookup_matches_literal_description_and_scoped_visits(sites):
         for value in ("99 Oak", "Valve", "Other site"):
             assert not (await client.post(url, json={**params, "location_query": value})).json()["items"]
         params["location_query"] = "12 Maple St Tampa"
-        for term in ("", "valve_%"):
+        assert not (await client.post(url, json={**params, "term": "JOB-000813"})).json()["items"]
+        for term in ("", "valve_%", "job-000812", "#JOB-000812"):
             response = await client.post(url, json={**params, "term": term})
             assert response.status_code == 200, response.text
             assert "7275550101" not in response.text and "Valve" not in response.text
