@@ -2221,6 +2221,26 @@ def test_custody_reads_only_requested_bodies(tmp_path: Path, monkeypatch) -> Non
     ) is None
     assert not opened
 
+    def unreadable(path, *args, **kwargs):
+        if path == custody / "0.bin":
+            raise PermissionError("quarantined")
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", unreadable)
+    partial = project_customer_source_history(
+        root, source_customer_id="customer-1", attachment_root=custody,
+        expected_company_id="company-1", allow_unavailable_media=True,
+    )
+    visible = {row["source_id"]: row for row in partial["jobs"][0]["attachments"]}
+    assert visible["attachment-0"]["view_url"] is None
+    assert visible["attachment-0"]["conflict_reason"] == "attachment_custody_unavailable"
+    assert visible["attachment-1"]["body_available"] is True
+    assert "attachment-2" not in visible
+    with pytest.raises(PermissionError):
+        verified_source_attachment(
+            root, custody, attachment_id="attachment-0", expected_company_id="company-1",
+        )
+
 
 @pytest.mark.parametrize("key", ["branch_id", "provider_company_id"])
 @pytest.mark.parametrize("change", ["missing", "different"])

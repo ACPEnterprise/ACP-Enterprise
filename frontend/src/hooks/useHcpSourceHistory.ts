@@ -16,7 +16,7 @@ export function useHcpCustomerSourceHistory(customerId: string, enabled = true) 
   const scope = useHcpSourceScope();
   return useQuery({
     queryKey: ["hcp-source-history", scope.key, "customer", customerId],
-    queryFn: () => getHcpCustomerSourceHistory(customerId),
+    queryFn: ({ signal }) => getHcpCustomerSourceHistory(customerId, signal),
     enabled: enabled && scope.enabled,
     retry: false,
   });
@@ -26,7 +26,7 @@ export function useHcpHistoricalCustomerSearch(query: string, offset = 0) {
   const scope = useHcpSourceScope();
   return useQuery({
     queryKey: ["hcp-source-history", scope.key, "historical-customer-search", query, offset],
-    queryFn: () => searchHcpHistoricalCustomers(query, offset),
+    queryFn: ({ signal }) => searchHcpHistoricalCustomers(query, offset, signal),
     enabled: scope.enabled && (query.trim().length === 0 || query.trim().length >= 2),
     retry: false,
   });
@@ -36,7 +36,7 @@ export function useHcpCustomerSourceHistoryBySource(sourceCustomerId: string | n
   const scope = useHcpSourceScope();
   return useQuery({
     queryKey: ["hcp-source-history", scope.key, "source-customer", sourceCustomerId],
-    queryFn: () => getHcpCustomerSourceHistoryBySource(sourceCustomerId ?? ""),
+    queryFn: ({ signal }) => getHcpCustomerSourceHistoryBySource(sourceCustomerId ?? "", signal),
     enabled: scope.enabled && Boolean(sourceCustomerId),
     retry: false,
   });

@@ -203,7 +203,8 @@ def _job_details(root: Path) -> dict[str, dict[str, Any]]:
 
 
 def _file_sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def _valid_sha256(value: object) -> bool:
@@ -2046,6 +2047,7 @@ def _validated_attachment_index(
     source_manifest: Mapping[str, Any],
     requested_jobs: set[str] | None = None,
     requested_id: str | None = None,
+    allow_unreadable_files: bool = False,
     expected_company_id: str | None = None,
 ) -> tuple[
     dict[str, tuple[dict[str, Any], ...]],
@@ -2216,11 +2218,15 @@ def _validated_attachment_index(
             continue
         custody_candidates = custody_rows.get(source_id, [])
         custody_item = custody_candidates[0] if len(custody_candidates) == 1 else None
-        body = (
-            verified_attachment_path(attachment_root, custody_item)
-            if attachment_root is not None and conflict is None and custody_item is not None
-            else None
-        )
+        body = None
+        if attachment_root is not None and conflict is None and custody_item is not None:
+            try:
+                body = verified_attachment_path(attachment_root, custody_item)
+            except OSError:
+                if not allow_unreadable_files:
+                    raise
+                # One unreadable body must not suppress independently verified files.
+                conflict = {"reason": "attachment_custody_unavailable"}
         body_available = body is not None
         row = {
             "source_id": source_id,
@@ -2559,6 +2565,7 @@ def project_customer_source_history(
     source_customer_id: str,
     attachment_root: Path | None = None,
     expected_company_id: str | None = None,
+    allow_unavailable_media: bool = False,
 ) -> dict[str, object]:
     """Project exact provider-linked history without creating Accounting truth."""
     manifest_bytes, manifest = read_history_manifest(root)
@@ -2624,14 +2631,28 @@ def project_customer_source_history(
         for key, value in indexes["jobs_by_id"].items()
         if value
     }
-    live_attachments, _ = _validated_attachment_index(
-        root,
-        attachment_root,
-        indexed_jobs,
-        source_manifest=manifest,
-        requested_jobs={str(job["id"]) for job in jobs},
-        expected_company_id=expected_company_id,
-    )
+    # Only the interactive history read may continue without media. Source
+    # integrity and customer scope have already been checked independently.
+    media_unavailable = False
+    try:
+        live_attachments, _ = _validated_attachment_index(
+            root,
+            attachment_root,
+            indexed_jobs,
+            source_manifest=manifest,
+            requested_jobs={str(job["id"]) for job in jobs},
+            allow_unreadable_files=allow_unavailable_media,
+            expected_company_id=expected_company_id,
+        )
+        if allow_unavailable_media:
+            media_unavailable = attachment_root is None or not (
+                attachment_root / "attachment-custody-manifest.json"
+            ).is_file()
+    except (OSError, ValueError, TypeError):
+        if not allow_unavailable_media:
+            raise
+        live_attachments = {}
+        media_unavailable = True
 
     location_items = [
         {
@@ -2744,6 +2765,7 @@ def project_customer_source_history(
 
     return {
         "contract": CONTRACT,
+        **({"attachment_index_unavailable": True} if media_unavailable else {}),
         "authority": "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY",
         "accepted_as_acp_accounting": False,
         "mutation_authority": "none",

@@ -2,7 +2,7 @@ import { hasRecoveredMedia } from "./recoveredMedia";
 import { useEffect, useRef, useState } from "react";
 import { apiClient } from "../../api/client";
 import type { HcpCustomerSourceHistory } from "../../types/hcpSourceHistory";
-import { Badge, Button, Input } from "../../ui";
+import { Alert, Badge, Button, Input } from "../../ui";
 
 function money(cents: number | null | undefined) {
   return typeof cents === "number" && Number.isSafeInteger(cents)
@@ -499,9 +499,13 @@ function HistoryContact({ contact, sourceCustomerId, cutoff }: {
 export function HcpHistoryDetails({
   history,
   compact = false,
+  retryFiles,
+  refreshing = false,
 }: {
   readonly history: HcpCustomerSourceHistory;
   readonly compact?: boolean;
+  readonly retryFiles?: () => void;
+  readonly refreshing?: boolean;
 }) {
   const [filter, setFilter] = useState("");
   const belongsToCustomer = (row: { source_customer_id: string }) =>
@@ -510,6 +514,9 @@ export function HcpHistoryDetails({
     jobDate(right).localeCompare(jobDate(left)),
   );
   const heldAttempts = history.held_appointment_attempts?.filter(belongsToCustomer);
+  const filesUnavailable = history.attachment_index_unavailable || jobs.some(job =>
+    job.attachments?.some(file => file.status === "UNRESOLVED" && !file.body_available),
+  );
   const priorJobs = (history.earlier_job_versions ?? []).filter(belongsToCustomer);
   const priorAppointments = (history.earlier_appointment_versions ?? []).filter(belongsToCustomer);
   const priorEstimates = history.earlier_estimate_versions?.filter(
@@ -562,6 +569,18 @@ export function HcpHistoryDetails({
         </div>
         <Badge variant="information">SOURCE BACKED</Badge>
       </div>
+
+      {filesUnavailable && (
+        <Alert variant="warning" title="Some imported files are unavailable" action={retryFiles && (
+          <Button type="button" disabled={refreshing} onClick={retryFiles}>
+            {refreshing ? "Checking imported files…" : "Retry imported files"}
+          </Button>
+        )}>
+          {history.attachment_index_unavailable
+            ? "The imported file list could not be verified. Service history remains available."
+            : "Only verified files can be opened. Other service records remain available."}
+        </Alert>
+      )}
 
       {history.customer_evidence_disposition === "HELD_CURRENT_CUSTOMER_PAYLOAD_UNAVAILABLE" && (
         <div className="mt-3 rounded-md bg-status-warning/10 p-3 text-sm text-status-warning">
@@ -832,7 +851,7 @@ export function HcpHistoryDetails({
                 </details>
                 <details open className="rounded-lg border border-stroke p-3">
                   <summary className="cursor-pointer font-medium">Photographs and documents</summary>
-                  {attachments.length > 0 ? <div className="mt-2 grid gap-3 sm:grid-cols-2">{attachments.map((attachment) => attachment.body_available && attachment.view_url ? <RecoveredAttachment attachment={attachment} scopeIdentity={`${history.source_manifest_sha256}:${history.source_customer_id}:${job.source_id}`} key={attachment.source_id} /> : <div className="min-w-0 rounded-lg border border-stroke bg-surface-subtle p-2" key={attachment.source_id}><span className="block text-sm">{attachment.file_name ?? attachment.source_id} · {attachment.status ?? "Unavailable"}</span>{attachment.conflict_reason && <span className="text-xs text-content-muted"> · {attachment.conflict_reason}</span>}</div>)}</div> : <p className="mt-1 text-sm text-content-muted">No photographs or documents are present in source evidence.</p>}
+                  {attachments.length > 0 ? <div className="mt-2 grid gap-3 sm:grid-cols-2">{attachments.map((attachment) => attachment.body_available && attachment.view_url ? <RecoveredAttachment attachment={attachment} scopeIdentity={`${history.source_manifest_sha256}:${history.source_customer_id}:${job.source_id}`} key={attachment.source_id} /> : <div className="min-w-0 rounded-lg border border-stroke bg-surface-subtle p-2" key={attachment.source_id}><span className="block text-sm">{attachment.file_name ?? attachment.source_id} · {attachment.status ?? "Unavailable"}</span>{attachment.conflict_reason && <span className="text-xs text-content-muted"> · {attachment.conflict_reason}</span>}</div>)}</div> : <p className="mt-1 text-sm text-content-muted">{history.attachment_index_unavailable ? "Imported file list unavailable for this job." : "No photographs or documents are present in source evidence."}</p>}
                 </details>
               </div>
             </article>

@@ -120,7 +120,8 @@ function HistorySearch({ pagination, rosterKey, nativeItems = [], query: control
       {history.isError && <div className="mt-4"><Alert variant="warning" action={<Button onClick={() => void history.refetch()}>Retry selected history</Button>}>The selected customer history is unavailable. No missing information was inferred.</Alert></div>}
       {!history.isError && history.data && selectedSourceId && (
         history.data.source_customer_id === selectedSourceId
-          ? <HistoryBoundary key={selectedSourceId}><HcpHistoryDetails history={history.data} /></HistoryBoundary>
+          ? <HistoryBoundary key={selectedSourceId}><HcpHistoryDetails history={history.data} refreshing={history.isFetching}
+              retryFiles={() => void history.refetch()} /></HistoryBoundary>
           : <Alert variant="warning">The history response does not match the selected customer.</Alert>
       )}
     </div>

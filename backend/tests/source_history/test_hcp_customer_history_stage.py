@@ -648,6 +648,60 @@ async def test_history_http_journey_with_scoped_permissions(
                 is None
             )
             assert (await client.get(f"{base}/{uuid4()}")).status_code == 409
+            assert detail.json()["attachment_index_unavailable"] is True
+            custody = tmp_path / "media"
+            custody.mkdir()
+            document = b"%PDF-1.4\nimported\n%%EOF"
+            (custody / "body.bin").write_bytes(document)
+            media = {
+                "contract": "hcp-attachment-custody-manifest/v1",
+                "company_id": str(company),
+                "branch_id": str(branch),
+                "provider_company_id": authority["provider_company_id"],
+                "application_sha": authority["application_sha"],
+                "count": 1,
+                "total_bytes": len(document),
+                "conflicts": [],
+                "attachments": [
+                    {
+                        "source_id": "permit",
+                        "job_id": "one",
+                        "customer_id": "known",
+                        "artifact": "body.bin",
+                        "file_name": "fixture.pdf",
+                        "file_type": "application/pdf",
+                        "status": "RECOVERED",
+                        "size_bytes": len(document),
+                        "content_sha256": stage.sha(document),
+                    }
+                ],
+            }
+            media["digest"] = stage.sha(stage.encode(media))
+            manifest = custody / "attachment-custody-manifest.json"
+            pin = put(manifest, media)
+            monkeypatch.setattr(
+                settings, "hcp_historical_attachment_root", str(custody)
+            )
+            monkeypatch.setattr(
+                settings, "hcp_historical_attachment_manifest_sha256", pin
+            )
+            download_path = "/api/v1/migration/source-history/attachments/permit"
+            original = manifest.read_bytes()
+            manifest.write_bytes(original + b" ")
+            for path in (linked, prior):
+                partial = await client.get(path)
+                assert partial.status_code == 200
+                assert partial.json()["attachment_index_unavailable"] is True
+                assert partial.json()["jobs"]
+                assert all(not job["attachments"] for job in partial.json()["jobs"])
+                assert "fixture.pdf" not in partial.text
+            assert (await client.get(download_path)).status_code == 503
+            manifest.write_bytes(original)
+            recovered = (await client.get(linked)).json()
+            assert not recovered.get("attachment_index_unavailable")
+            (file,) = [file for job in recovered["jobs"] for file in job["attachments"]]
+            assert file["view_url"] == download_path and file["body_available"]
+            assert (await client.get(download_path)).content == document
             grants.remove(PaymentPermission.READ)
             assert (await client.get(prior)).status_code == 403
             assert (await client.get(base)).status_code == 200

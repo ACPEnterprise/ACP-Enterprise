@@ -52,6 +52,24 @@ describe("CustomerOperationsPanel office workflow", () => {
     expect(refetch).toHaveBeenCalledOnce();
   });
 
+  it("keeps service history visible and lets the operator retry a failed media index", () => {
+    const refetch = vi.fn();
+    vi.mocked(sourceHistoryHooks.useHcpCustomerSourceHistory).mockReturnValue({
+      ...query({
+        source_customer_id: "source", attachment_index_unavailable: true,
+        counts: { locations: 0, jobs: 1, appointments: 0, estimates: 0, invoices: 0, payments: 0, refunds: 0 },
+        jobs: [{ source_id: "job", source_customer_id: "source", number: "J-300", attachments: [] }],
+        locations: [], estimates: [], appointments: [], invoices: [],
+      }), refetch,
+    } as never);
+    render(<MemoryRouter><CustomerOperationsPanel customerId="customer-1" locations={[]} /></MemoryRouter>);
+    expect(screen.getByText("Job J-300")).toBeVisible();
+    expect(screen.getByText("Imported file list unavailable for this job.")).toBeVisible();
+    expect(screen.queryByText(/No photographs or documents/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Retry imported files" }));
+    expect(refetch).toHaveBeenCalledOnce();
+  });
+
   it("keeps source provenance secondary without promoting it into customer workflow", () => {
     vi.mocked(sourceHistoryHooks.useHcpCustomerSourceHistory).mockReturnValue(query({
       contract: "hcp-customer-source-history/v3",

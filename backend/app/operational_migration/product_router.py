@@ -9,6 +9,7 @@ from urllib.parse import quote
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, status
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from sqlalchemy import exists, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -290,8 +291,10 @@ async def hcp_customer_source_history(
             headers={"Cache-Control": "private, no-store"},
         )
     try:
-        result = project_customer_source_history(
+        result = await run_in_threadpool(
+            project_customer_source_history,
             source_root,
+            allow_unavailable_media=True,
             source_customer_id=next(iter(source_ids)),
             expected_company_id=str(context.company.id),
             attachment_root=(
@@ -326,7 +329,8 @@ async def hcp_historical_customer_search(
     except (OSError, ValueError, TypeError, PermissionError) as error:
         return _history_scope_response(error)
     try:
-        result = search_customer_source_history(
+        result = await run_in_threadpool(
+            search_customer_source_history,
             source_root,
             query=query,
             limit=limit,
@@ -407,8 +411,10 @@ async def hcp_customer_history_by_source(
     except (OSError, ValueError, TypeError, PermissionError) as error:
         return _history_scope_response(error)
     try:
-        result = project_customer_source_history(
+        result = await run_in_threadpool(
+            project_customer_source_history,
             source_root,
+            allow_unavailable_media=True,
             source_customer_id=source_customer_id,
             expected_company_id=str(context.company.id),
             attachment_root=(
@@ -444,9 +450,10 @@ async def hcp_source_history_attachment(
         _history_source_branch(source_root, context)
     except (OSError, ValueError, TypeError, PermissionError) as error:
         return _history_scope_response(error)
-    custody = Path(settings.hcp_historical_attachment_root).resolve()
     try:
-        verified = verified_source_attachment(
+        custody = Path(settings.hcp_historical_attachment_root).resolve()
+        verified = await run_in_threadpool(
+            verified_source_attachment,
             source_root,
             custody,
             attachment_id=attachment_id,
@@ -457,5 +464,5 @@ async def hcp_source_history_attachment(
         item, body = verified
     except (HcpCustomerSourceHistoryError, OSError, ValueError, TypeError):
         return _history_unavailable(status.HTTP_503_SERVICE_UNAVAILABLE)
-    response = _immutable_attachment_response(item, body)
+    response = await run_in_threadpool(_immutable_attachment_response, item, body)
     return response if response is not None else _history_unavailable()
