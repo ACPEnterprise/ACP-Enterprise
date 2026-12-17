@@ -336,7 +336,7 @@ export function RecoveredAttachment({
   const [failedVersion, setFailedVersion] = useState<string | null>(null);
   const pending = pendingMediaUrl(attachment);
   const requestUrl = pending || attachment.view_url;
-  const verificationKey = pending ? attachment.verification_key : undefined;
+  const verificationKey = attachment.verification_key;
   const version = JSON.stringify({
     verificationKey,
     scopeIdentity,

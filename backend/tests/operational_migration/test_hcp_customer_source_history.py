@@ -3335,7 +3335,7 @@ async def test_location_scoped_file_http_roundtrip(tmp_path, monkeypatch, site):
     monkeypatch.setattr(product_router.settings, "hcp_source4_evidence_root", str(root))
     monkeypatch.setattr(product_router.settings, "hcp_historical_attachment_root", str(custody))
     context = SimpleNamespace(company=SimpleNamespace(id=company), active_branch=SimpleNamespace(id=branch),
-                              authorized_branch_ids={branch}, has_permission=lambda _: False)
+                              authorized_branch_ids={branch}, has_permission=lambda code: code == "COMPANY_JOB_READ")
     app = FastAPI()
     app.include_router(product_router.router)
     for route in product_router.router.routes:
@@ -3390,11 +3390,17 @@ async def test_location_scoped_file_http_roundtrip(tmp_path, monkeypatch, site):
         assert listing.status_code == 200 and "no-store" in listing.headers["cache-control"]
         (item,) = listing.json()["items"]
         assert item["source_location_id"] == site and "attachment" not in item
+        assert item["verification_key"] == key
+        assert (await client.get(url, params={**params, "verification_key": key})).status_code == 422
+        stale = await client.get(url, params={**params, "verify_id": "doc", "verification_key": "b" * 64})
+        assert stale.json()["items"] == [] and reads == ["doc"]
         assert (await client.get(url, params={"location_id": "site-B"})).json()["items"] == []
         assert (await client.get(url, params={"location_id": "site-A", "missing_location_id": "true"})).status_code == 422
-        verified = await client.get(url, params={**params, "verify_id": item["id"]})
+        selected = {**params, "verify_id": item["id"], "verification_key": item["verification_key"]}
+        verified = await client.get(url, params=selected)
         (match,) = verified.json()["items"]
         assert match["source_location_id"] == site and match["job_address"] == item["job_address"]
+        assert match["verification_key"] == match["attachment"]["verification_key"] == key
         download = match["attachment"]["view_url"]
         assert (await client.get(download)).content == body
         context.active_branch.id = UUID(int=3)
@@ -3410,6 +3416,7 @@ async def test_location_scoped_file_http_roundtrip(tmp_path, monkeypatch, site):
         (custody / "attachment-custody-manifest.json").write_text(json.dumps(manifest))
         before = len(reads)
         assert (await client.get(download, params={"verification_key": key})).status_code != 200
+        assert (await client.get(url, params=selected)).json()["items"] == []
         assert len(reads) == before
         (custody / "test.bin").write_bytes(b"changed")
         assert (await client.get(download)).status_code != 200

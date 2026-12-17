@@ -2454,7 +2454,9 @@ def _validated_attachment_index(
 
     by_job: dict[str, list[dict[str, Any]]] = {}
     by_id: dict[str, tuple[dict[str, Any], Path]] = {}
-    generation = _row_digest(source_manifest) if defer_files or verification_key is not None else None
+    generation = _row_digest(source_manifest) if (
+        defer_files or metadata_only or requested_id is not None or verification_key is not None
+    ) else None
     for source_id, rows in declarations.items():
         item = dict(rows[0])
         relationship_fields = ("job_id", "customer_id", "content_sha256", "size_bytes")
@@ -2569,8 +2571,10 @@ def _validated_attachment_index(
                 else None
             ),
         }
-        if defer_files and binding:
-            row.update(status="VERIFICATION_PENDING", verification_key=binding)
+        if binding:
+            row["verification_key"] = binding
+            if defer_files:
+                row["status"] = "VERIFICATION_PENDING"
         if isinstance(job_id, str):
             by_job.setdefault(job_id, []).append(row)
         if body is not None:
@@ -3605,6 +3609,7 @@ def search_historical_files(
     expected_branch_id: str, page: int = 1, verify_id: str | None = None,
     category: str | None = None, location: str = "", customer_query: str = "",
     location_id: str | None = None, missing_location_id: bool = False,
+    verification_key: str | None = None,
 ) -> dict[str, Any]:
     """Find sealed declarations first, then verify just the operator's selection."""
     customer_query = customer_query.strip()
@@ -3614,6 +3619,7 @@ def search_historical_files(
     site_terms = set(address_search_terms(location))
     if (
         (not term and (filename.strip() or not (customer_term or category or site_term or location_id or missing_location_id)))
+        or (verification_key is not None and (not verify_id or not _valid_attachment_digest(verification_key)))
         or (customer_query and not customer_term) or len(customer_query) > 300
         or (location_id is not None and (
             missing_location_id or not location_id or location_id != location_id.strip() or len(location_id) > 300
@@ -3656,7 +3662,8 @@ def search_historical_files(
         selected_sites[job_id] = (identity, site)
     by_job, _ = _validated_attachment_index(
         root, custody, jobs, source_manifest=manifest, expected_company_id=expected_company_id,
-        requested_jobs=set(selected_sites), requested_id=verify_id, metadata_only=verify_id is None, allow_unreadable_files=True,
+        requested_jobs=set(selected_sites), requested_id=verify_id, verification_key=verification_key,
+        metadata_only=verify_id is None, allow_unreadable_files=True,
     )
     matches = []
     for job_id, rows in by_job.items():
@@ -3670,7 +3677,7 @@ def search_historical_files(
         number = _job_number(jobs[job_id])
         job_match = term in _directory_text(job_id) or term in _directory_text(number or "")
         for row in rows:
-            if row["conflict_reason"]:
+            if row["conflict_reason"] or not row.get("verification_key"):
                 continue
             name = (row["file_name"] or "").replace(chr(92), "/").split("/")[-1].strip()
             if name in ("", ".", ".."):
@@ -3689,7 +3696,7 @@ def search_historical_files(
                 **({"matching_locations": [site]} if site_term else {}),
                 "customer_id": customer_id,
                 "display_name": _historical_contact(customers[0])["display_name"],
-                "sha256": row["content_sha256"],
+                "sha256": row["content_sha256"], "verification_key": row["verification_key"],
                 **({"attachment": {**row, "file_name": name}} if verify_id is not None else {}),
             })
     matches.sort(key=lambda row: (_directory_text(row["filename"]), row["id"]))

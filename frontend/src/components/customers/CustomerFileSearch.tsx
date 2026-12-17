@@ -11,12 +11,12 @@ import { NativeCustomerLink } from "./NativeCustomerLink";
 import type { NativeBinding } from "./nativeCustomerTarget";
 import { ImportedServiceHistory } from "./ImportedServiceHistory";
 import { RecoveredAttachment } from "./HcpHistoryDetails";
-import { hasRecoveredMedia } from "./recoveredMedia";
+import { hasRecoveredMedia, validMediaDigest } from "./recoveredMedia";
 
 type Attachment = HcpCustomerSourceHistory["jobs"][number]["attachments"][number];
 type Match = { matching_locations?: string[]; id: string; customer_id: string; display_name: string; filename: string };
 type Saved = Match & { caption?: string; media_type?: string; has_location?: boolean; branch_id: string; customer_number: string; created_at: string; size_bytes: number };
-type Imported = Match & NativeBinding & { source_location_id?: string | null; job_address?: string; job_id: string; job_number?: string | null; category?: Category; sha256: string; attachment?: Attachment };
+type Imported = Match & NativeBinding & { source_location_id?: string | null; job_address?: string; job_id: string; job_number?: string | null; category?: Category; sha256: string; verification_key?: string; attachment?: Attachment };
 type Page<T> = { customer_query?: string; items: T[]; has_more: boolean };
 type Archive = Page<Imported> & { source_manifest_sha256: string; branch_id: string };
 const categories = { "": "All file types", photos: "Photos", documents: "PDF documents", other: "Other imported files" };
@@ -50,7 +50,8 @@ function valid(page: Page<Match>, location: string, customer: string) {
       .every(value => typeof value === "string" && value.trim()));
 }
 
-function ImportedFile({ customer, match, pin, branch, term, scope, rosterKey, category, location, site }: {
+function ImportedFile({ refresh, customer, match, pin, branch, term, scope, rosterKey, category, location, site }: {
+  refresh: () => void;
   customer: string;
   site: SourceSite;
   location: string;
@@ -60,19 +61,21 @@ function ImportedFile({ customer, match, pin, branch, term, scope, rosterKey, ca
 }) {
   const [showJob, setShowJob] = useState(false);
   const [requested, setRequested] = useState(false);
-  const identity = JSON.stringify([scope, pin, customer, site.siteMode, site.siteId, match.source_location_id, match.job_address, location, match.matching_locations, match.customer_id, match.job_id, match.id, match.sha256, match.filename, match.category, match.job_number]);
+  const bound = validMediaDigest(match.verification_key) && validMediaDigest(match.sha256);
+  const identity = JSON.stringify([scope, pin, match.verification_key, customer, site.siteMode, site.siteId, match.source_location_id, match.job_address, location, match.matching_locations, match.customer_id, match.job_id, match.id, match.sha256, match.filename, match.category, match.job_number]);
   const verify = useQuery({
     queryKey: ["verify-imported-file", identity, term, category],
-    enabled: requested,
+    enabled: requested && bound,
     retry: false,
     gcTime: 0,
     queryFn: async ({ signal }) => {
       const { data } = await apiClient.get<Archive>(archiveUrl, {
-        params: { ...siteParams(site), customer_query: customer || undefined, filename: term || undefined, location: location || undefined, category: category || undefined, verify_id: match.id }, signal, timeout: 90000,
+        params: { ...siteParams(site), customer_query: customer || undefined, filename: term || undefined, location: location || undefined, category: category || undefined, verify_id: match.id, verification_key: match.verification_key }, signal, timeout: 90000,
       });
       const row = data?.items?.[0];
       const file = row?.attachment;
       if ((data?.customer_query ?? "") !== customer || data?.branch_id !== branch || data.source_manifest_sha256 !== pin || data.items.length !== 1
+        || row.verification_key !== match.verification_key || file?.verification_key !== match.verification_key
         || row.id !== match.id || row.job_id !== match.job_id || row.customer_id !== match.customer_id
         || (location && JSON.stringify(row.matching_locations) !== JSON.stringify(match.matching_locations))
         || row.source_location_id !== match.source_location_id || row.job_address !== match.job_address
@@ -98,11 +101,14 @@ function ImportedFile({ customer, match, pin, branch, term, scope, rosterKey, ca
       </Button>
     </div>
     {showJob && <ImportedServiceHistory sourceId={match.customer_id} jobId={match.job_id} manifest={pin} />}
-    {!requested ? <Button type="button" variant="outline" onClick={() => setRequested(true)}>Verify imported file</Button>
+    {!bound ? <Alert variant="warning" title="File verification details unavailable">
+      <Button type="button" onClick={refresh}>Refresh imported results</Button>
+    </Alert> : !requested ? <Button type="button" variant="outline" onClick={() => setRequested(true)}>Verify imported file</Button>
       : verify.isFetching ? <Spinner label="Verifying imported file" />
       : verify.isError || !verify.data ? <Alert variant="warning" title="Imported file could not be verified">
         Check the search results for changes.
         <Button type="button" onClick={() => void verify.refetch()}>Retry verification</Button>
+        <Button type="button" variant="ghost" onClick={refresh}>Refresh imported results</Button>
       </Alert> : <RecoveredAttachment attachment={verify.data} scopeIdentity={identity} />}
   </li>;
 }
@@ -180,7 +186,7 @@ export function CustomerFileSearch({ state, change, rosterKey, scope }: Props) {
           || (siteMode === "exact" && row.source_location_id !== siteId)
           || (siteMode === "missing" && row.source_location_id !== null)
           || (row.job_number != null && typeof row.job_number !== "string")
-          || typeof row.job_id !== "string" || !row.job_id.trim() || !/^[a-f0-9]{64}$/.test(row.sha256))) {
+          || typeof row.job_id !== "string" || !row.job_id.trim())) {
         throw new Error("Invalid imported file list");
       }
       return data;
@@ -257,7 +263,7 @@ export function CustomerFileSearch({ state, change, rosterKey, scope }: Props) {
             <Button type="button" onClick={() => void archive.refetch()}>Retry imported file search</Button>
           </Alert> : <>
           {!archive.data.items.length && <p>No matching imported declarations on this page.</p>}
-          <ul>{archive.data.items.map(match => <ImportedFile customer={customer} key={JSON.stringify([customer, term, location, category, siteMode, siteId, match, archive.data.source_manifest_sha256])}
+          <ul>{archive.data.items.map(match => <ImportedFile refresh={() => void archive.refetch()} customer={customer} key={JSON.stringify([customer, term, location, category, siteMode, siteId, match, archive.data.source_manifest_sha256])}
             site={state} location={location} match={match} rosterKey={rosterKey} category={category} pin={archive.data.source_manifest_sha256} branch={branch} term={term} scope={scope} />)}</ul>
           <Paging page={imported} label="imported files" more={archive.data.has_more} change={next => change({ ...state, imported: next })} />
         </>}

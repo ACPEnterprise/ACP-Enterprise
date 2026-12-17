@@ -24,12 +24,16 @@ function validAttachmentViewUrl(viewUrl: string, sourceId: string) {
 
 type Attachment = HcpCustomerSourceHistory["jobs"][number]["attachments"][number];
 
+export function validMediaDigest(value: unknown): value is string {
+  return typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
+}
+
 function validContent(attachment: Attachment) {
   const expectedDigest = attachment.content_sha256;
   const expectedSize = attachment.size_bytes;
   return !attachment.conflict_reason
-    && typeof expectedDigest === "string"
-    && /^[0-9a-f]{64}$/.test(expectedDigest)
+    && validMediaDigest(expectedDigest)
+    && (attachment.verification_key === undefined || validMediaDigest(attachment.verification_key))
     && typeof expectedSize === "number"
     && Number.isSafeInteger(expectedSize)
     && expectedSize >= 0;
@@ -46,7 +50,7 @@ export function hasRecoveredMedia(attachment: Attachment) {
 export function pendingMediaUrl(attachment: Attachment) {
   if (attachment.status !== "VERIFICATION_PENDING" || attachment.body_available !== false
     || attachment.view_url !== null || !validContent(attachment)
-    || typeof attachment.verification_key !== "string" || !/^[a-f0-9]{64}$/.test(attachment.verification_key)
+    || !validMediaDigest(attachment.verification_key)
     || typeof attachment.source_id !== "string" || !attachment.source_id.trim()
     || attachment.source_id.includes("/") || attachment.source_id.includes(String.fromCharCode(92))) return null;
   try {

@@ -629,6 +629,7 @@ async def hcp_file_search(
     category: Literal["photos", "documents", "other"] | None = None,
     page: Annotated[int, Query(ge=1, le=100000)] = 1,
     verify_id: Annotated[str | None, Query(min_length=1)] = None,
+    verification_key: Annotated[str | None, Query(pattern="^[a-f0-9]{64}$")] = None,
     location: Annotated[str, Query(max_length=300)] = "",
     location_id: Annotated[str | None, Query(min_length=1, max_length=300)] = None,
     missing_location_id: bool = False,
@@ -644,7 +645,7 @@ async def hcp_file_search(
     try:
         result = await run_in_threadpool(
             search_historical_files, root, Path(settings.hcp_historical_attachment_root),
-            customer_query=customer_query,
+            customer_query=customer_query, verification_key=verification_key,
             filename=filename, category=category, page=page, verify_id=verify_id, location=location,
             location_id=location_id, missing_location_id=missing_location_id,
             expected_company_id=str(context.company.id), expected_branch_id=str(branch),
@@ -683,6 +684,12 @@ async def hcp_source_history_attachment(
         _history_source_branch(source_root, context)
     except (OSError, ValueError, TypeError, PermissionError) as error:
         return _history_scope_response(error)
+    # A saved URL must still be authorized by a parent history view.
+    if not context.has_permission(JobPermission.READ) and not all(
+        context.has_permission(code)
+        for code in (EstimatePermission.READ, InvoicePermission.READ, PaymentPermission.READ)
+    ):
+        return _history_unavailable(status.HTTP_403_FORBIDDEN)
     try:
         custody = Path(settings.hcp_historical_attachment_root).resolve()
         verified = await run_in_threadpool(

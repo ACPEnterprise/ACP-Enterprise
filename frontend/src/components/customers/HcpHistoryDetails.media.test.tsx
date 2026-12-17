@@ -211,6 +211,7 @@ describe("RecoveredAttachment source evidence integrity", () => {
   });
 
   it.each([
+    ["invalid verification key", { verification_key: "bad" }],
     ["held status", { status: "HELD" }],
     ["conflict", { conflict_reason: "custody conflict" }],
     ["wrong source ID", { view_url: "/api/v1/migration/source-history/attachments/attachment-2" }],

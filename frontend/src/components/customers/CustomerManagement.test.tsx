@@ -307,7 +307,7 @@ describe("CustomerManagement", () => {
     const user = userEvent.setup();
     const row = { id: "plan", branch_id: "branch", customer_id: "cust", customer_number: "CUS-2",
       display_name: "Ada", filename: "plan.pdf", size_bytes: 123, created_at: "2026-01-01",
-      media_type: "application/pdf", has_location: true, sha256: "a".repeat(64), job_id: "job" };
+      media_type: "application/pdf", has_location: true, verification_key: "c".repeat(64), sha256: "a".repeat(64), job_id: "job" };
     const get = vi.spyOn(apiClient, "get").mockImplementation(async (url, config) => {
       const { verify_id } = config?.params as { verify_id?: string };
       const imported = url.startsWith("/api/v1/migration/");
@@ -315,7 +315,7 @@ describe("CustomerManagement", () => {
       return { data: { customer_query: "Ada", branch_id: "branch", has_more: false, source_manifest_sha256: "b".repeat(64),
         items: [{ ...row, matching_locations: labels, ...(verify_id && { attachment: {
           source_id: row.id, file_name: row.filename, status: "RECOVERED", file_type: "application/pdf",
-          size_bytes: 123, body_available: true, content_sha256: row.sha256,
+          size_bytes: 123, body_available: true, verification_key: row.verification_key, content_sha256: row.sha256,
           view_url: "/api/v1/migration/source-history/attachments/plan",
         } }) }],
       } } as never;
@@ -451,7 +451,7 @@ describe("CustomerManagement", () => {
     vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({ isLoading: false } as never);
     const user = userEvent.setup();
     const row = { customer_id: "source", display_name: "Sample", job_id: "j", job_number: "J-91",
-      filename: "unnamed", id: "unnamed", sha256: "a".repeat(64) };
+      filename: "unnamed", id: "unnamed", sha256: "a".repeat(64), verification_key: "c".repeat(64) };
     const get = vi.spyOn(apiClient, "get").mockImplementation(async (url, config) => {
       if (url === "/api/v1/customers/files/search") return { data: { items: [], has_more: false } } as never;
       const { page, category, verify_id } = config?.params as { page?: number; category: string; verify_id?: string };
@@ -459,7 +459,7 @@ describe("CustomerManagement", () => {
         branch_id: "branch", source_manifest_sha256: "b".repeat(64), has_more: page === 1,
         items: [{ ...row, category: verify_id ? "documents" : category, ...(page === 1 ? { filename: "first" } : {}),
           ...(verify_id ? { attachment: { source_id: row.id, file_name: row.filename, status: "RECOVERED",
-            file_type: "application/pdf", size_bytes: 10, body_available: true, content_sha256: row.sha256,
+            file_type: "application/pdf", size_bytes: 10, body_available: true, verification_key: row.verification_key, content_sha256: row.sha256,
             view_url: "/api/v1/migration/source-history/attachments/unnamed" } } : {}) }],
       } } as never;
     });
@@ -494,7 +494,7 @@ describe("CustomerManagement", () => {
     const scope = id ? { location_id: id } : { missing_location_id: true };
     const row = { customer_id: "source", display_name: "Sample", job_id: "job", category: "documents",
       job_address: "18 Elm", source_location_id: id, matching_locations: ["18 Elm"],
-      filename: "permit.pdf", id: "doc", sha256: "a".repeat(64) };
+      filename: "permit.pdf", id: "doc", sha256: "a".repeat(64), verification_key: "c".repeat(64) };
     const get = vi.spyOn(apiClient, "get").mockImplementation(async (_url, config) => {
       const { page, verify_id } = config?.params as { page?: number; verify_id?: string };
       return { data: {
@@ -502,7 +502,7 @@ describe("CustomerManagement", () => {
         items: [{ ...row, ...(page === 1 ? { filename: "first.pdf" } : {}),
           ...(verify_id ? { ...(id ? { job_address: "19 Elm" } : { source_location_id: "unexpected" }),
             attachment: { source_id: row.id, file_name: row.filename, status: "RECOVERED",
-              file_type: "application/pdf", size_bytes: 10, body_available: true, content_sha256: row.sha256,
+              file_type: "application/pdf", size_bytes: 10, body_available: true, verification_key: row.verification_key, content_sha256: row.sha256,
               view_url: "/api/v1/migration/source-history/attachments/doc" } } : {}) }],
       } } as never;
     });
@@ -534,18 +534,52 @@ describe("CustomerManagement", () => {
     } finally { get.mockRestore(); }
   });
 
+  it("isolates missing verification details and refreshes the original imported results", async () => {
+    permissions.add("COMPANY_CUSTOMER_READ");
+    permissions.add("COMPANY_JOB_READ");
+    vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({ isLoading: false } as never);
+    const user = userEvent.setup();
+    const row = { customer_id: "source", display_name: "Sample", job_id: "job", category: "other",
+      filename: "plan.txt", id: "doc", sha256: "a".repeat(64), verification_key: "c".repeat(64) };
+    let refreshed = false;
+    const get = vi.spyOn(apiClient, "get").mockImplementation(async () => ({ data: {
+      branch_id: "branch", source_manifest_sha256: "b".repeat(64), has_more: false,
+      items: [row, { ...row, id: "second", filename: "second.txt", verification_key: refreshed ? "d".repeat(64) : undefined }],
+    } }) as never);
+    try {
+      render(<MemoryRouter><CustomerManagement /></MemoryRouter>);
+      await user.click(screen.getByText("Find a customer file"));
+      await user.selectOptions(screen.getByLabelText("Branch file type"), "other");
+      await user.click(screen.getByText("Find files"));
+      expect(await screen.findByText("File verification details unavailable")).toBeVisible();
+      expect(screen.getAllByText("Verify imported file")).toHaveLength(1);
+      expect(screen.getAllByText("View parent job")).toHaveLength(2);
+      refreshed = true;
+      await user.click(screen.getByText("Refresh imported results"));
+      await screen.findByText("second.txt");
+      expect(screen.getAllByText("Verify imported file")).toHaveLength(2);
+      expect(get).toHaveBeenCalledTimes(2);
+      for (const [url, config] of get.mock.calls) {
+        expect(url).toBe("/api/v1/migration/source-history/files/search");
+        expect(config?.params).toMatchObject({ category: "other", page: 1 });
+        expect(config?.params).not.toHaveProperty("verify_id");
+      }
+    } finally { get.mockRestore(); }
+  });
+
   it("keeps saved results available during archive recovery and rejects changed historical parent evidence", async () => {
     permissions.add("COMPANY_CUSTOMER_READ");
     permissions.add("COMPANY_JOB_READ");
     vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({ isLoading: false } as never);
     const user = userEvent.setup();
     const row = { id: "doc", native_customer_id: "mapped", native_link_status: "linked", customer_id: "customer", filename: "permit.pdf", display_name: "Sample", job_id: "job",
-      branch_id: "branch", customer_number: "CUS-000001", size_bytes: 3, created_at: "2026-01-01T12:00:00Z", sha256: createHash("sha256").update("abc").digest("hex") };
-    const page = { items: [row], branch_id: "branch", has_more: false, source_manifest_sha256: "a".repeat(64) };
+      branch_id: "branch", customer_number: "CUS-000001", size_bytes: 3, created_at: "2026-01-01T12:00:00Z", verification_key: "c".repeat(64), sha256: createHash("sha256").update("abc").digest("hex") };
+    const page = { items: [row], branch_id: "branch", has_more: false, source_manifest_sha256: "a".repeat(64), verification_key: "c".repeat(64) };
     const attachment = { source_id: "doc", file_name: row.filename, file_type: "application/pdf", status: "RECOVERED",
-      body_available: true, content_sha256: row.sha256, size_bytes: 3, view_url: "/api/v1/migration/source-history/attachments/doc" };
+      body_available: true, verification_key: row.verification_key, content_sha256: row.sha256, size_bytes: 3, view_url: "/api/v1/migration/source-history/attachments/doc" };
     let offline = true;
     let changed = true;
+    let stale = true;
     const body = new Blob(["abc"], { type: "application/pdf" });
     Object.defineProperty(body, "arrayBuffer", { value: async () => new TextEncoder().encode("abc").buffer });
     vi.stubGlobal("crypto", webcrypto);
@@ -565,7 +599,7 @@ describe("CustomerManagement", () => {
       } } as never;
       if (url === attachment.view_url) return { data: body } as never;
       if (url.startsWith("/api/v1/migration/") && offline) throw new Error("private path");
-      if ((config?.params as { verify_id?: string })?.verify_id) return { data: { ...page, items: [{ ...row, job_id: changed ? "changed" : row.job_id, attachment }] } } as never;
+      if ((config?.params as { verify_id?: string })?.verify_id) return { data: { ...page, items: [{ ...row, job_id: changed ? "changed" : row.job_id, attachment: stale && !changed ? { ...attachment, verification_key: "f".repeat(64) } : attachment }] } } as never;
       return { data: page } as never;
     });
     try {
@@ -587,7 +621,17 @@ describe("CustomerManagement", () => {
       expect(get.mock.calls.some(([url]) => url === attachment.view_url)).toBe(false);
       changed = false;
       await user.click(screen.getByText("Retry verification"));
+      expect(await screen.findByText("Imported file could not be verified")).toBeVisible();
+      expect(get.mock.calls.some(([url]) => url === attachment.view_url)).toBe(false);
+      stale = false;
+      await user.click(screen.getByText("Retry verification"));
       expect(await screen.findByText("Open permit.pdf")).toBeVisible();
+      expect(get).toHaveBeenCalledWith(attachment.view_url, expect.objectContaining({
+        params: { verification_key: row.verification_key },
+      }));
+      expect(get).toHaveBeenCalledWith("/api/v1/migration/source-history/files/search", expect.objectContaining({
+        params: expect.objectContaining({ verification_key: row.verification_key, verify_id: row.id }),
+      }));
       expect(create).toHaveBeenCalledTimes(1);
       expect(screen.getByRole("link", { name: /permit.pdf.*Sample/ })).toBeVisible();
       await user.click(screen.getByText("Close file search"));

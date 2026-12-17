@@ -801,12 +801,22 @@ async def test_history_http_journey_with_scoped_permissions(
             (file,) = [file for job in recovered["jobs"] for file in job["attachments"]]
             assert file["view_url"] == download_path and file["body_available"]
             assert (await client.get(download_path)).content == document
+            deferred = (await client.get(linked, params={"defer_files": True})).json()
+            (key,) = [item["verification_key"] for job in deferred["jobs"] for item in job["attachments"]]
+            for grant in (PaymentPermission.READ, InvoicePermission.READ, EstimatePermission.READ):
+                grants.remove(grant)
+                for query in ({}, {"verification_key": key}):
+                    denied = await client.get(download_path, params=query)
+                    assert denied.status_code == 403 and "fixture.pdf" not in denied.text
+                    assert denied.headers["cache-control"] == "private, no-store"
+                grants.add(grant)
             grants.remove(PaymentPermission.READ)
             assert (await client.get(prior)).status_code == 403
             assert (await client.get(base)).status_code == 200
             file_search = "/api/v1/migration/source-history/files/search?filename=fixture"
             assert (await client.get(file_search)).status_code == 403
             grants.add(JobPermission.READ)
+            assert (await client.get(download_path, params={"verification_key": key})).content == document
             service_view = (await client.get(work)).json()
             assert not service_view["attachment_index_unavailable"]
             assert [item["view_url"] for job in service_view["jobs"] for item in job["attachments"]] == [download_path]
