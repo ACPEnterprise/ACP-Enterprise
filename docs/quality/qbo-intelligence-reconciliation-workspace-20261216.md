@@ -43,8 +43,8 @@ same-custody JSON file. The file must carry the selected manifest digest and
 one record per unlinked payment with a unique provider payment ID, USD amount,
 ISO transaction date, customer reference, invoice-candidate evidence, source
 version, custody digest, and an explicit classification. The server verifies
-the file digest, manifest binding, exact record count, exact amount total, and
-duplicate IDs before projecting it. A valid crosswalk remains read-only
+the file digest, manifest binding, cutoff-bounded dates, exact record count,
+exact amount total, and duplicate IDs before projecting it. A valid crosswalk remains read-only
 evidence; it never applies a payment, binds an identity, or posts Accounting.
 
 ## Implemented behavior
