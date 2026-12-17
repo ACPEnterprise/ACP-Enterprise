@@ -845,7 +845,7 @@
       "executor_thread": "01a28146-dcc5-7c42-8bb7-3d435eccd110",
       "machine": "OM2_ENTERPRISE_IMAC19_1",
       "weight": "BOUNDED_DATABASE",
-      "status": "AUTHORIZED_NOT_STARTED",
+      "status": "BOUNDED_INVENTORY_AND_MIGRATION_PASS_SLOT_RELEASED_AWAITING_LAPTOP_REVIEWER_AND_NATIVE_COGS_JOURNAL",
       "candidate": "76cb26997f3831a81e0cf0287fc2f57fec202c1c",
       "predecessor_candidate": "e71a21e78f78f832b6b18f1a3180182f80df6c3a",
       "expected_migration_head": "h6j8l0n2p4r6",
@@ -873,6 +873,15 @@
         "receipt, allocation, adjustment, replay, tenant and branch isolation and failure paths pass",
         "exact-SHA qualification and cleanup receipts are sealed for Laptop Reviewer"
       ],
+      "qualification_receipt": {
+        "directory": "/Users/michaelfouse/Development/om2-accounting-receipts-20261217/76cb2699",
+        "manifest_sha256": "1c8ec8555681bb065f459d602d8390eb63656f218846240e792b958cebb826d3",
+        "manifest_verification": "all files listed by SHA256SUMS pass",
+        "source_restore": "PASS: candidate 76cb26997f3831a81e0cf0287fc2f57fec202c1c, base 1a20e1284e4f5df348783b1f83a98ac159bfdb8b, checkpoint 5614f08097be8f1901abc64ca2ff69283cd3d34f, tree d5e93cd3edd33650fdbf252fee397ac27716c8a3, 151 commits, verifier digest 6d6e753adf62209cd990ada14bbaba7699e6e0f9014583e850a4405da3889ccb",
+        "result": "synthetic PostgreSQL 16.15 migration, empty downgrade/re-upgrade and populated downgrade protection pass; issue cost 320.00, remaining value 80.00, reversal restores 400.00 and receipt variance is zero; replay and isolation controls pass",
+        "cleanup": "campaign process stopped and database and private socket directory removed; no TCP or Compose used",
+        "explicit_limitation": "no native COGS journal was created and no actual financial posting occurred; native COGS accounting, protected comparison and operational sign-off remain open"
+      },
       "return_procedure": [
         "stop only the reserved Unix-socket PostgreSQL process",
         "remove only the fresh disposable database and campaign-owned socket artifacts",
