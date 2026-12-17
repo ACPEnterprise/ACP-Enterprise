@@ -218,3 +218,100 @@ async def test_generic_journal_cannot_bypass_source_or_reversal_workflow(
                 journal_id=draft_id,
                 expected_version=version,
             )
+
+
+@pytest.mark.asyncio
+async def test_new_hold_after_approval_blocks_only_linked_source(accounting_fixture):
+    from app.accounting.exception_governance import (
+        AccountingExceptionGovernanceService,
+        OperationalExceptionDraft,
+        SourcePopulationDraft,
+    )
+
+    factory, company, branch, actors, period, accounts = accounting_fixture
+    ledger = AccountingService()
+
+    async def approve(source_id):
+        command = journal_command(
+            company, branch, period, accounts, key=str(uuid4())
+        ).model_copy(
+            update={
+                "source_system": "acp_enterprise",
+                "source_type": "invoice",
+                "journal_type": "automated",
+                "source_identity": f"invoice:{source_id}:{uuid4()}",
+                "evidence_digest": "a" * 64,
+            }
+        )
+        async with factory() as session:
+            draft = await ledger.create_journal(
+                session, context=actors[0], data=command
+            )
+            prepared = await ledger.prepare_journal(
+                session,
+                context=actors[0],
+                journal_id=draft.id,
+                expected_version=draft.version,
+            )
+            return await ledger.approve_journal(
+                session,
+                context=actors[1],
+                journal_id=prepared.id,
+                expected_version=prepared.version,
+                evidence_digest="a" * 64,
+                reason="Independent review",
+            )
+
+    linked = uuid4()
+    held = await approve(linked)
+    independent = await approve(uuid4())
+    governance = AccountingExceptionGovernanceService()
+    async with factory() as session, session.begin():
+        population = await governance.register_population(
+            session,
+            company_id=company.id,
+            actor_id=actors[0].user.id,
+            draft=SourcePopulationDraft(
+                source_system="qbo",
+                population_key="history",
+                version=1,
+                as_of=datetime.now(timezone.utc),
+                record_count=1,
+                manifest_digest="a" * 64,
+                evidence_digest="b" * 64,
+            ),
+        )
+        await governance.record_exception(
+            session,
+            company_id=company.id,
+            actor_id=actors[0].user.id,
+            draft=OperationalExceptionDraft(
+                population_id=population.id,
+                exception_identity="invoice:17",
+                family="invoice",
+                classification="missing_link",
+                severity="blocking",
+                operation_restriction="source_identity",
+                source_identity="17",
+                native_identity=str(linked),
+                amount=None,
+                currency=None,
+                description="Unverified link",
+                evidence_digest="c" * 64,
+            ),
+        )
+
+    async def post(journal):
+        async with factory() as session:
+            return await ledger.post_journal(
+                session,
+                context=actors[2],
+                journal_id=journal.id,
+                expected_version=journal.version,
+            )
+
+    with pytest.raises(
+        AccountingConflict, match="active governed accounting exception"
+    ):
+        await post(held)
+    assert (await post(independent)).status == "posted"

@@ -1226,6 +1226,12 @@ class AccountingService:
             raise AccountingNotFound("Accounting journal was not found")
         if journal.version != expected_version:
             raise AccountingConflict("Accounting journal version is stale")
+        if journal.journal_type == "automated":
+            from app.accounting.posting.source_posting import (
+                assert_journal_source_allowed,
+            )
+
+            await assert_journal_source_allowed(session, journal)
         return journal
 
     async def _locked_period(

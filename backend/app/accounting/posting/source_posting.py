@@ -190,35 +190,68 @@ def _posting_rule(
 async def _assert_source_operation_allowed(
     session: AsyncSession, fact: PostingFact
 ) -> None:
-    """Refuse new posting work covered by an active bounded exception.
+    await _assert_posting_identity_allowed(
+        session,
+        company_id=fact.company_id,
+        source_type=fact.source_type,
+        source_id=fact.source_id,
+        event_type=fact.event_type,
+        identity=fact.source_identity,
+    )
 
-    Where an exact immutable receipt replay exists, callers return it before
-    this guard. This prevents a later investigation hold from changing the
-    recorded result while ensuring it blocks any new prepare, approve, post,
-    or finalize transition for the affected source fact.
-    """
+
+async def assert_journal_source_allowed(session: AsyncSession, journal: Journal) -> None:
+    """Check late holds inside the locked journal transition, including generic routes."""
+    if journal.journal_type != "automated" or journal.source_system != "acp_enterprise":
+        return
+    try:
+        source_type, raw_id, raw_event_id = journal.source_identity.split(":")
+        source_id, event_id = UUID(raw_id), UUID(raw_event_id)
+    except ValueError as error:
+        raise AccountingConflict("Invalid automated journal identity") from error
+    event_type = dict(SOURCE_RULE_PAIRS).get(source_type)
+    if (
+        event_type is None
+        or source_type != journal.source_type
+        or journal.source_identity != f"{source_type}:{source_id}:{event_id}"
+    ):
+        raise AccountingConflict("Invalid automated journal source")
+    await _assert_posting_identity_allowed(
+        session,
+        company_id=journal.company_id,
+        source_type=source_type,
+        source_id=source_id,
+        event_type=event_type,
+        identity=journal.source_identity,
+    )
+
+
+async def _assert_posting_identity_allowed(
+    session: AsyncSession,
+    *,
+    company_id: UUID,
+    source_type: str,
+    source_id: UUID,
+    event_type: str,
+    identity: str,
+) -> None:
+    # Fully qualified event keys and linked native primary keys are unambiguous.
+    # An unqualified source key must also match its document family.
+    exception = AccountingOperationalException
+    family = exception.family.in_((source_type, event_type))
     restriction = await session.scalar(
-        select(AccountingOperationalException.id).where(
-            AccountingOperationalException.company_id == fact.company_id,
-            AccountingOperationalException.status.in_(("open", "held", "recommended")),
+        select(exception.id).where(
+            exception.company_id == company_id,
+            exception.status.in_(("open", "held", "recommended")),
             (
-                (
-                    (
-                        AccountingOperationalException.operation_restriction
-                        == "source_identity"
-                    )
-                    & (
-                        AccountingOperationalException.source_identity
-                        == fact.source_identity
-                    )
+                (exception.operation_restriction == "source_identity")
+                & (
+                    (exception.source_identity == identity)
+                    | (exception.native_identity == str(source_id))
+                    | (family & (exception.source_identity == str(source_id)))
                 )
-                | (
-                    (AccountingOperationalException.operation_restriction == "family")
-                    & AccountingOperationalException.family.in_(
-                        (fact.source_type, fact.event_type)
-                    )
-                )
-            ),
+            )
+            | ((exception.operation_restriction == "family") & family),
         )
     )
     if restriction is not None:
