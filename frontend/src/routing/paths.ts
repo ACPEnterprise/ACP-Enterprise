@@ -37,6 +37,7 @@ export function customerReturnPath(value: string | null, customerId?: string, si
     if (url.origin !== "https://acp.invalid" || !/^\/customers\/[a-zA-Z0-9_-]+$/.test(url.pathname)) return null;
     if (customerId && url.pathname !== customerDetailPath(customerId)) return null;
     if (!url.hash) return url.pathname;
+    if (customerId && /^#file-[a-zA-Z0-9_-]+$/.test(url.hash)) return url.pathname + url.hash;
     if (!/^#service-location-[a-zA-Z0-9_-]+$/.test(url.hash)) return null;
     if (siteId !== undefined && (!siteId || url.hash !== `#service-location-${siteId}`)) return url.pathname;
     return url.pathname + url.hash;

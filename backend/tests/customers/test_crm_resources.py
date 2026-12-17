@@ -1016,3 +1016,62 @@ async def test_job_file_links(fixture):
         assert (await client.put(association, params=f.params)).status_code == 403
         assert (await client.get(f.url, params=only)).status_code == 403
         assert (await client.get(path, params=f.params)).content == PDF
+
+
+@pytest.mark.asyncio
+async def test_file_job_directory(fixture):
+    f = fixture
+    company, branch = f.context.company.id, f.context.active_branch.id
+    f.conn.exec_driver_sql("CREATE TABLE jobs (id, company_id, branch_id, customer_id, job_number)")
+    job_links.create(f.conn)
+    ids = [uuid4() for _ in range(25)]
+    for i, key in enumerate(ids):
+        f.conn.exec_driver_sql("INSERT INTO jobs VALUES (?,?,?,?,?)", (
+            key.hex, (uuid4() if i == 22 else company).hex, (uuid4() if i == 23 else branch).hex,
+            (f.second if i == 24 else f.first).hex, f"JOB-{i+1:06d}",
+        ))
+    f.conn.commit()
+    async with f.client as client:
+        saved = (await client.post(f.url, params=f.params, headers=headers(), content=PDF)).json()
+        path = f.url + "/" + saved["id"] + "/jobs"
+        assert (await client.get(path, params=f.params)).status_code == 403
+        f.permissions.add(JobPermission.READ)
+        assert (await client.get(path, params={"branch_id": str(uuid4())})).status_code == 403
+        assert (await client.get(f.other + "/" + saved["id"] + "/jobs", params=f.params)).status_code == 404
+        assert (await client.get(path, params=f.params)).json()["items"] == []
+        for i in range(21):
+            assert (await client.put(path + "/" + str(ids[i]), params=f.params)).status_code == 200
+        response = await client.get(path, params=f.params)
+        assert response.headers["cache-control"] == "private, no-store"
+        first = response.json()
+        assert first["file_id"] == saved["id"] and first["archive_version"] == 0 and not first["archived"]
+        assert first["customer_id"] == str(f.first) and first["branch_id"] == str(branch)
+        assert len(first["items"]) == 20 and first["has_more"] and first["page"] == 1
+        assert "content" not in response.text and "sha256" not in response.text
+        second = (await client.get(path, params={**f.params, "page": 2})).json()
+        assert second["page"] == 2 and not second["has_more"]
+        assert second["items"] == [{"id": str(ids[0]), "job_number": "JOB-000001", "linked": True}]
+        assert {row["id"] for row in first["items"]} == {str(key) for key in ids[1:21]}
+
+        async def find(number):
+            return await client.get(path, params={**f.params, "job_number": number})
+
+        assert (await find("job-000001")).json()["items"] == second["items"]
+        assert (await find("JOB-000022")).json()["items"] == [
+            {"id": str(ids[21]), "job_number": "JOB-000022", "linked": False}
+        ]
+        for other in ("JOB-000023", "JOB-000024", "JOB-000025"):
+            assert (await find(other)).json()["items"] == []
+        assert (await find("JOB-00%")).status_code == 422
+        f.permissions.remove(CustomerPermission.MANAGE)
+        assert (await client.get(path, params=f.params)).json()["items"] == first["items"]
+        f.permissions.add(CustomerPermission.MANAGE)
+        changed = await client.put(f.url + "/" + saved["id"] + "/archive", params=f.params, json={
+            "sha256": saved["sha256"], "version": 0, "archived": True,
+        })
+        assert changed.status_code == 200
+        archived = (await client.get(path, params=f.params)).json()
+        assert archived["archived"] and archived["archive_version"] == 1 and archived["items"] == first["items"]
+        assert (await find("JOB-000022")).json()["items"] == []
+        f.permissions.remove(CustomerPermission.MANAGE)
+        assert (await client.get(path, params=f.params)).status_code == 404

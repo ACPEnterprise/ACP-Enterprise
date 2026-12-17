@@ -172,6 +172,9 @@ describe("JobDetailRoute", () => {
   });
   it.each([
     ["customer-1#service-location-location-1", "/customers/customer-1#service-location-location-1"],
+    ["customer-1#file-doc", "/customers/customer-1#file-doc"],
+    ["customer-2#file-doc", "/jobs"],
+    ["customer-1#file-../untrusted", "/jobs"],
     ["customer-1#service-location-elsewhere", "/customers/customer-1"],
     ["customer-2#service-location-location-1", "/jobs"],
   ])("checks the requested customer and site against the job %s", (target, expected) => {

@@ -24,13 +24,13 @@ export function WorkCustomerFiles({ work, location, forJob }: { forJob?: boolean
     return <p className="text-sm text-content-muted print:hidden">Customer files are available in the branch assigned to this work.</p>;
   }
   return <FileDisclosure key={JSON.stringify([scope, work.id, work.customer_id, canManage])}
-    jobId={forJob && canReadJobs ? work.id : undefined}
+    canReadJobs={canReadJobs} jobId={forJob && canReadJobs ? work.id : undefined}
     siteId={work.service_location_id ?? undefined}
     site={location && location.id === work.service_location_id ? location : undefined}
     customerId={work.customer_id} canManage={canManage} />;
 }
 
-function FileDisclosure({ customerId, canManage, siteId, site, jobId }: { jobId?: string; customerId: string; siteId?: string; canManage: boolean; site?: FileSite }) {
+function FileDisclosure({ customerId, canManage, siteId, site, jobId, canReadJobs }: { canReadJobs: boolean; jobId?: string; customerId: string; siteId?: string; canManage: boolean; site?: FileSite }) {
   // Keep transfers and retry selections alive if the operator collapses the panel.
   const [started, setStarted] = useState(false);
   return (
@@ -43,7 +43,7 @@ function FileDisclosure({ customerId, canManage, siteId, site, jobId }: { jobId?
           : "This work has no service location. Files belong to the customer in this branch."}
         {canManage && (siteId ? " Check File location before uploading." : " Uploads are saved to the customer only.")}
       </p>
-      {started && <CustomerFiles jobId={jobId} customerId={customerId} canManage={canManage} initialSite={siteId} sites={site ? [site] : []} />}
+      {started && <CustomerFiles canReadJobs={canReadJobs} jobId={jobId} customerId={customerId} canManage={canManage} initialSite={siteId} sites={site ? [site] : []} />}
     </details>
   );
 }

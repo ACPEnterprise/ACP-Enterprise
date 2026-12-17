@@ -4,6 +4,7 @@ import { apiClient } from "../../api/client";
 import { useAuth } from "../../auth";
 import { useCustomerScope } from "../../hooks/useCustomerScope";
 import { Button, Card, Input } from "../../ui";
+import { FileJobLinks } from "./FileJobLinks";
 import { proposeUploadName, validUploadName } from "./customerUploadName";
 
 type CustomerFile = {
@@ -50,7 +51,7 @@ export type FileSite = {
   active?: boolean;
   archived_at?: string | null;
 };
-type Props = { jobId?: string; customerId: string; canManage: boolean; sites?: FileSite[]; initialSite?: string; initialFile?: string };
+type Props = { canReadJobs?: boolean; jobId?: string; customerId: string; canManage: boolean; sites?: FileSite[]; initialSite?: string; initialFile?: string };
 
 function siteName(site: FileSite) {
   return [site.nickname, site.address_line_1, site.address_line_2, site.city, site.state, site.postal_code]
@@ -205,7 +206,7 @@ export function CustomerFiles(props: Props) {
   const scope = useCustomerScope();
   const { activeCompany } = useAuth();
   const branch = activeCompany?.default_branch_id ?? activeCompany?.branches?.[0]?.id;
-  return branch ? <BranchFiles key={JSON.stringify([scope, props.customerId, props.jobId, props.canManage])} {...props} branch={branch} />
+  return branch ? <BranchFiles key={JSON.stringify([scope, props.customerId, props.jobId, props.canReadJobs, props.canManage])} {...props} branch={branch} />
     : <p>Select a branch to access customer files.</p>;
 }
 
@@ -230,7 +231,7 @@ function MoveFileLink({ file, source, sites, busy, move }: {
   </div>;
 }
 
-function BranchFiles({ customerId, jobId, canManage, branch, sites: knownSites = [], initialSite, initialFile }: Props & { branch: string }) {
+function BranchFiles({ customerId, jobId, canReadJobs, canManage, branch, sites: knownSites = [], initialSite, initialFile }: Props & { branch: string }) {
   const url = `/api/v1/customers/${encodeURIComponent(customerId)}/files`;
   const [jobMode, setJobMode] = useState("customer");
   const linkedJob = jobMode === "customer" ? undefined : jobId;
@@ -561,10 +562,9 @@ function BranchFiles({ customerId, jobId, canManage, branch, sites: knownSites =
     }, { onStop: () => loadFiles(page, filename, "Caption change interrupted. Check the current caption before retrying.") });
   }
 
-  function changeJobLink(file: CustomerFile) {
-    if (!linkedJob || !canManage || archived || busy) return;
-    const adding = !file.linked_job_id;
-    const path = url + "/" + encodeURIComponent(file.id) + "/jobs/" + encodeURIComponent(linkedJob);
+  function changeJobLink(file: CustomerFile, targetJob = linkedJob, adding = !file.linked_job_id) {
+    if (!targetJob || !canManage || archived || busy) return;
+    const path = url + "/" + encodeURIComponent(file.id) + "/jobs/" + encodeURIComponent(targetJob);
     const unconfirmed = () => loadFiles(page, filename, "Job link change unconfirmed. Check the refreshed list.");
     void transfer(async signal => {
       const config = { params: { branch_id: branch }, signal };
@@ -573,12 +573,12 @@ function BranchFiles({ customerId, jobId, canManage, branch, sites: knownSites =
           : await apiClient.delete<CustomerFile>(path, config);
         if (signal.aborted) return;
         if (data?.id !== file.id || data.customer_id !== customerId || data.branch_id !== branch
-          || data.sha256 !== file.sha256 || data.linked_job_id !== (adding ? linkedJob : undefined)) {
+          || data.sha256 !== file.sha256 || data.linked_job_id !== (adding ? targetJob : undefined)) {
           unconfirmed();
           return;
         }
         loadFiles(jobOnly && result?.items.length === 1 ? 1 : page, filename,
-          adding ? "File linked to this job." : "Job link removed. The customer file and its location links are unchanged.");
+          adding ? "File linked to the job." : "Job link removed. The customer file and its location links are unchanged.");
       } catch (error) {
         if (signal.aborted) return;
         if ([401, 403].includes((error as { response?: { status: number } })?.response?.status ?? 0)) throw error;
@@ -870,11 +870,14 @@ function BranchFiles({ customerId, jobId, canManage, branch, sites: knownSites =
               disabled={busy || !!editor} onClick={() => setEditor({ file, draft: file.caption ?? "" })}>
               {file.caption ? "Edit caption" : "Add caption"}
             </Button>}
+            {canReadJobs && file.archived === archived && Number.isSafeInteger(file.archive_version) &&
+              <FileJobLinks file={file} confirming={confirmFile === file.id} canManage={canManage} busy={busy || !!editor}
+                change={(target, adding) => changeJobLink(file, target, adding)} />}
             {canManage && file.archived === archived && Number.isSafeInteger(file.archive_version) &&
               (confirmFile === file.id ? <div className="my-2 space-y-2 rounded border border-stroke p-3">
                 <p className="break-words">{archived ? "Restore" : "Archive"} {file.filename}?
                   {archived ? " Staff with customer file access will be able to download it again." :
-                    " This hides it from searches and downloads for every linked location. You can restore it later."}</p>
+                    " This hides it from searches and downloads for every linked location and job. You can restore it later."}</p>
                 <Button type="button" disabled={busy || !!editor} onClick={() => changeArchive(file)}>
                   {archived ? "Confirm restore" : "Confirm archive"}
                 </Button>

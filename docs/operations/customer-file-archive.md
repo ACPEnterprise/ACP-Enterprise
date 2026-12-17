@@ -17,6 +17,10 @@ On the job, open **Customer photos and documents**. The initial view shows the s
 - Choose **Customer files** for uploads without a job link. A retry retains the original job selection. Check its destination before retrying.
 - In **Find a customer file**, enter an exact job number such as `JOB-000123` in the filename field. The linked job appears beside matching files for staff with job access.
 
+From a saved file, choose **View linked jobs** to see all the jobs using it. Use **More linked jobs** to check the remaining pages. Open a job number and choose **Back to Customer** to return to the active file. To add a link, enter the exact job number, choose **Find job to link**, check the result, and choose **Link file to job**. Only jobs for this customer in this branch are eligible.
+
+The archive and restore prompts refresh the job list for staff with job access. If the list is unavailable, retry or refresh the file before relying on it. A missing list does not establish that there are no links. Archiving hides the file across all its jobs. Removing an individual job link keeps the file available elsewhere.
+
 A job link organizes a customer file. The file stays visible to customer readers in the branch. Managing links requires customer management and job read access. Archive and restore apply to the file across all of its links.
 
 ## Integrated qualification
@@ -28,7 +32,7 @@ Use an authorized test branch and disposable customer. Keep customer content and
 3. Archive as a manager. As a reader, repeat filename and address searches and request the original file URL. Expect no result, no file bytes, and no permission to list archived files or restore one.
 4. Confirm an unrelated file remains usable. Try uploading the same bytes under another name to a third location. Check that the archived original remains hidden and no new link appears.
 5. Restore as a manager. Verify the exact digest, caption, and both original links. Confirm that a stale archive request from before the restore fails and a different branch cannot retrieve the file.
-6. Link the file to two jobs at the same property. Confirm both filtered lists and exact job-number searches. Remove one link and verify the other list and property links survive. Repeat after archive and restore. Check that a different customer or branch cannot link the file and a customer-only reader sees no job relationship.
+6. Link the file to two jobs at the same property. Confirm both filtered lists and exact job-number searches. Remove one link and verify the other list and property links survive. Open the linked job from the file and check that **Back to Customer** restores the active file. Repeat after archive and restore. Check that a different customer or branch cannot link the file and a customer-only reader sees no job relationship.
 
 ## Rollback
 

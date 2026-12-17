@@ -595,6 +595,63 @@ async def change_location(
         return (await located_files(db, owner, [file]))[0]
 
 
+class FileJob(BaseModel):
+    id: UUID
+    job_number: str
+    linked: bool
+
+
+class FileJobPage(BaseModel):
+    customer_id: UUID
+    branch_id: UUID
+    file_id: UUID
+    archived: bool
+    archive_version: int
+    page: int
+    job_number: str
+    items: list[FileJob]
+    has_more: bool
+
+
+@router.get("/{customer_id}/files/{file_id}/jobs")
+async def file_jobs(
+    customer_id: UUID, branch_id: UUID, file_id: UUID, context: Reader, db: Database,
+    response: Response, page: Annotated[int, Query(ge=1, le=100000)] = 1,
+    job_number: Annotated[str, Query(max_length=24)] = "",
+) -> FileJobPage:
+    """List explicit links or check one job number before linking a saved file."""
+    owner = scope(context, customer_id, branch_id)
+    if not context.has_permission(JobPermission.READ):
+        raise HTTPException(403, "Job access required.")
+    number = job_number.strip().upper()
+    if job_number and (page != 1 or not re.fullmatch(r"JOB-[0-9]{6,}", number)):
+        raise HTTPException(422, "Enter an exact job number.")
+    await require_customer(db, owner)
+    file = await require_file(
+        db, owner, file_id, include_archived=context.has_permission(CustomerPermission.MANAGE),
+    )
+    jobs = Job.__table__
+    linked = select(1).select_from(job_links).filter_by(**owner, file_id=file_id).where(
+        job_links.c.job_id == jobs.c.id
+    ).exists()
+    query = select(jobs.c.id, jobs.c.job_number, linked.label("linked")).where(
+        *(jobs.c[key] == value for key, value in owner.items()),
+        jobs.c.job_number == number if number else linked,
+    )
+    if file.archived and number:
+        query = query.where(linked)
+    rows = (await db.execute(
+        query.order_by(jobs.c.job_number.desc()).limit(PAGE + 1).offset((page - 1) * PAGE)
+    )).mappings().all()
+    response.headers.update(PRIVATE)
+    return FileJobPage(
+        customer_id=customer_id, branch_id=branch_id, file_id=file_id,
+        archived=file.archived, archive_version=file.archive_version, page=page,
+        job_number=number, items=[FileJob.model_validate(row) for row in rows[:PAGE]],
+        has_more=len(rows) > PAGE,
+    )
+
+
 @router.put(
     "/{customer_id}/files/{file_id}/jobs/{job_id}",
     dependencies=[Depends(require_permission(CustomerPermission.MANAGE))],
