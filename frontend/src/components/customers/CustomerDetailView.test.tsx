@@ -1,4 +1,5 @@
-import { render, screen, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render as renderView, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Routes, Route } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,6 +8,12 @@ import * as customerHooks from "../../hooks/useCustomers";
 import type { CustomerDetail } from "../../types/customers";
 import { CustomerDetailRoute } from "../../routes/CustomerDetailRoute";
 import { CustomerDetailView } from "./CustomerDetailView";
+
+function render(view: React.ReactElement) {
+  const client = new QueryClient();
+  return renderView(view, { wrapper: ({ children }) =>
+    <QueryClientProvider client={client}>{children}</QueryClientProvider> });
+}
 
 vi.mock("../../hooks/useCustomers");
 const permissions = new Set<string>();

@@ -1,17 +1,19 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { Link, MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import { apiClient } from "../../api/client";
 import { listAppointments } from "../../api/scheduling";
 import { listEstimates } from "../../api/estimates";
+import { useCustomerRosterState } from "../../hooks/useCustomerRosterState";
 import { LocationWorkHistory } from "./LocationWorkHistory";
 
 const access = vi.fn();
+const auth = vi.hoisted(() => ({ sessionId: "session", permissionCodes: ["read"] }));
 const get = vi.mocked(apiClient.get);
-vi.mock("../../auth", () => ({ useAuth: () => ({ sessionId: "session" }), useHasPermission: (code: string) => access(code) }));
-vi.mock("../../api/client", () => ({ apiClient: { get: vi.fn() } }));
+vi.mock("../../auth", () => ({ useAuth: () => auth, useHasPermission: (code: string) => access(code) }));
+vi.mock("../../api/client", () => ({ apiClient: { get: vi.fn(), post: vi.fn() } }));
 
 const row = { customer_id: "customer", service_location_id: "site", id: "item", status: "draft" };
 const mount = () => {
@@ -21,6 +23,8 @@ const mount = () => {
   </QueryClientProvider></MemoryRouter>);
 };
 beforeEach(() => {
+  auth.permissionCodes = ["read"];
+  vi.mocked(apiClient.post).mockReset();
   get.mockReset();
   access.mockReturnValue(true);
 });
@@ -76,4 +80,104 @@ it.each([{ service_location_id: "wrong" }, { customer_id: "wrong" }])("rejects m
     startAt: "2026-01-01", endAt: "2026-02-01", customerId: "customer", serviceLocationId: "site",
   })).rejects.toThrow("ownership mismatch");
   await expect(listEstimates(undefined, "customer", 10, 0, "site")).rejects.toThrow("ownership mismatch");
+});
+
+function Detail() {
+  const state = useCustomerRosterState();
+  const { search } = useLocation();
+  const navigate = useNavigate();
+  const back = new URLSearchParams(search).get("returnTo")!;
+  return <>
+    <output>{JSON.stringify(state)}</output>
+    <Link state={state} to={back}>Return to property</Link>
+    <button onClick={() => navigate(-1)}>Go back</button>
+  </>;
+}
+
+function journey() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[
+    { pathname: "/customers/customer", state: { rosterKey: "directory", ignored: "private" } },
+  ]}>
+    <Routes>
+      <Route path="/customers/customer" element={<>
+        <LocationWorkHistory customerId="customer" locationId="site" />
+        <LocationWorkHistory customerId="customer" locationId="other" />
+      </>} />
+      <Route path="*" element={<Detail />} />
+    </Routes>
+  </MemoryRouter></QueryClientProvider>);
+}
+
+it("returns to the selected property and page across repeated detail visits and browser Back", async () => {
+  get.mockResolvedValue({ data: { items: [{ ...row, job_number: "JOB", updated_at: "2026-01-01" }], total_count: 11 } });
+  journey();
+  fireEvent.click(screen.getAllByText("Show location history")[0]);
+  fireEvent.click(await screen.findByText("More location records"));
+  await screen.findByText(/11 jobs at this location · Page 2/);
+  for (const button of ["Go back", "Return to property", "Return to property"]) {
+    fireEvent.click(await screen.findByRole("link", { name: /JOB/ }));
+    expect(JSON.parse(screen.getByRole("status").textContent!)).toEqual({
+      rosterKey: "directory", historyKey: expect.any(String),
+    });
+    fireEvent.click(screen.getByText(button));
+    expect(await screen.findByText(/11 jobs at this location · Page 2/)).toBeVisible();
+    expect(screen.getAllByText("Show location history")).toHaveLength(1);
+  }
+  fireEvent.click(screen.getByText("Hide location history"));
+  fireEvent.click(screen.getAllByText("Show location history")[0]);
+  expect(await screen.findByText(/11 jobs at this location · Page 1/)).toBeVisible();
+  expect(get.mock.calls.every(([, config]) => (config?.params as { service_location_id: string }).service_location_id === "site")).toBe(true);
+});
+
+it("restores the appointment window and all-date filters privately and discards them on a grant change", async () => {
+  access.mockImplementation(code => code === "COMPANY_SCHEDULING_READ");
+  get.mockResolvedValue({ data: { items: [], total_count: 0 } });
+  const post = vi.mocked(apiClient.post);
+  post.mockImplementation(async (_, body) => {
+    const { page } = body as { page: number };
+    return { data: { page, has_more: page === 1, items: [{
+      ...row, branch_id: "branch", display_name: "Alex", customer_number: "CUS-1", appointment_number: "APT-20",
+      address: "Private street", arrival_window_start_at: null, arrival_window_end_at: null,
+    }] } };
+  });
+  journey();
+  fireEvent.click(screen.getAllByText("Show location history")[0]);
+  fireEvent.change(screen.getByLabelText("Location appointment start"), { target: { value: "2002-01-11" } });
+  fireEvent.click(screen.getByText("Browse all appointment dates"));
+  fireEvent.change(screen.getByLabelText("Appointment number or address"), { target: { value: "Private" } });
+  fireEvent.change(screen.getByLabelText("Appointment status"), { target: { value: "draft" } });
+  fireEvent.click(await screen.findByText("More appointments across all dates"));
+  fireEvent.click(await screen.findByText("APT-20"));
+  expect(screen.getByRole("status").textContent).not.toMatch(/Private|2002|draft/);
+  fireEvent.click(screen.getByText("Return to property"));
+  expect(screen.getByLabelText("Location appointment start")).toHaveValue("2002-01-11");
+  expect(screen.getByLabelText("Appointment number or address")).toHaveValue("Private");
+  expect(screen.getByLabelText("Appointment status")).toHaveValue("draft");
+  expect(await screen.findByText(/All dates · Page 2/)).toBeVisible();
+  fireEvent.click(await screen.findByText("APT-20"));
+  expect(post).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({
+    term: "Private", status: "draft", page: 2, customer_id: "customer", service_location_id: "site",
+  }), expect.anything());
+  auth.permissionCodes = ["read", "new"];
+  fireEvent.click(screen.getByText("Return to property"));
+  expect(screen.getAllByText("Show location history")).toHaveLength(2);
+  expect(screen.queryByText(/Private/)).toBeNull();
+});
+
+it("returns from an estimate to its property and offset without loading a different tab", async () => {
+  get.mockImplementation(async url => ({ data: url.includes("estimates")
+    ? { items: [{ ...row, estimate_number: "EST-20", proposal_title: "Repair" }], total: 11 }
+    : { items: [], total_count: 0 } }));
+  journey();
+  fireEvent.click(screen.getAllByText("Show location history")[0]);
+  fireEvent.click(screen.getByText("Estimates"));
+  fireEvent.click(await screen.findByText("More location records"));
+  await screen.findByText(/11 estimates at this location · Page 2/);
+  fireEvent.click(await screen.findByText(/EST-20/));
+  get.mockClear();
+  fireEvent.click(screen.getByText("Return to property"));
+  expect(await screen.findByText(/11 estimates at this location · Page 2/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Estimates" })).toHaveAttribute("aria-pressed", "true");
+  expect(get.mock.calls.every(([url]) => url.includes("estimates"))).toBe(true);
 });

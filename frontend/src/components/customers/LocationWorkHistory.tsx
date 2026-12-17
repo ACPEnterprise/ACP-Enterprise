@@ -1,9 +1,10 @@
 import { AppointmentHistory } from "./AppointmentHistory";
 import { useState } from "react";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 
 import { useHasPermission } from "../../auth";
-import { useCustomerRosterState } from "../../hooks/useCustomerRosterState";
+import { useCustomerHistoryView } from "../../hooks/useCustomerHistoryView";
+import { useCustomerScope } from "../../hooks/useCustomerScope";
 import { useEstimates } from "../../hooks/useEstimates";
 import { useJobs } from "../../hooks/useJobs";
 import { useAppointments } from "../../hooks/useScheduling";
@@ -12,6 +13,7 @@ import { Alert, Button } from "../../ui";
 
 type Site = { customerId: string; locationId: string };
 type Domain = "Jobs" | "Appointments" | "Estimates";
+type LocationView = { domain: Domain; page: number; start: string };
 const pageSize = 10;
 
 function dayOffset(day: string, days: number) {
@@ -24,29 +26,48 @@ export function LocationWorkHistory(props: Site) {
   const jobs = useHasPermission("COMPANY_JOB_READ");
   const visits = useHasPermission("COMPANY_SCHEDULING_READ");
   const estimates = useHasPermission("COMPANY_ESTIMATE_READ");
-  const [open, setOpen] = useState(false);
+
   const domains: Domain[] = [];
   if (jobs) domains.push("Jobs");
   if (visits) domains.push("Appointments");
   if (estimates) domains.push("Estimates");
   if (!domains.length) return null;
+  return <LocationPanel {...props} domains={domains} />;
+}
+
+type PanelProps = Site & { domains: Domain[] };
+
+function LocationPanel(props: PanelProps) {
+  const scope = useCustomerScope();
+  const { key } = useLocation();
+  return <LocationSession key={JSON.stringify([scope, key, props])} {...props} />;
+}
+
+function LocationSession({ customerId, locationId, domains }: PanelProps) {
+  const { initial, save, navigation } = useCustomerHistoryView<LocationView>("location", customerId, locationId);
+  const [view, setView] = useState(initial && domains.includes(initial.domain) ? initial : null);
+  const change = (next: LocationView | null) => {
+    setView(next);
+    save(next);
+  };
   return <div className="mt-3">
-    <Button type="button" variant="outline" aria-expanded={open} onClick={() => setOpen(!open)}>
-      {open ? "Hide location history" : "Show location history"}
+    <Button type="button" variant="outline" aria-expanded={Boolean(view)} onClick={() => change(view ? null : {
+      domain: domains[0], page: 1, start: dayOffset(new Date().toISOString().slice(0, 10), -45),
+    })}>
+      {view ? "Hide location history" : "Show location history"}
     </Button>
-    {open && <LocationPages {...props} domains={domains} key={JSON.stringify([props.customerId, props.locationId, domains])} />}
+    {view && <LocationPages customerId={customerId} locationId={locationId} domains={domains}
+      view={view} change={change} roster={navigation} />}
   </div>;
 }
 
-function LocationPages({ customerId, locationId, domains }: Site & { domains: Domain[] }) {
-  const roster = useCustomerRosterState();
-  const [domain, setDomain] = useState(domains[0]);
-  const [page, setPage] = useState(1);
-  const [start, setStart] = useState(() => dayOffset(new Date().toISOString().slice(0, 10), -45));
+function LocationPages({ customerId, locationId, domains, view, change, roster }: PanelProps & {
+  view: LocationView; change: (next: LocationView) => void; roster: { historyKey: string; rosterKey?: string };
+}) {
+  const { domain, page, start } = view;
   const range = (day: string) => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day < "0001-01-01" || day > "9999-10-01") return;
-    setStart(day);
-    setPage(1);
+    change({ ...view, start: day, page: 1 });
   };
   const params = { customerId, serviceLocationId: locationId, page, pageSize };
   const jobs = useJobs({ ...params, sortField: "updated_at", sortDirection: "desc" }, domain === "Jobs");
@@ -65,7 +86,7 @@ function LocationPages({ customerId, locationId, domains }: Site & { domains: Do
   return <section aria-label="Work at this location" className="mt-3 space-y-3 text-sm">
     <div className="flex flex-wrap gap-2">{domains.map(name =>
       <Button key={name} type="button" aria-pressed={domain === name} variant={domain === name ? "primary" : "outline"}
-        onClick={() => { setDomain(name); setPage(1); }}>{name}</Button>)}</div>
+        onClick={() => change({ ...view, domain: name, page: 1 })}>{name}</Button>)}</div>
     {domain === "Appointments" && <>
       <AppointmentHistory customerId={customerId} locationId={locationId} />
       <div className="flex flex-wrap items-center gap-2">
@@ -98,9 +119,9 @@ function LocationPages({ customerId, locationId, domains }: Site & { domains: Do
       </ul>
     </>}
     {(page > 1 || (!failed && (total ?? 0) > pageSize)) && <div className="flex flex-wrap gap-2">
-      <Button type="button" variant="outline" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous location records</Button>
+      <Button type="button" variant="outline" disabled={page <= 1} onClick={() => change({ ...view, page: page - 1 })}>Previous location records</Button>
       <Button type="button" variant="outline" disabled={failed || page * pageSize >= (total ?? 0)}
-        onClick={() => setPage(page + 1)}>More location records</Button>
+        onClick={() => change({ ...view, page: page + 1 })}>More location records</Button>
     </div>}
   </section>;
 }

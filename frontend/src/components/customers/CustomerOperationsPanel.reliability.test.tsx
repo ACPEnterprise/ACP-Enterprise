@@ -1,4 +1,5 @@
-import { render, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render as renderView, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -9,6 +10,12 @@ import * as paymentHooks from "../../hooks/usePayments";
 import * as schedulingHooks from "../../hooks/useScheduling";
 import { CustomerOperationsPanel } from "./CustomerOperationsPanel";
 
+function render(view: React.ReactElement) {
+  const client = new QueryClient();
+  return renderView(view, { wrapper: ({ children }) =>
+    <QueryClientProvider client={client}>{children}</QueryClientProvider> });
+}
+
 vi.mock("../../hooks/useEstimates");
 vi.mock("../../hooks/useInvoices");
 vi.mock("../../hooks/useJobs");
@@ -17,7 +24,7 @@ vi.mock("../../hooks/useScheduling");
 vi.mock("../../hooks/useHcpSourceHistory", () => ({
   useHcpCustomerSourceHistory: vi.fn(() => ({ data: undefined, isLoading: false, isError: false, isSuccess: true })),
 }));
-vi.mock("../../auth", () => ({ useHasPermission: () => true }));
+vi.mock("../../auth", () => ({ useAuth: () => ({ sessionId: "session" }), useHasPermission: () => true }));
 
 const query = (data: unknown) => ({
   data,

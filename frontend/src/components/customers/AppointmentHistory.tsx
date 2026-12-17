@@ -1,8 +1,8 @@
 import { appointmentKeys } from "../../hooks/useScheduling";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link } from "react-router";
-import { useCustomerRosterState } from "../../hooks/useCustomerRosterState";
+import { Link, useLocation } from "react-router";
+import { useCustomerHistoryView } from "../../hooks/useCustomerHistoryView";
 import { useCustomerScope } from "../../hooks/useCustomerScope";
 import { appointmentDetailPath, customerDetailPath, customerLocationPath } from "../../routing/paths";
 import { Alert, Button, Input, Spinner } from "../../ui";
@@ -11,7 +11,7 @@ import { searchAppointments, statuses, type Visit } from "./appointmentSearch";
 type Target = { customerId: string; locationId?: string };
 
 export function AppointmentMatch({ visit, roster, directory, fromCustomer }: {
-  visit: Visit; roster?: { rosterKey: string }; directory?: boolean; fromCustomer?: boolean;
+  visit: Visit; roster?: { rosterKey?: string; historyKey?: string }; directory?: boolean; fromCustomer?: boolean;
 }) {
   const customer = customerDetailPath(visit.customer_id);
   const site = visit.service_location_id && customerLocationPath(visit.customer_id, visit.service_location_id);
@@ -30,21 +30,36 @@ export function AppointmentMatch({ visit, roster, directory, fromCustomer }: {
   </div>;
 }
 
+type Filters = { term: string; page: number; status: string };
+
 export function AppointmentHistory(props: Target) {
-  const [open, setOpen] = useState(false);
+  const scope = useCustomerScope();
+  const { key } = useLocation();
+  return <AppointmentSession key={JSON.stringify([scope, key, props])} {...props} />;
+}
+
+function AppointmentSession({ customerId, locationId }: Target) {
+  const { initial, save, navigation } = useCustomerHistoryView<Filters>("appointments", customerId, locationId);
+  const [filters, setFilters] = useState(initial);
+  const change = (next: Filters | null) => {
+    setFilters(next);
+    save(next);
+  };
   return <div className="my-3 space-y-3">
-    <Button variant="outline" aria-expanded={open} onClick={() => setOpen(!open)}>
-      {open ? "Close all appointment dates" : "Browse all appointment dates"}
+    <Button variant="outline" aria-expanded={Boolean(filters)}
+      onClick={() => change(filters ? null : { term: "", page: 1, status: "" })}>
+      {filters ? "Close all appointment dates" : "Browse all appointment dates"}
     </Button>
-    {open && <AppointmentList key={JSON.stringify(props)} {...props} />}
+    {filters && <AppointmentList customerId={customerId} locationId={locationId}
+      filters={filters} setFilters={change} roster={navigation} />}
   </div>;
 }
 
-function AppointmentList({ customerId, locationId }: Target) {
-  const roster = useCustomerRosterState();
+function AppointmentList({ customerId, locationId, filters, setFilters, roster }: Target & {
+  filters: Filters; setFilters: (next: Filters) => void; roster: { historyKey: string; rosterKey?: string };
+}) {
   const scope = useCustomerScope();
-  const [draft, setDraft] = useState("");
-  const [filters, setFilters] = useState({ term: "", page: 1, status: "" });
+  const [draft, setDraft] = useState(filters.term);
   const request = { ...filters, customer_id: customerId, service_location_id: locationId, status: filters.status || undefined };
   const result = useQuery({
     queryKey: [...appointmentKeys.lists(), "customer-appointments", scope, request],
