@@ -763,6 +763,17 @@ async def test_history_http_journey_with_scoped_permissions(
             service_view = (await client.get(work)).json()
             assert not service_view["attachment_index_unavailable"]
             assert [item["view_url"] for job in service_view["jobs"] for item in job["attachments"]] == [download_path]
+            files_url = file_search.partition("?")[0]
+            assert (await client.get(files_url)).status_code == 422
+            assert (await client.get(files_url, params={"category": "bad"})).status_code == 422
+            photos = await client.get(files_url, params={"category": "photos"})
+            assert photos.json()["items"] == []
+            docs = await client.get(files_url, params={"category": "documents"})
+            assert docs.json()["items"][0]["category"] == "documents"
+            assert docs.json()["items"][0]["native_customer_id"] == str(native)
+            assert "view_url" not in docs.text
+            lookup_by_job = await client.get(files_url, params={"filename": "one"})
+            assert lookup_by_job.json()["items"] == docs.json()["items"]
             result = await client.get(file_search)
             assert result.status_code == 200
             assert result.headers["cache-control"] == "private, no-store"

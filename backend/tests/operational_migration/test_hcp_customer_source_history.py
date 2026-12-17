@@ -2968,3 +2968,70 @@ def test_imported_notes_hold_disputed_customers_and_require_exact_selection(tmp_
         lookup(1, **selected)
     with pytest.raises(HcpCustomerSourceHistoryError, match="note_search_scope_mismatch"):
         lookup(2, branch="other", **selected)
+
+
+def test_imported_file_discovery_without_names(tmp_path, monkeypatch):
+    from app.operational_migration import hcp_customer_source_history as source
+
+    root = _source(tmp_path / "source")
+    path = root / "raw/jobs/page-0001.json"
+    jobs = json.loads(path.read_bytes())
+    jobs["jobs"][0].update(job_number=91827, invoice_number="private-number")
+    path.write_text(json.dumps(jobs))
+    _seal_collection_pages(root)
+    path = root / "acquisition-package-manifest.json"
+    path.write_text(json.dumps({
+        **json.loads(path.read_bytes()), "company_id": "company", "branch_id": "branch",
+    }))
+    custody = tmp_path / "custody"
+    custody.mkdir()
+    payload = b"test"
+    (custody / "private.bin").write_bytes(payload)
+    manifest = _sealed_custody_manifest([
+        {
+            "source_id": key, "job_id": "job-1", "customer_id": "customer-1",
+            "content_sha256": hashlib.sha256(payload).hexdigest(), "artifact": "private.bin",
+            "status": "RECOVERED", "size_bytes": len(payload), "file_name": name, "file_type": media,
+        }
+        for key, name, media in [
+            ("scan", None, "APPLICATION/PDF; version=1.5"),
+            ("photo", "private/", "image/png"),
+            ("letter", "private/plan.PDF", None),
+            ("other", "plan.pdf", "text/plain"),
+            ("heif", "house.HEIF", "application/octet-stream"),
+            ("unknown", None, None),
+        ]
+    ], company_id="company")
+    manifest["branch_id"] = "branch"
+    del manifest["digest"]
+    manifest["digest"] = hashlib.sha256(
+        json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    (custody / "attachment-custody-manifest.json").write_text(json.dumps(manifest))
+    reads = []
+    original = source.verified_attachment_path
+
+    def verify(folder, item):
+        reads.append(item["source_id"])
+        return original(folder, item)
+
+    monkeypatch.setattr(source, "verified_attachment_path", verify)
+
+    def search(term="", category=None, verify_id=None):
+        return source.search_historical_files(
+            root, custody, filename=term, category=category, verify_id=verify_id,
+            expected_company_id="company", expected_branch_id="branch",
+        )["items"]
+
+    assert {item["id"] for item in search(category="photos")} == {"photo", "heif"}
+    assert {item["id"] for item in search(category="documents")} == {"scan", "letter"}
+    assert {item["id"] for item in search(category="other")} == {"unknown", "other"}
+    assert search("letter")[0]["filename"] == "plan.PDF"
+    assert not search("private")
+    rows = search("91827")
+    assert len(rows) == 6 and all(item["job_number"] == "91827" for item in rows)
+    assert "private" not in json.dumps(rows) and "view_url" not in json.dumps(rows)
+    assert reads == []
+    assert search(category="photos", verify_id="photo")[0]["attachment"]["file_name"] == "photo"
+    assert reads == ["photo"]
+    assert not search(category="documents", verify_id="photo")

@@ -3335,13 +3335,34 @@ def search_historical_jobs(
     }
 
 
+def _attachment_category(name: str, media_type: str | None) -> str:
+    """Classify declarations for discovery only. Never grant preview or body access."""
+    media = (media_type or "").partition(";")[0].strip().lower()
+    if media.startswith("image/"):
+        return "photos"
+    if media == "application/pdf":
+        return "documents"
+    if media in ("", "application/octet-stream"):
+        suffix = Path(name).suffix.lower()
+        if suffix in {".jpg", ".jpeg", ".png", ".gif", ".webp", ".heic", ".heif", ".tiff", ".tif"}:
+            return "photos"
+        if suffix == ".pdf":
+            return "documents"
+    return "other"
+
+
 def search_historical_files(
     root: Path, custody: Path, *, filename: str, expected_company_id: str,
     expected_branch_id: str, page: int = 1, verify_id: str | None = None,
+    category: str | None = None,
 ) -> dict[str, Any]:
     """Find sealed declarations first, then verify just the operator's selection."""
     term = _directory_text(filename)
-    if not term or len(filename) > 180 or not 1 <= page <= 100000:
+    if (
+        (not term and (filename.strip() or not category))
+        or category not in (None, "photos", "documents", "other")
+        or len(filename) > 180 or not 1 <= page <= 100000
+    ):
         raise HcpCustomerSourceHistoryError("invalid_file_search")
     if not expected_company_id or not expected_branch_id or not (
         custody / "attachment-custody-manifest.json"
@@ -3367,14 +3388,25 @@ def search_historical_files(
         customers = indexes["customers"][customer_id]
         if len(customers) != 1:
             continue
+        number = jobs[job_id].get("job_number")
+        number = str(number).strip() if type(number) in (int, str) else None
+        job_match = term in _directory_text(job_id) or term in _directory_text(number or "")
         for row in rows:
-            name = (row["file_name"] or row["source_id"]).replace(chr(92), "/").split("/")[-1]
-            if term not in _directory_text(name) or row["conflict_reason"]:
+            if row["conflict_reason"]:
+                continue
+            name = (row["file_name"] or "").replace(chr(92), "/").split("/")[-1].strip()
+            if name in ("", ".", ".."):
+                name = row["source_id"]
+            kind = _attachment_category(name, row["file_type"])
+            if category and kind != category:
+                continue
+            if not job_match and term not in _directory_text(name) and term not in _directory_text(row["source_id"]):
                 continue
             if verify_id is not None and (row["source_id"] != verify_id or not row["body_available"]):
                 continue
             matches.append({
                 "id": row["source_id"], "filename": name, "job_id": job_id,
+                "job_number": number or None, "category": kind,
                 "customer_id": customer_id,
                 "display_name": _historical_contact(customers[0])["display_name"],
                 "sha256": row["content_sha256"],

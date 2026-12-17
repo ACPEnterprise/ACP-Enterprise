@@ -246,14 +246,14 @@ describe("CustomerManagement", () => {
       </Routes></MemoryRouter>);
       await user.click(screen.getByText("Find a customer file"));
       expect(screen.getByRole("button", { name: "Find files" })).toBeDisabled();
-      await user.selectOptions(screen.getByLabelText("Saved file type"), "documents");
+      await user.selectOptions(screen.getByLabelText("Branch file type"), "documents");
       await user.click(screen.getByLabelText("No linked location"));
       await user.click(screen.getByText("Find files"));
       const link = await screen.findByRole("link", { name: /plan.pdf.*Ada/ });
       expect(link).toHaveAttribute("href", "/customers/cust#file-plan");
       await user.click(link);
       await user.click(screen.getByText("Return to results"));
-      expect(screen.getByLabelText("Saved file type")).toHaveValue("documents");
+      expect(screen.getByLabelText("Branch file type")).toHaveValue("documents");
       expect(screen.getByLabelText("No linked location")).toBeChecked();
       expect(await screen.findByText("No matching saved files on this page.")).toBeVisible();
       expect(get).toHaveBeenCalledTimes(2);
@@ -294,6 +294,46 @@ describe("CustomerManagement", () => {
       expect(screen.getByLabelText("Branch file name")).toHaveValue("permit");
       expect(await screen.findByRole("link", { name: /permit.pdf.*Sample/ })).toHaveAttribute("href", "/customers/customer#file-older");
       expect(get.mock.calls.every(([url]) => url === "/api/v1/customers/files/search")).toBe(true);
+    } finally { get.mockRestore(); }
+  });
+
+  it("browses imported files by type without a name and rechecks the selected category", async () => {
+    permissions.add("COMPANY_CUSTOMER_READ");
+    permissions.add("COMPANY_JOB_READ");
+    vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({ isLoading: false } as never);
+    const user = userEvent.setup();
+    const row = { customer_id: "source", display_name: "Sample", job_id: "j", job_number: "J-91",
+      filename: "unnamed", id: "unnamed", sha256: "a".repeat(64) };
+    const get = vi.spyOn(apiClient, "get").mockImplementation(async (url, config) => {
+      if (url === "/api/v1/customers/files/search") return { data: { items: [], has_more: false } } as never;
+      const { page, category, verify_id } = config?.params as { page?: number; category: string; verify_id?: string };
+      return { data: {
+        branch_id: "branch", source_manifest_sha256: "b".repeat(64), has_more: page === 1,
+        items: [{ ...row, category: verify_id ? "documents" : category, ...(page === 1 ? { filename: "first" } : {}),
+          ...(verify_id ? { attachment: { source_id: row.id, file_name: row.filename, status: "RECOVERED",
+            file_type: "application/pdf", size_bytes: 10, body_available: true, content_sha256: row.sha256,
+            view_url: "/api/v1/migration/source-history/attachments/unnamed" } } : {}) }],
+      } } as never;
+    });
+    try {
+      render(<MemoryRouter><CustomerManagement /></MemoryRouter>);
+      await user.click(screen.getByText("Find a customer file"));
+      await user.selectOptions(screen.getByLabelText("Branch file type"), "photos");
+      await user.click(screen.getByText("Find files"));
+      await user.click(await screen.findByText("More imported files"));
+      expect(await screen.findByText("unnamed")).toBeVisible();
+      expect(screen.getByText(/Job J-91 · File unnamed/)).toBeVisible();
+      await user.click(screen.getByText("Verify imported file"));
+      expect(await screen.findByText("Imported file could not be verified")).toBeVisible();
+      expect(get.mock.calls.at(-1)?.[1]?.params).toMatchObject({ verify_id: "unnamed", category: "photos" });
+      expect(get.mock.calls.some(([url]) => url.includes("/attachments/"))).toBe(false);
+      await user.selectOptions(screen.getByLabelText("Branch file type"), "other");
+      expect(screen.getByLabelText("No linked location")).toBeDisabled();
+      await user.click(screen.getByText("Find files"));
+      expect(await screen.findByText("first")).toBeVisible();
+      expect(screen.queryByText("No matching saved files on this page.")).toBeNull();
+      expect(get.mock.calls.filter(([url]) => url === "/api/v1/customers/files/search")).toHaveLength(1);
+      expect(get.mock.calls.at(-1)?.[1]?.params).toMatchObject({ page: 1, category: "other" });
     } finally { get.mockRestore(); }
   });
 

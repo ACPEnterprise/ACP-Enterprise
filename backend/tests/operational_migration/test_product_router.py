@@ -130,7 +130,7 @@ async def test_all_historical_source_endpoints_deny_wrong_active_branch(
 
     responses = (
         await product_router.hcp_service_history(denied, denied, SimpleNamespace(), customer_id=customer_id),
-        await product_router.hcp_file_search(denied, denied, "permit", SimpleNamespace()),
+        await product_router.hcp_file_search(denied, denied, SimpleNamespace(), filename="permit"),
         await product_router.hcp_customer_source_history(
             customer_id,
             denied,  # type: ignore[arg-type]

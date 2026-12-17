@@ -4,7 +4,7 @@ import hashlib
 import tempfile
 from collections.abc import Iterator, Mapping
 from pathlib import Path
-from typing import Annotated, cast
+from typing import Annotated, Literal, cast
 from urllib.parse import quote
 from uuid import UUID
 
@@ -613,8 +613,9 @@ async def hcp_job_search(
 async def hcp_file_search(
     context: CustomerRead,
     job_context: JobRead,
-    filename: Annotated[str, Query(min_length=1, max_length=180)],
     session: DatabaseSession,
+    filename: Annotated[str, Query(max_length=180)] = "",
+    category: Literal["photos", "documents", "other"] | None = None,
     page: Annotated[int, Query(ge=1, le=100000)] = 1,
     verify_id: Annotated[str | None, Query(min_length=1)] = None,
 ) -> JSONResponse:
@@ -628,10 +629,14 @@ async def hcp_file_search(
     try:
         result = await run_in_threadpool(
             search_historical_files, root, Path(settings.hcp_historical_attachment_root),
-            filename=filename, page=page, verify_id=verify_id,
+            filename=filename, category=category, page=page, verify_id=verify_id,
             expected_company_id=str(context.company.id), expected_branch_id=str(branch),
         )
-    except (HcpCustomerSourceHistoryError, OSError, ValueError, TypeError):
+    except HcpCustomerSourceHistoryError as error:
+        if str(error) == "invalid_file_search":
+            return _history_unavailable(status.HTTP_422_UNPROCESSABLE_CONTENT)
+        return _history_unavailable(status.HTTP_503_SERVICE_UNAVAILABLE)
+    except (OSError, ValueError, TypeError):
         return _history_unavailable(status.HTTP_503_SERVICE_UNAVAILABLE)
     if verify_id is None:
         await _attach_native_links(result, "customer_id", session, context, branch)
