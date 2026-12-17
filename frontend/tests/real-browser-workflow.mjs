@@ -432,8 +432,9 @@ try {
         if (!rendered?.text) throw new Error(`cycle ${expected.sequence} register is not rendered`);
         const apiRegister = registerResponse.body.find((item) => item.run_id === expected.run_id);
         if (!apiRegister) throw new Error(`cycle ${expected.sequence} authenticated register is unavailable`);
+        const normalizedRenderedText = rendered.text.replace(/[,$]/g, '');
         const requiredRendered = [periodLabel, String(expected.gross), String(expected.net), String(expected.employer_taxes)];
-        const missing = requiredRendered.filter((value) => !rendered.text.includes(value));
+        const missing = requiredRendered.filter((value) => !normalizedRenderedText.includes(String(value).replace(/[,$]/g, '')));
         if (missing.length) throw new Error(`cycle ${expected.sequence} rendered register is missing ${missing.join(', ')}`);
         const apiMemberGross = apiRegister.members.reduce((sum, member) => sum + Number(member.gross ?? 0), 0).toFixed(2);
         const apiMemberNet = apiRegister.members.reduce((sum, member) => sum + Number(member.net_pay ?? 0), 0).toFixed(2);
