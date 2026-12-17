@@ -90,6 +90,7 @@ export interface IdentityOnboardingInitiateRequest {
   existing_user_id?: string;
   existing_employee_id?: string;
   phone?: string;
+  require_password_change?: boolean;
 }
 
 export interface IdentityOnboardingPlan {
