@@ -1561,7 +1561,7 @@
       "executor_thread": "01a28146-dcc5-7c42-8bb7-3d435eccd110",
       "machine": "OM2_ENTERPRISE_IMAC19_1",
       "weight": "HEAVY_BOUNDED_BROWSER",
-      "status": "AUTHORIZED_NOT_STARTED",
+      "status": "AUTHENTICATED_POSITIVE_BANK_MATCHES_PASS_RESTART_AND_CLEANUP_VERIFIED_AWAITING_LAPTOP_REVIEWER_STATEMENTS_REMAIN_OPEN",
       "candidate": "57ce58823d500069663615751a7cc320449e941d",
       "expected_migration_head": "h6j8l0n2p4r6",
       "registration_authority": "OM2_ENTERPRISE_TO_CLOSE_POSITIVE_BANK_CHECK_AND_TRANSFER_MATCH_GAP",
@@ -1605,6 +1605,17 @@
         "rendered matches, account and company cash views, GL and audit persist across restart and logout denies access",
         "exact serving-SHA application, browser, qualification and cleanup receipts are sealed for Laptop Reviewer"
       ],
+      "qualification_receipt": {
+        "directory": "/Users/michaelfouse/Development/om2-accounting-receipts-20261217/57ce5882-matches",
+        "manifest_sha256": "ea9724d04eebfd443c8b6f63b6d2a264c2b44634bc7522e4358d6705910e7228",
+        "manifest_verification": "all files listed by SHA256SUMS pass and sealed Python 3.12 verifier confirms exact check and transfer matches, zero preview difference, one neutral transfer, unchanged replay/restart evidence and audit",
+        "candidate": "57ce58823d500069663615751a7cc320449e941d",
+        "result": "BANK-CHK clears only E-2 for 35 while E-1 remains outstanding for 25; preview ties 60 book outflow to 35 statement outflow plus 25 outstanding with zero difference; two 75.25 legs match one posted transfer journal and company cash impact is zero; three exact matches preserve target identities and evidence digests",
+        "controls": "changed evidence, wrong account and foreign scope are denied; importer and match reviewer are distinct; exact retry returns the same receipt without duplicate matches",
+        "restart_and_logout": "rendered account/company cash views, GL, journals, digest evidence and audit persist across PostgreSQL/API restart and logout denies access",
+        "cleanup": "PostgreSQL, Redis, FastAPI/SPA and browser stopped; loopback ports 56347 and 56448 absent; /tmp/acmatch.Qn1ANK, private CSV and credentials removed",
+        "open_acceptance": "statements remain open and cash-flow status is partial; protected comparison and independent Laptop Reviewer execution remain required"
+      },
       "return_procedure": [
         "stop the campaign browser, FastAPI/SPA, Redis and PostgreSQL process",
         "remove only the fresh disposable database, numbered CSV, socket directory and campaign-owned artifacts",
