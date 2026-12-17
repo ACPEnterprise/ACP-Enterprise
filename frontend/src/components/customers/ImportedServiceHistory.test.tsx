@@ -457,3 +457,22 @@ it.each([false, true])("distinguishes failed and empty appointment lookups (sche
   expect(screen.getByText(/Appointment visit-3/)).toBeVisible();
   expect(screen.getByText(/schedule is unconfirmed/)).toBeVisible();
 });
+
+it.each(["Bay-B", null])("rechecks a file's parent job and isolates earlier records at site %s", async id => {
+  const old = { source_id: id ? "Bay-A" : null, street: "81 Bay" };
+  const current = { source_id: id, street: id ? "81 Bay" : "90 Main" };
+  const target = { id: "doc", filename: "permit.pdf", unavailable: true, locationId: id };
+  const job = { ...response.jobs[0], address: current,
+    attachments: [{ source_id: "doc", file_name: "permit.pdf", status: "UNRESOLVED", body_available: false }],
+    earlier: { address_changed: true, address: old, notes: ["Earlier private repair"],
+      cutoff: earlierVisit.cutoff, service_times: {} } };
+  const data = { ...response, locations: [old, current], jobs: [job] };
+  get.mockResolvedValueOnce({ data: { ...data, jobs: [{ ...job, address: { ...old, source_id: "Bay-A" } }] } }).mockResolvedValueOnce({ data });
+  render(<QueryClientProvider client={new QueryClient()}>
+    <ImportedServiceHistory sourceId="source" manifest={pin} jobId="job-0" fileTarget={target} jobSite={id} />
+  </QueryClientProvider>);
+  fireEvent.click(await screen.findByText("Retry service history"));
+  expect(await screen.findByText("Selected file · doc")).toBeVisible();
+  expect(screen.getByText("Visit 0")).toBeVisible();
+  expect(screen.queryByText(/Earlier private repair|Bay-A/)).toBeNull();
+});

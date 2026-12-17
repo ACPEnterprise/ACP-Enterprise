@@ -4226,7 +4226,7 @@ def search_historical_jobs(
             "display_name": _historical_contact(customers[0])["display_name"],
             **_missing_profile_notice(customers[0]),
             "service_address": site or None,
-            **({"source_location_id": site_id} if site_id or scoped else {}),
+            **({"source_location_id": site_id} if site_id or scoped or site_term else {}),
             "completed_date": times.get("completed_at", "")[:10] or None,
             **({"scheduled_date": times.get("scheduled_start", "")[:10] or None} if scheduling else {}),
         })

@@ -105,7 +105,7 @@ function selectedFile(job: ServiceJob, target: FileTarget) {
 }
 
 type Selection = { customerId: string; sourceId?: never; manifest?: never } |
-  { sourceId: string; manifest: string; jobId?: string; earlierCutoff?: string; earlierVisitId?: string; fileTarget?: FileTarget; customerId?: never; locationId?: string };
+  { sourceId: string; manifest: string; jobId?: string; jobSite?: string | null; earlierCutoff?: string; earlierVisitId?: string; fileTarget?: FileTarget; customerId?: never; locationId?: string };
 type Unlinked = { contract: "hcp-customer-history-unlinked/v1"; native_customer_id: string; mutation_authority: "none" };
 
 function address(location: Location | null) {
@@ -193,7 +193,7 @@ function readableRevision(job: ServiceJob, scheduling: boolean): ServiceJob {
     incompleteEarlier: !validPrior || failure !== validFailure || (scheduling && job.incomplete_earlier_visits === true) || (earlier !== undefined && (!Array.isArray(earlier) || visits.length !== earlier.length)) };
 }
 
-function scopedJob(job: ServiceJob, selection: string): ServiceJob[] {
+function scopedJob(job: ServiceJob, selection: string, version?: "current" | "earlier"): ServiceJob[] {
   if (!selection) return [job];
   const prior = job.earlier;
   const currentMatches = matchesHistoricalSite(selection, job.address?.source_id);
@@ -203,7 +203,9 @@ function scopedJob(job: ServiceJob, selection: string): ServiceJob[] {
   }
   if (!prior?.address_changed) return currentMatches ? [job] : [];
   const previousMatches = prior.address !== undefined && matchesHistoricalSite(selection, prior.address?.source_id);
-  if (currentMatches) return previousMatches ? [job]
+  // Two missing IDs do not establish that a changed address is the same site.
+  const separate = selection === "missing" && previousMatches && currentMatches && version;
+  if (currentMatches && separate !== "earlier") return previousMatches && !separate ? [job]
     : [{ ...job, earlier: undefined, earlier_lookup_failure: undefined, earlier_appointments: [], incompleteEarlier: true }];
   if (!previousMatches) return [];
   // A moved job's current files, visits and notes have no proven link to the old site.
@@ -265,8 +267,12 @@ function ServiceRecords({ selection, scope, scheduling }: { selection: Selection
         return { ...history, locations, jobs };
       }
       if (selection.sourceId && selection.jobId) {
-        const matching = records.filter(job => job?.source_id === selection.jobId);
-        if (matching.length !== 1) throw new Error("Imported job unavailable");
+        // A search can match an earlier site on a job that has since moved.
+        // Scope the version before accepting a visit or showing any current files.
+        const site = selection.jobSite === null ? "missing" : selection.jobSite ? "id:" + selection.jobSite : "";
+        const matching = records.filter(job => job.source_id === selection.jobId)
+          .flatMap(job => scopedJob(job, site, selection.earlierCutoff ? "earlier" : "current"));
+        if (matching.length !== 1 || (matching[0].earlierOnly && !selection.earlierCutoff)) throw new Error("Imported job unavailable");
         if (selection.earlierVisitId) {
           const visits = matching[0].earlier_appointments?.filter(visit => visit.source_id === selection.earlierVisitId);
           if (!scheduling || visits?.length !== 1 || visits[0].cutoff !== selection.earlierCutoff) {
@@ -275,7 +281,7 @@ function ServiceRecords({ selection, scope, scheduling }: { selection: Selection
         } else if (selection.earlierCutoff && matching[0].earlier?.cutoff !== selection.earlierCutoff) {
           throw new Error("Imported job version unavailable");
         }
-        return { ...history, jobs: matching };
+        return { ...history, jobs: matching, locations: site ? [] : history.locations };
       }
       return history;
     },

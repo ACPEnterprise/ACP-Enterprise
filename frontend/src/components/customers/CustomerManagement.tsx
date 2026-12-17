@@ -84,6 +84,7 @@ function CustomerDirectory({ scope }: { scope: string }) {
   const [recordState, setRecordState] = useState<Roster["recordState"]>(saved?.recordState ?? (reviewCustomer ? "all" : "current"));
   const [page, setPage] = useState(saved?.page ?? 1);
   const [serviceSearch, setServiceSearch] = useState(saved?.serviceSearch ?? null);
+  const [jobLookup, setJobLookup] = useState(0);
   const [fileSearch, setFileSearch] = useState(saved?.fileSearch ?? null);
   const [historyOffset, setHistoryOffset] = useState(saved?.historyOffset ?? 0);
   useEffect(() => {
@@ -172,8 +173,15 @@ function CustomerDirectory({ scope }: { scope: string }) {
       onCheckDuplicates={(input) => checkIntake(input, false)}
       onSubmit={(input) => checkIntake(input, true)} /></div></Card>}
 
-    <CustomerServiceSearch state={serviceSearch} change={setServiceSearch} rosterKey={location.key} scope={scope} />
-    <CustomerFileSearch state={fileSearch} change={setFileSearch} rosterKey={location.key} scope={scope} />
+    <CustomerServiceSearch key={jobLookup} focusSearch={jobLookup > 0} state={serviceSearch} change={setServiceSearch} rosterKey={location.key} scope={scope} />
+    <CustomerFileSearch state={fileSearch} change={setFileSearch} rosterKey={location.key} scope={scope}
+      findJobs={({ customer, location, siteMode, siteId }) => {
+        setServiceSearch({
+          source: "imported", term: "", page: 1, customer, location,
+          ...(siteMode === "exact" && { siteId }), ...(siteMode === "missing" && { missingSite: true }),
+        });
+        setJobLookup(previous => previous + 1);
+      }} />
     <Card>
       <div className="border-b border-stroke p-ui-4 sm:p-ui-5">
         <form onSubmit={submitSearch} className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)_auto]">

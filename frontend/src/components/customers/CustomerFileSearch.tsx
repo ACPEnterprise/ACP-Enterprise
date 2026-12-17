@@ -39,6 +39,7 @@ export type FileSearchState = SourceSite & {
   customer: string; location: string; term: string; saved: number; imported: number; category: Category; withoutLocation: boolean; archivedOnly?: boolean; unavailableOnly: boolean;
 };
 type Props = {
+  findJobs: (criteria: Pick<FileSearchState, "customer" | "location" | "siteMode" | "siteId">) => void;
   state: FileSearchState | null;
   change: (next: FileSearchState | null) => void;
   rosterKey: string;
@@ -156,6 +157,7 @@ function ImportedFile({ refresh, customer, match, pin, branch, term, scope, rost
       </Button>
     </div>
     {showJob && <ImportedServiceHistory sourceId={match.customer_id} jobId={match.job_id} manifest={pin}
+      jobSite={site.siteMode !== "all" || location ? match.source_location_id : undefined}
       fileTarget={{ id: match.id, filename: match.filename, unavailable: match.unavailable,
         verificationKey: match.verification_key, sha256: match.sha256, locationId: match.source_location_id }} />}
     {match.unavailable ? <p className="text-sm">File unavailable in the import. The original job is still accessible.</p>
@@ -233,7 +235,7 @@ function ImportedResults({ archive, state, scope, branch, rosterKey, page, onPag
   </>;
 }
 
-export function CustomerFileSearch({ state, change, rosterKey, scope }: Props) {
+export function CustomerFileSearch({ state, change, rosterKey, scope, findJobs }: Props) {
   const { activeCompany } = useAuth();
   const branch = activeCompany?.default_branch_id ?? activeCompany?.branches?.[0]?.id;
   const canReadJobs = useHasPermission("COMPANY_JOB_READ");
@@ -364,6 +366,12 @@ export function CustomerFileSearch({ state, change, rosterKey, scope }: Props) {
     {importedEnabled && <>
         <h4 className="break-all font-medium">{unavailableOnly ? "Unavailable imported files" : "Imported job files"}{customer && ` for “${customer}”`}{siteMode === "exact" && " · HCP location " + siteId}{siteMode === "missing" && " · No location ID in source"}{term && ` matching “${term}”`}{location && ` at “${location}”`}{category && ` · ${categories[category]}`}</h4>
         {unavailableOnly && <p className="text-sm">Includes files marked unavailable in the import with a confirmed parent job. This search does not check stored file contents.</p>}
+        {archive.isError && !archive.isFetching && <div className="space-y-1">
+          <p className="text-sm">Search imported jobs separately. This replaces the service search with the submitted customer and location filters. File names and types stay here.</p>
+          <Button type="button" variant="outline" onClick={() => findJobs({ customer, location, siteMode, siteId })}>
+            Find imported jobs
+          </Button>
+        </div>}
         <ImportedResults archive={archive} state={state} scope={scope} branch={branch} rosterKey={rosterKey}
           page={imported} onPage={next => change({ ...state, imported: next })} />
         {!archive.isError && !archive.isFetching && !!archive.data?.unavailableCount && <>

@@ -8,7 +8,7 @@ import { AppointmentMatch } from "./AppointmentHistory";
 import { searchAppointments, type Visit } from "./appointmentSearch";
 import { historicalLabels } from "./historicalSearchText";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 
 import { apiClient } from "../../api/client";
@@ -31,6 +31,7 @@ const sources = {
 type Source = keyof typeof sources;
 export type ServiceSearchState = { source: Source; term: string; customer: string; location: string; siteId?: string; missingSite?: boolean; page: number };
 type Props = {
+  focusSearch?: boolean;
   state: ServiceSearchState | null;
   change: (state: ServiceSearchState | null) => void;
   rosterKey: string;
@@ -190,7 +191,11 @@ async function search(state: ServiceSearchState, branch: string | undefined, sig
   return { ...results, items: checked.items, withheld: checked.withheld + withheld };
 }
 
-export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props) {
+export function CustomerServiceSearch({ state, change, scope, rosterKey, focusSearch }: Props) {
+  const sourceSelect = useRef<HTMLSelectElement>(null);
+  useEffect(() => {
+    if (focusSearch) sourceSelect.current?.focus();
+  }, [focusSearch]);
   const { activeCompany } = useAuth();
   const branch = activeCompany?.default_branch_id ?? activeCompany?.branches?.[0]?.id;
   const customers = useHasPermission("COMPANY_CUSTOMER_READ");
@@ -254,7 +259,7 @@ export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props
           reset({ source, term, customer, location, siteId, missingSite, page: 1 });
         }
       }}>
-        <select aria-label="Search records" value={source} className="rounded border border-stroke bg-surface p-2"
+        <select ref={sourceSelect} aria-label="Search records" value={source} className="rounded border border-stroke bg-surface p-2"
           onChange={event => {
             setSelected("");
             setSiteInput("");
@@ -344,7 +349,9 @@ export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props
                   ].filter(Boolean).join(" · ")}</p>
                   {!!historicalLabels(row.matching_tags).length && <p>Job tags · {historicalLabels(row.matching_tags).join(", ")}</p>}
                   {scheduling && !!historicalLabels(row.matching_technicians).length && <p>Technicians · {historicalLabels(row.matching_technicians).join(", ")}</p>}
-                  {selected === row.id && <ImportedServiceHistory sourceId={row.customer_id} jobId={row.id} earlierCutoff={row.earlier_cutoff} earlierVisitId={row.earlier_visit_id} manifest={results.data.source_manifest_sha256!} />}
+                  {selected === row.id && <ImportedServiceHistory sourceId={row.customer_id} jobId={row.id}
+                    jobSite={state.missingSite || state.siteId || state.location ? row.source_location_id : undefined}
+                    earlierCutoff={row.earlier_cutoff} earlierVisitId={row.earlier_visit_id} manifest={results.data.source_manifest_sha256!} />}
                 </>}
               </li>;
             })}</ul>

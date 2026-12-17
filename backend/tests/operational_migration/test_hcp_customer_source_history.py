@@ -3281,6 +3281,11 @@ def test_imported_file_discovery_without_names(tmp_path, monkeypatch, location_i
     (plan,) = search("plan", category="documents", location="Suite 100")
     assert plan["matching_locations"] == ["123 Main St, Suite 100, Clearwater, FL, 33755"]
     assert plan["job_address"] == plan["matching_locations"][0]
+    (job_hit,) = source.search_historical_jobs(
+        root, term="job-1", page=1, expected_company_id="company", expected_branch_id="branch",
+        location_query="123 Main Street",
+    )["items"]
+    assert job_hit["source_location_id"] == plan["source_location_id"]
     present = location_id == "location-1"
     assert plan["source_location_id"] == ("location-1" if present else None)
     selected = {"location_id": "location-1"} if present else {"missing_location_id": True}

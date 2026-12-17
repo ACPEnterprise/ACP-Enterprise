@@ -585,6 +585,61 @@ describe("CustomerManagement", () => {
     } finally { get.mockRestore(); }
   });
 
+  it.each(["exact", "missing", "both missing"])("opens the earlier job at the submitted site when file search fails (%s)", async scenario => {
+    const mode = scenario === "exact" ? "exact" : "missing";
+    permissions.add("COMPANY_CUSTOMER_READ");
+    permissions.add("COMPANY_JOB_READ");
+    vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({ isLoading: false } as never);
+    const user = userEvent.setup();
+    const pin = "b".repeat(64);
+    const cutoff = "2026-03-01T00:00:00Z";
+    const site = mode === "exact" ? "Bay-A" : null;
+    const row = { customer_id: "hcp", display_name: "Ada", service_address: "81 Bay",
+      id: "moved", source_location_id: site, earlier_cutoff: cutoff, job_number: "OLD" };
+    const post = vi.spyOn(apiClient, "post").mockResolvedValue({ data: {
+      items: [row], branch_id: "branch", source_manifest_sha256: pin, has_more: false,
+    } } as never);
+    const get = vi.spyOn(apiClient, "get").mockImplementation(async url => {
+      if (url !== "/api/v1/migration/source-history/service") throw new Error("Missing custody");
+      return { data: {
+        contract: "hcp-service-history/v1", mutation_authority: "none", branch_id: "branch",
+        source_customer_id: "hcp", source_manifest_sha256: pin, attachment_index_unavailable: true,
+        locations: [{ source_id: "Bay-B", street: "Unrelated address" }],
+        jobs: [{ source_id: "moved", number: "NEW", address: { source_id: scenario === "both missing" ? null : "Bay-B", street: "Current site" },
+          notes: ["Current repair"], attachments: [{ source_id: "doc", file_name: "new.pdf" }],
+          earlier: { cutoff, notes: ["Earlier repair"], number: "OLD", number_changed: true, service_times: {},
+            address_changed: true, address: { source_id: site, street: "81 Bay" } } }],
+      } } as never;
+    });
+    try {
+      render(<MemoryRouter><CustomerManagement /></MemoryRouter>);
+      await user.click(screen.getByText("Find a customer file"));
+      await user.type(screen.getByLabelText("File customer"), "Ada");
+      await user.type(screen.getByLabelText("File service location"), "81 Bay");
+      await user.type(screen.getByLabelText("Branch file name"), "private.pdf");
+      await user.selectOptions(screen.getByLabelText("Imported file location"), mode);
+      if (site) await user.type(screen.getByLabelText("Exact HCP location ID"), site);
+      await user.click(screen.getByText("Find files"));
+      await screen.findByText("Imported file search unavailable");
+      await user.type(screen.getByLabelText("File customer"), " draft");
+      expect(post).not.toHaveBeenCalled();
+      await user.click(screen.getByText("Find imported jobs"));
+      expect(screen.getByLabelText("Search records")).toHaveFocus();
+      expect(screen.getByLabelText("Service customer")).toHaveValue("Ada");
+      expect(screen.getByLabelText("Job or note text")).toHaveValue("");
+      await user.click(await screen.findByText("Ada · Imported job OLD"));
+      expect(post).toHaveBeenCalledWith("/api/v1/migration/source-history/service/search", {
+        customer_query: "Ada", location_query: "81 Bay", term: "", page: 1,
+        ...(site ? { location_id: site } : { missing_location_id: true }),
+      }, expect.anything());
+      expect(await screen.findByText("Earlier job note · Earlier repair")).toBeVisible();
+      expect(screen.queryByText(/Current repair|new.pdf|Current site|Unrelated address/)).toBeNull();
+      expect(screen.getByLabelText("File customer")).toHaveValue("Ada draft");
+      expect(screen.getByLabelText("Branch file name")).toHaveValue("private.pdf");
+      expect(screen.getByText("Retry imported file search")).toBeVisible();
+    } finally { get.mockRestore(); post.mockRestore(); }
+  });
+
   it("keeps saved files usable when imported results ignore the customer filter", async () => {
     permissions.add("COMPANY_CUSTOMER_READ");
     permissions.add("COMPANY_JOB_READ");
