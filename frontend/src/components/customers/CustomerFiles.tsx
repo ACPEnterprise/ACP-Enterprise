@@ -52,7 +52,7 @@ export type FileSite = {
   active?: boolean;
   archived_at?: string | null;
 };
-type Props = { canReadJobs?: boolean; jobId?: string; customerId: string; canManage: boolean; sites?: FileSite[]; initialSite?: string; initialFile?: string };
+type Props = { onActivity?: (id: string) => void; canReadJobs?: boolean; jobId?: string; customerId: string; canManage: boolean; sites?: FileSite[]; initialSite?: string; initialFile?: string };
 
 function siteName(site: FileSite) {
   return [site.nickname, site.address_line_1, site.address_line_2, site.city, site.state, site.postal_code]
@@ -232,7 +232,7 @@ function MoveFileLink({ file, source, sites, busy, move }: {
   </div>;
 }
 
-function BranchFiles({ customerId, jobId, canReadJobs, canManage, branch, sites: knownSites = [], initialSite, initialFile }: Props & { branch: string }) {
+function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, branch, sites: knownSites = [], initialSite, initialFile }: Props & { branch: string }) {
   const url = `/api/v1/customers/${encodeURIComponent(customerId)}/files`;
   const client = useContext(QueryClientContext);
   const [jobMode, setJobMode] = useState("customer");
@@ -869,6 +869,7 @@ function BranchFiles({ customerId, jobId, canReadJobs, canManage, branch, sites:
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0"><p className="break-all font-medium">{file.filename}</p>
                 <p className="text-sm text-content-muted">{fileDetails(file)}</p></div>
+              {onActivity && <Button type="button" variant="ghost" onClick={() => onActivity(file.id)}>View file activity</Button>}
               {!archived && <Button type="button" variant="outline" disabled={busy} onClick={() => view(file)}>
                 {file.media_type === "application/pdf" ? "View PDF" : "View photo"}
               </Button>}

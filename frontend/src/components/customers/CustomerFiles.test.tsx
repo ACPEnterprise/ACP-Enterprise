@@ -29,7 +29,10 @@ afterEach(() => { vi.unstubAllGlobals(); });
 it("keeps downloads scoped, verifies all bytes before showing a photo and revokes the URL", async () => {
   vi.mocked(apiClient.get).mockResolvedValueOnce(page).mockResolvedValueOnce({ data: photo("bad") })
     .mockResolvedValueOnce({ data: photo("abc") }).mockResolvedValueOnce(page);
-  const view = render(<CustomerFiles customerId="customer" canManage={false} />);
+  const activity = vi.fn();
+  const view = render(<CustomerFiles customerId="customer" canManage={false} onActivity={activity} />);
+  fireEvent.click(await screen.findByText("View file activity"));
+  expect(activity).toHaveBeenCalledWith(file.id);
   expect(screen.queryByText("Add photo or document")).toBeNull();
   fireEvent.click(await screen.findByText("View photo"));
   expect(await screen.findByText(/integrity check failed/)).toBeInTheDocument();

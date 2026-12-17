@@ -54,7 +54,7 @@ SAFE_METADATA_FIELDS = frozenset(
 )
 
 
-def _event_filter(context, customer_id, entity_type, location_id):
+def _event_filter(context, customer_id, entity_type, location_id, entity_id=None):
     # The customer entity owns its events. An inconsistent payload must never
     # attach that same event to a second customer.
     branches = context.authorized_branch_ids
@@ -82,6 +82,8 @@ def _event_filter(context, customer_id, entity_type, location_id):
         )))
     if entity_type:
         clauses.append(BusinessEvent.entity_type == entity_type)
+    if entity_id is not None:
+        clauses.append(BusinessEvent.entity_id == entity_id)
     if location_id is not None:
         clauses.extend((BusinessEvent.entity_type == "service_location", BusinessEvent.entity_id == location_id))
     return and_(*clauses)
@@ -104,6 +106,7 @@ class CustomerTimelineService:
         page_size: int,
         entity_type: TimelineKind | None = None,
         location_id: UUID | None = None,
+        entity_id: UUID | None = None,
     ) -> TimelinePage:
         customer = await CustomerRepository.get_including_archived(
             session,
@@ -113,7 +116,7 @@ class CustomerTimelineService:
         if customer is None:
             raise CustomerNotFoundError(customer_id)
 
-        event_filter = _event_filter(context, customer_id, entity_type, location_id)
+        event_filter = _event_filter(context, customer_id, entity_type, location_id, entity_id)
         total = await session.scalar(select(func.count()).select_from(BusinessEvent).where(event_filter))
         rows = (
             await session.execute(

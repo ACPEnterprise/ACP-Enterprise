@@ -453,6 +453,16 @@ describe("customer ownership", () => {
     await expect(getCustomer("customer-1")).rejects.toThrow(/ownership mismatch/);
   });
 
+  it.each(["contact", "customer_file", "customer_note"])("checks the selected %s across activity pages", async kind => {
+    const get = vi.spyOn(apiClient, "get").mockResolvedValue({ data: { items: [{
+      customer_id: "customer-1", entity: { type: kind, id: "another" },
+    }] } } as never);
+    await expect(getCustomerTimeline("customer-1", 3, 25, kind + ":selected")).rejects.toThrow(/ownership mismatch/);
+    expect(get).toHaveBeenCalledWith("/api/v1/customers/customer-1/timeline", expect.objectContaining({
+      params: expect.objectContaining({ page: 3, entity_type: kind, entity_id: "selected" }),
+    }));
+  });
+
   it("sends exact location activity scope on each page and rejects another location", async () => {
     const get = vi.spyOn(apiClient, "get").mockResolvedValue({ data: { items: [{
       customer_id: "customer-1", entity: { type: "service_location", id: "site-2" },

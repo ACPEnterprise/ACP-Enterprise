@@ -185,7 +185,8 @@ async def test_switch_records_both_sides_without_repeating_events(monkeypatch, k
 
 
 @pytest.mark.asyncio
-async def test_location_timeline_http_pages(monkeypatch):
+@pytest.mark.parametrize("kind", ["service_location", "contact", "customer_note", "customer_file"])
+async def test_location_timeline_http_pages(monkeypatch, kind):
     import json
 
     from app.customers.router import router
@@ -210,13 +211,13 @@ async def test_location_timeline_http_pages(monkeypatch):
         for table in (BusinessEvent.__table__, User.__table__):
             columns = ",".join(f'"{column.name}" TEXT' for column in table.columns)
             conn.exec_driver_sql(f'CREATE TABLE "{table.name}" ({columns})')
-        for index in range(5):
+        for index in range(6):
             conn.exec_driver_sql(
                 "INSERT INTO business_events (id,company_id,branch_id,event_type,entity_type,entity_id,"
                 "payload,occurred_at,correlation_id) VALUES (?,?,?,?,?,?,?,?,?)",
                 (uuid4().hex, company.hex, branch.hex if index != 4 else uuid4().hex,
-                 "service_location.updated", "service_location", site.hex if index != 3 else uuid4().hex,
-                 json.dumps({"customer_id": str(owner), "changed_fields": ["address_line_2"]}),
+                 f"{kind}.updated", kind, site.hex if index != 3 else uuid4().hex,
+                 json.dumps({"customer_id": str(owner if index != 5 else uuid4()), "changed_fields": ["address_line_2"]}),
                  f"2026-12-0{index + 1}T12:00:00+00:00", uuid4().hex),
             )
 
@@ -229,7 +230,8 @@ async def test_location_timeline_http_pages(monkeypatch):
         app.dependency_overrides[get_database_session] = db
         app.dependency_overrides[get_authorization_context] = auth
         url = f"/api/v1/customers/{owner}/timeline"
-        params = {"page": 2, "page_size": 2, "entity_type": "service_location", "location_id": str(site)}
+        key = "location_id" if kind == "service_location" else "entity_id"
+        params = {"page": 2, "page_size": 2, "entity_type": kind, key: str(site)}
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://offline") as client:
             response = await client.get(url, params=params)
             assert response.status_code == 200, response.text
@@ -238,6 +240,10 @@ async def test_location_timeline_http_pages(monkeypatch):
             (entry,) = result["items"]
             assert entry["entity"]["id"] == str(site) and entry["timestamp"].startswith("2026-12-01")
             assert entry["metadata"]["changed_fields"] == ["address_line_2"]
-            assert (await client.get(url, params={**params, "entity_type": "contact"})).status_code == 422
+            assert (await client.get(url, params={**params, "entity_type": "customer"})).status_code == 422
+            conflict = {**params, "location_id": str(site), "entity_id": str(site)}
+            assert (await client.get(url, params=conflict)).status_code == 422
+            missing = await client.get(url, params={**params, key: str(uuid4())})
+            assert missing.json()["total_count"] == 0
             principal.has_permission = lambda _: False
             assert (await client.get(url, params=params)).status_code == 403

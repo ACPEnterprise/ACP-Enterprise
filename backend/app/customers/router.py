@@ -420,7 +420,10 @@ async def get_customer_timeline(
     page_size: Annotated[int, Query(ge=1, le=200)] = 50,
     entity_type: TimelineKind | None = None,
     location_id: UUID | None = None,
+    entity_id: UUID | None = None,
 ) -> CustomerTimelineResponse:
+    if entity_id is not None and (location_id is not None or entity_type not in ("contact", "customer_note", "customer_file")):
+        raise HTTPException(422, "Select one contact, note or file for activity.")
     if location_id is not None and entity_type not in (None, "service_location"):
         raise HTTPException(422, "A location filter requires service location activity.")
     try:
@@ -432,6 +435,7 @@ async def get_customer_timeline(
             page_size=page_size,
             entity_type=entity_type,
             location_id=location_id,
+            entity_id=entity_id,
         )
     except CustomerError as error:
         raise not_found(error) from error

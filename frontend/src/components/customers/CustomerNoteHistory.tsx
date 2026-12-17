@@ -11,7 +11,8 @@ function focusNote(node: HTMLElement | null) {
   node.scrollIntoView?.({ block: "center" });
 }
 
-export function CustomerNoteHistory({ customerId, notes, selectedId, focusSelection }: {
+export function CustomerNoteHistory({ customerId, notes, selectedId, focusSelection, onActivity }: {
+  onActivity?: (id: string) => void;
   customerId: string;
   notes: CustomerNote[];
   selectedId?: string;
@@ -57,6 +58,7 @@ export function CustomerNoteHistory({ customerId, notes, selectedId, focusSelect
             {Number.isFinite(historyTime(note.created_at)) ? new Date(note.created_at).toLocaleString() : "Date unavailable"}
             {" · "}{note.author_user_id ? "Authenticated user" : "Author unavailable"}
           </p>
+          {onActivity && <Button type="button" variant="ghost" onClick={() => onActivity(note.id)}>View note activity</Button>}
         </article>;
       })}
     </>}

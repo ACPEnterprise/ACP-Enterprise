@@ -144,6 +144,8 @@ describe("CustomerDetailView", () => {
     const history = within(screen.getByRole("region", { name: "Internal note history" }));
     expect(history.getByText("Rear entrance").closest("article")).toHaveFocus();
     expect(history.getByText("21–21 of 21 notes")).toBeVisible();
+    await user.click(history.getByText("View note activity"));
+    expect(customerHooks.useCustomerTimeline).toHaveBeenLastCalledWith(customer.id, 1, 25, "customer_note:n-0");
     await user.click(history.getByText("Previous notes"));
     expect(history.getByText("11–20 of 21 notes")).toBeVisible();
     const search = history.getByLabelText("Search customer notes");
@@ -230,6 +232,9 @@ describe("CustomerDetailView", () => {
     expect(screen.getByRole("article", { name: "Jess Smith" })).toHaveFocus();
     expect(screen.getByText("Site lead · Tenant")).toBeVisible();
     expect(screen.getByText("Call first")).toBeVisible();
+    await userEvent.click(screen.getByText("Next events page"));
+    await userEvent.click(screen.getByText("View contact activity"));
+    expect(customerHooks.useCustomerTimeline).toHaveBeenLastCalledWith(customer.id, 1, 25, "contact:lead");
     await userEvent.click(screen.getByRole("button", { name: "Edit contact" }));
     expect(screen.getByLabelText("Job title")).toHaveValue("Site lead");
     await userEvent.type(screen.getByLabelText("Contact notes"), " after noon");

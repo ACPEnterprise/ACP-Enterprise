@@ -113,6 +113,16 @@ describe("CustomerHistoryWorkspace", () => {
     expect(change).toHaveBeenCalledWith("customer_file");
   });
 
+  it("shows which file is selected and can return to all activity", async () => {
+    const change = vi.fn();
+    render(<MemoryRouter><CustomerHistoryWorkspace {...baseProps} timelineFilter="customer_file:abcd1234-xyz"
+      onTimelineFilter={change} /></MemoryRouter>);
+    const filter = screen.getByLabelText("Activity type");
+    expect(filter).toHaveDisplayValue("Selected file · abcd1234");
+    await userEvent.selectOptions(filter, "All activity");
+    expect(change).toHaveBeenCalledWith("");
+  });
+
   it("distinguishes pending verification from withheld files on the overview", () => {
     const sourceHistory = {
       source_customer_id: "owner", jobs: [{ source_customer_id: "owner", attachments: [

@@ -1,6 +1,6 @@
 import { DuplicateComparison } from "./DuplicateComparison";
 import { LocationWorkHistory } from "./LocationWorkHistory";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, Edit3, MapPin, Plus, RotateCcw, Star, UserRound } from "lucide-react";
 import { customerReviewPath, customerLocationPath } from "../../routing/paths";
 import { Link } from "react-router";
@@ -86,6 +86,12 @@ function CustomerRecord({ customerId, locationId, contactId, noteId, focusContex
   const consents = useCustomerConsents(customerId);
   const [timelinePage, setTimelinePage] = useState(1);
   const [timelineFilter, setTimelineFilter] = useState("");
+  const record = useRef<HTMLDivElement>(null);
+  function showActivity(filter: string) {
+    setTimelineFilter(filter);
+    setTimelinePage(1);
+    focusRecord(record.current?.querySelector<HTMLElement>("[data-customer-activity]") ?? null);
+  }
   const timeline = useCustomerTimeline(customerId, timelinePage, 25, timelineFilter);
   const canReadCommunications = useHasPermission("COMPANY_COMMUNICATIONS_READ");
   const [isEditingCustomer, setIsEditingCustomer] = useState(false);
@@ -180,7 +186,7 @@ function CustomerRecord({ customerId, locationId, contactId, noteId, focusContex
   };
 
   return (
-    <div className="space-y-6">
+    <div ref={record} className="space-y-6">
       <Button type="button" variant="ghost" onClick={onBack} leadingIcon={<ArrowLeft size={17} />}>Back to customers</Button>
 
       <Card className="p-ui-4 sm:p-ui-6">
@@ -255,7 +261,7 @@ function CustomerRecord({ customerId, locationId, contactId, noteId, focusContex
         This workspace combines migrated and TwelveHats records in one customer view. Missing or unavailable history is never treated as none or zero.
       </Alert>
 
-      {!archived && <CustomerFiles canReadJobs={canReadJobs} customerId={customerId} canManage={canManage}
+      {!archived && <CustomerFiles onActivity={id => showActivity("customer_file:" + id)} canReadJobs={canReadJobs} customerId={customerId} canManage={canManage}
         sites={customer.properties.filter(site => site.customer_id === customerId)}
         initialFile={fileId} initialSite={target ? target.id : undefined} />}
       <CustomerOperationsPanel
@@ -433,6 +439,8 @@ function CustomerRecord({ customerId, locationId, contactId, noteId, focusContex
                 Contact needs review · {contact.review_fields.map(field => field.replaceAll("_", " ")).join(", ")}
               </p>}
               <div className="flex min-w-0 gap-3"><UserRound size={18} className="mt-0.5 shrink-0 text-action-primary" /><div className="min-w-0 break-words"><p className="font-medium">{contact.first_name} {contact.last_name ?? ""}</p><p className="text-sm text-content-muted">{[contact.title, contact.relationship_or_role].filter(Boolean).join(" · ") || "Contact"}</p><p className="mt-2 break-all text-sm text-content-secondary">{contact.phone && <span className="block">Mobile {contact.phone}</span>}{contact.office_phone && <span className="block">Office {contact.office_phone}</span>}{contact.email && <span className="block">{contact.email}</span>}{!contact.phone && !contact.office_phone && !contact.email && "No phone or email"}</p></div></div>
+              {contact.customer_id === customer.id && <Button type="button" variant="ghost"
+                onClick={() => showActivity("contact:" + contact.id)}>View contact activity</Button>}
               {contact.notes && <p className="mt-2 whitespace-pre-wrap break-words text-sm">{contact.notes}</p>}
               <div className="mt-3 flex flex-wrap gap-2 text-xs">{(contact.active === false || contact.archived_at) && <span>Inactive contact</span>}{contact.active !== false && !contact.archived_at && !contact.review_fields?.length && contact.is_preferred && <span className="rounded-full bg-blue-950 px-2 py-1 text-blue-300">Preferred</span>}{contact.active !== false && !contact.archived_at && !contact.review_fields?.length && contact.can_approve_work && <span className="rounded-full bg-emerald-950 px-2 py-1 text-emerald-300">May approve work</span>}</div>
               {canManage && !archived && !contact.archived_at && <button type="button" onClick={() => setEditingContact(contact)} className="mt-3 text-sm text-action-primary">Edit contact</button>}
@@ -449,7 +457,7 @@ function CustomerRecord({ customerId, locationId, contactId, noteId, focusContex
           Check the notes below. Retry with the same text to avoid saving it twice.
         </Alert>}
         <CustomerNoteHistory key={JSON.stringify([routeKey, selectedNote])} customerId={customer.id}
-          notes={customer.notes} selectedId={selectedNote} focusSelection={savedNote?.route !== routeKey} />
+          onActivity={id => showActivity("customer_note:" + id)} notes={customer.notes} selectedId={selectedNote} focusSelection={savedNote?.route !== routeKey} />
       </Card>
       {canManage && confirmArchive && (
         <ConfirmationDialog

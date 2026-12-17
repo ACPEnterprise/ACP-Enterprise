@@ -469,13 +469,15 @@ export async function getCustomerTimeline(
   signal?: AbortSignal,
 ): Promise<CustomerTimelineResponse> {
   const location = filter.startsWith("site:") ? filter.slice(5) : "";
-  const kind = location ? "service_location" : filter;
+  const exact = /^(contact|customer_file|customer_note):(.+)$/.exec(filter);
+  const kind = location ? "service_location" : exact?.[1] ?? filter;
+  const target = location || exact?.[2];
   const response = await apiClient.get<CustomerTimelineResponse>(
     `/api/v1/customers/${customerId}/timeline`,
-    { params: { page, page_size: pageSize, entity_type: kind || undefined, location_id: location || undefined }, signal },
+    { params: { page, page_size: pageSize, entity_type: kind || undefined, location_id: location || undefined, entity_id: exact?.[2] }, signal },
   );
   if (response.data.items.some((entry) => entry.customer_id !== customerId
-    || (kind && entry.entity?.type !== kind) || (location && entry.entity?.id !== location))) {
+    || (kind && entry.entity?.type !== kind) || (target && entry.entity?.id !== target))) {
     throw new Error("Customer activity ownership mismatch");
   }
   return response.data;
