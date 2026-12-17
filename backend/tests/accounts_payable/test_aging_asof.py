@@ -171,3 +171,49 @@ def test_bill_scope_never_combines_vendors_branches_or_currencies() -> None:
         entries, vendor_id=vendor_id, branch_id=branch_id, currency="USD"
     )
     assert scoped == (entries[0],)
+
+
+def test_historical_payment_and_split_reversal_require_exact_evidence() -> None:
+    bill = _bill()
+    payment = uuid4()
+    application = AgingApplicationFact(
+        id=uuid4(),
+        bill_id=bill.id,
+        amount=Decimal(25),
+        occurred_date=date(2026, 1, 10),
+        disbursement_id=payment,
+        disbursement_total_applied=Decimal(75),
+    )
+
+    def reconstruct(*entries):
+        return reconstruct_bill_open_amount(
+            bill=bill,
+            entries=(_entry("bill", bill.id, "2026-01-01", "100"), *entries),
+            credit_applications=(),
+            disbursement_applications=(application,),
+            as_of=date(2026, 1, 31),
+            current_date=date(2026, 2, 1),
+        )
+
+    exact = _entry("disbursement", application.id, "2026-01-10", "-25")
+    reversal = _entry("disbursement_reversal", payment, "2026-01-15", "75")
+    restored = reconstruct(exact, reversal)
+    assert restored.evidence_status == "complete"
+    assert restored.open_amount == Decimal(100)
+    for wrong in (
+        _entry("disbursement", application.id, "2026-01-10", "-24.99"),
+        _entry("disbursement", application.id, "2026-01-11", "-25"),
+    ):
+        assert (
+            "disbursement_application_evidence_conflict"
+            in reconstruct(wrong).evidence_issues
+        )
+    for wrong in (
+        (reversal, reversal),
+        (_entry("disbursement_reversal", payment, "2026-01-15", "25"),),
+        (_entry("disbursement_reversal", payment, "2026-01-09", "75"),),
+    ):
+        assert (
+            "disbursement_reversal_evidence_conflict"
+            in reconstruct(exact, *wrong).evidence_issues
+        )

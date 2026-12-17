@@ -1,15 +1,14 @@
 import asyncio
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from uuid import uuid4
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-
-from app.accounts_payable.contracts import PostingReceiptSpec
-from app.accounts_payable.errors import APConflict, APNotFound
+from app.accounting.models import AccountingPeriod
+from app.accounts_payable.contracts import DisbursementSpec, PostingReceiptSpec
+from app.accounts_payable.errors import APConflict, APNotFound, APValidation
 from app.accounts_payable.models import (
     AccountingVendor,
     APPostingReceipt,
@@ -33,6 +32,8 @@ from app.platform.company.models import Company
 from app.platform.permissions import models as permission_models  # noqa: F401
 from app.platform.users.models import User
 from app.scheduling import models as scheduling_models  # noqa: F401
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 
 @pytest_asyncio.fixture
@@ -118,7 +119,16 @@ async def ap_application_fixture():
             recorder_user_id=user.id,
             approver_user_id=uuid4(),
         )
-        session.add_all([bill, disbursement])
+        period = AccountingPeriod(
+            company_id=company.id,
+            name="Synthetic application period",
+            start_date=date(2026, 8, 1),
+            end_date=date(2026, 8, 31),
+            status="open",
+            version=1,
+            created_by_user_id=user.id,
+        )
+        session.add_all([bill, disbursement, period])
         await session.flush()
         ids = company.id, branch.id, bill.id, disbursement.id, user.id
     try:
@@ -256,3 +266,133 @@ async def test_posting_receipt_replay_binds_complete_source_authority(
     )
     with pytest.raises(APConflict):
         await record(contradictory)
+
+
+@pytest.mark.asyncio
+async def test_closed_period_blocks_new_applications_but_preserves_replay(
+    ap_application_fixture,
+):
+    factory, (company, branch, bill, payment, actor) = ap_application_fixture
+    service = AccountsPayableService()
+
+    async def apply(key, value="10.00", actor_id=actor):
+        async with factory() as session:
+            return await service.apply_disbursement(
+                session,
+                company,
+                payment,
+                bill,
+                actor_id,
+                Decimal(value),
+                key,
+                frozenset({branch}),
+            )
+
+    async def set_status(value):
+        async with factory() as session, session.begin():
+            period = await session.scalar(
+                select(AccountingPeriod).where(AccountingPeriod.company_id == company)
+            )
+            period.status = value
+
+    original = await apply("initial")
+    with pytest.raises(APValidation, match="exact cent"):
+        await apply("rounded", "0.001")
+    with pytest.raises(APConflict, match="Idempotency"):
+        await apply("initial", actor_id=uuid4())
+    for status in ("closing", "closed"):
+        await set_status(status)
+        assert (await apply("initial")).id == original.id
+        with pytest.raises(APValidation, match="open period"):
+            await apply("late")
+    async with factory() as session:
+        assert (await session.get(VendorBill, bill)).open_amount == Decimal(90)
+        assert (await session.get(Disbursement, payment)).available_amount == Decimal(
+            90
+        )
+    await set_status("reopened")
+    assert (await apply("late")).id != original.id
+
+
+@pytest.mark.asyncio
+async def test_disbursement_replay_binds_branch_date_method_reference_and_actors(
+    ap_application_fixture,
+):
+    factory, (company, branch, _, payment, actor) = ap_application_fixture
+    service = AccountsPayableService()
+    async with factory() as session:
+        row = await session.get(Disbursement, payment)
+        spec = DisbursementSpec(
+            company_id=company,
+            branch_id=branch,
+            recorder_user_id=actor,
+            approver_user_id=row.approver_user_id,
+            vendor_id=row.vendor_id,
+            amount=row.amount,
+            currency=row.currency,
+            effective_date=row.effective_date,
+            method_category=row.method_category,
+            external_reference=row.external_reference,
+            source_system=row.source_system,
+            source_identity=row.source_identity,
+            evidence_digest=row.evidence_digest,
+        )
+    async with factory() as session:
+        assert (await service.record_disbursement(session, spec)).id == payment
+    for mismatch in (
+        {"branch_id": uuid4()},
+        {"effective_date": date(2026, 8, 31)},
+        {"method_category": "changed"},
+        {"external_reference": "other"},
+        {"recorder_user_id": uuid4()},
+        {"approver_user_id": uuid4()},
+    ):
+        async with factory() as session:
+            with pytest.raises(APConflict, match="prior disbursement"):
+                await service.record_disbursement(session, replace(spec, **mismatch))
+
+
+@pytest.mark.asyncio
+async def test_aging_uses_payment_business_date_and_flags_duplicate_evidence(
+    ap_application_fixture,
+):
+    factory, (company, branch, bill_id, payment, actor) = ap_application_fixture
+    service = AccountsPayableService()
+    scope = frozenset({branch})
+
+    async def evidence(kind, source, value):
+        async with factory() as session, session.begin():
+            bill = await session.get(VendorBill, bill_id)
+            session.add(
+                APSubledgerEntry(
+                    company_id=company,
+                    branch_id=branch,
+                    vendor_id=bill.vendor_id,
+                    currency=bill.currency,
+                    entry_type=kind,
+                    source_id=source,
+                    effective_date=bill.bill_date,
+                    amount=Decimal(value),
+                    idempotency_key=f"extra:{source}",
+                    evidence_digest="a" * 64,
+                    actor_user_id=actor,
+                )
+            )
+
+    async def report():
+        async with factory() as session:
+            return await service.aging(session, company, date(2026, 8, 31), scope)
+
+    await evidence("bill", bill_id, "100")
+    async with factory() as session:
+        application = await service.apply_disbursement(
+            session, company, payment, bill_id, actor, Decimal(60), "aging", scope
+        )
+    result = await report()
+    assert result["completeness"] == "complete"
+    assert result["items"][0]["open_amount"] == Decimal(40)
+    await evidence("disbursement", application.id, "-59.99")
+    held = await report()
+    assert held["completeness"] == "partial"
+    assert "disbursement_application_evidence_conflict" in held["issues"]
+    assert held["items"][0]["evidence_status"] == "review_required"

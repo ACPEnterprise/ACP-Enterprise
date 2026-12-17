@@ -59,6 +59,12 @@ from app.procurement_matching.service import is_current_eligible_match
 CENT = Decimal("0.01")
 
 
+def _exact_amount(value: Decimal) -> Decimal:
+    if not value.is_finite() or not 0 < value < 10**16 or value != value.quantize(CENT):
+        raise APValidation("A positive exact cent amount is required.")
+    return value.quantize(CENT)
+
+
 def _digest(value: object) -> str:
     return hashlib.sha256(
         json.dumps(value, sort_keys=True, separators=(",", ":"), default=str).encode()
@@ -396,10 +402,6 @@ class AccountsPayableService:
                 f"ap:bill-source:{spec.company_id}:{spec.source_system}:{spec.source_identity}",
                 f"ap:bill-number:{spec.company_id}",
             )
-            await self._validate_core(
-                session, spec.company_id, spec.currency, spec.bill_date
-            )
-            await self._vendor(session, spec.company_id, spec.vendor_id, lock=True)
             replay = await session.scalar(
                 select(VendorBill)
                 .where(
@@ -426,6 +428,10 @@ class AccountsPayableService:
                         "Source identity conflicts with prior bill evidence."
                     )
                 return replay
+            await self._validate_core(
+                session, spec.company_id, spec.currency, spec.bill_date
+            )
+            await self._vendor(session, spec.company_id, spec.vendor_id, lock=True)
             await self._assert_operation_allowed(
                 session,
                 company_id=spec.company_id,
@@ -723,7 +729,7 @@ class AccountsPayableService:
     async def issue_credit(
         self, session: AsyncSession, spec: CreditSpec
     ) -> VendorCredit:
-        amount = spec.amount.quantize(CENT)
+        amount = _exact_amount(spec.amount)
         if amount <= 0 or not spec.reason.strip():
             raise APValidation("Positive credit and reason are required.")
         async with session.begin():
@@ -741,6 +747,11 @@ class AccountsPayableService:
             if replay:
                 if (
                     replay.source_digest != spec.source_digest
+                    or replay.credit_number != spec.credit_number
+                    or replay.credit_date != spec.credit_date
+                    or replay.mapping_id != spec.mapping_id
+                    or replay.reason != spec.reason
+                    or replay.created_by_user_id != spec.actor_user_id
                     or replay.vendor_id != spec.vendor_id
                     or replay.amount != amount
                     or replay.currency != spec.currency.upper()
@@ -814,7 +825,7 @@ class AccountsPayableService:
         idempotency_key: str,
         authorized_branch_ids: frozenset[UUID],
     ) -> CreditApplication:
-        amount = amount.quantize(CENT)
+        amount = _exact_amount(amount)
         async with session.begin():
             await self._lock_identities(
                 session, f"ap:credit-application:{company_id}:{idempotency_key}"
@@ -835,6 +846,7 @@ class AccountsPayableService:
             if replay:
                 if (
                     replay.credit_id != credit_id
+                    or replay.actor_user_id != actor_id
                     or replay.bill_id != bill_id
                     or replay.amount != amount
                 ):
@@ -869,8 +881,22 @@ class AccountsPayableService:
                 raise APValidation(
                     "Credit application cannot cross vendor/currency or exceed available amounts."
                 )
+            effective_date = datetime.now(
+                await company_zone(session, company_id, APValidation)
+            ).date()
+            await self._require_open_period(session, company_id, effective_date)
+            if bill.status not in {
+                "approved",
+                "posted",
+                "partially_paid",
+            } or effective_date < max(bill.bill_date, credit.credit_date):
+                raise APConflict(
+                    "Credit requires an approved bill and effective source documents."
+                )
             credit.available_amount -= amount
             bill.open_amount -= amount
+            if not bill.open_amount:
+                bill.status = "credited"
             app = CreditApplication(
                 company_id=company_id,
                 credit_id=credit_id,
@@ -889,9 +915,7 @@ class AccountsPayableService:
                     currency=bill.currency,
                     entry_type="credit_application",
                     source_id=app.id,
-                    effective_date=datetime.now(
-                        await company_zone(session, company_id, APValidation)
-                    ).date(),
+                    effective_date=effective_date,
                     amount=Decimal(0),
                     idempotency_key=f"credit-application:{app.id}",
                     evidence_digest=_digest(app.id),
@@ -949,6 +973,15 @@ class AccountsPayableService:
                 branch_ids=authorized_branch_ids,
             )
             if existing_entry:
+                if (
+                    existing_entry.entry_type != "credit_unapplication"
+                    or existing_entry.source_id != application.id
+                    or existing_entry.actor_user_id != actor_id
+                    or application.status != "unapplied"
+                ):
+                    raise APConflict(
+                        "Idempotency key conflicts with prior credit unapplication."
+                    )
                 return application
             await self._assert_bill_operation_allowed(session, bill)
             if application.status != "applied":
@@ -969,8 +1002,16 @@ class AccountsPayableService:
                 source_identities=(credit.source_identity,),
                 native_identities=(str(credit.id), credit.credit_number),
             )
+            effective_date = datetime.now(
+                await company_zone(session, company_id, APValidation)
+            ).date()
+            await self._require_open_period(session, company_id, effective_date)
             credit.available_amount += application.amount
             bill.open_amount += application.amount
+            if bill.status in {"credited", "paid"}:
+                bill.status = (
+                    "posted" if bill.accounting_status == "posted" else "approved"
+                )
             application.status = "unapplied"
             session.add(
                 APSubledgerEntry(
@@ -980,9 +1021,7 @@ class AccountsPayableService:
                     currency=bill.currency,
                     entry_type="credit_unapplication",
                     source_id=application.id,
-                    effective_date=datetime.now(
-                        await company_zone(session, company_id, APValidation)
-                    ).date(),
+                    effective_date=effective_date,
                     amount=Decimal(0),
                     idempotency_key=idempotency_key,
                     evidence_digest=_digest(application.id),
@@ -994,7 +1033,7 @@ class AccountsPayableService:
     async def record_disbursement(
         self, session: AsyncSession, spec: DisbursementSpec
     ) -> Disbursement:
-        amount = spec.amount.quantize(CENT)
+        amount = _exact_amount(spec.amount)
         if (
             amount <= 0
             or spec.recorder_user_id == spec.approver_user_id
@@ -1024,6 +1063,12 @@ class AccountsPayableService:
             if replay:
                 if (
                     replay.evidence_digest != spec.evidence_digest
+                    or replay.branch_id != spec.branch_id
+                    or replay.effective_date != spec.effective_date
+                    or replay.method_category != spec.method_category
+                    or replay.external_reference != spec.external_reference
+                    or replay.recorder_user_id != spec.recorder_user_id
+                    or replay.approver_user_id != spec.approver_user_id
                     or replay.vendor_id != spec.vendor_id
                     or replay.amount != amount
                     or replay.currency != spec.currency.upper()
@@ -1081,11 +1126,23 @@ class AccountsPayableService:
         idempotency_key: str,
         authorized_branch_ids: frozenset[UUID],
     ) -> DisbursementApplication:
-        amount = amount.quantize(CENT)
+        amount = _exact_amount(amount)
         async with session.begin():
             await self._lock_identities(
                 session, f"ap:disbursement-application:{company_id}:{idempotency_key}"
             )
+            disbursement = await session.scalar(
+                select(Disbursement)
+                .where(
+                    Disbursement.company_id == company_id,
+                    Disbursement.id == disbursement_id,
+                )
+                .with_for_update()
+            )
+            if disbursement is None:
+                raise APNotFound("Disbursement was not found.")
+            if disbursement.branch_id not in authorized_branch_ids:
+                raise APNotFound("Disbursement was not found.")
             bill = await self._bill(
                 session,
                 company_id,
@@ -1102,6 +1159,7 @@ class AccountsPayableService:
             if replay:
                 if (
                     replay.disbursement_id != disbursement_id
+                    or replay.actor_user_id != actor_id
                     or replay.bill_id != bill_id
                     or replay.amount != amount
                 ):
@@ -1110,18 +1168,6 @@ class AccountsPayableService:
                     )
                 return replay
             await self._assert_bill_operation_allowed(session, bill)
-            disbursement = await session.scalar(
-                select(Disbursement)
-                .where(
-                    Disbursement.company_id == company_id,
-                    Disbursement.id == disbursement_id,
-                )
-                .with_for_update()
-            )
-            if disbursement is None:
-                raise APNotFound("Disbursement was not found.")
-            if disbursement.branch_id not in authorized_branch_ids:
-                raise APNotFound("Disbursement was not found.")
             await self._assert_operation_allowed(
                 session,
                 company_id=company_id,
@@ -1139,6 +1185,18 @@ class AccountsPayableService:
                 raise APValidation(
                     "Disbursement cannot cross vendor/currency or over-apply."
                 )
+            if (
+                bill.status not in {"approved", "posted", "partially_paid"}
+                or disbursement.status != "recorded"
+                or disbursement.branch_id != bill.branch_id
+                or disbursement.effective_date < bill.bill_date
+            ):
+                raise APConflict(
+                    "Disbursement requires an effective approved bill in the same branch."
+                )
+            await self._require_open_period(
+                session, company_id, disbursement.effective_date
+            )
             disbursement.available_amount -= amount
             bill.open_amount -= amount
             bill.status = "paid" if bill.open_amount == 0 else "partially_paid"
@@ -1216,6 +1274,10 @@ class AccountsPayableService:
             )
             if row.status != "recorded":
                 raise APConflict("Disbursement is already reversed.")
+            effective_date = datetime.now(
+                await company_zone(session, company_id, APValidation)
+            ).date()
+            await self._require_open_period(session, company_id, effective_date)
             applications = (
                 await session.scalars(
                     select(DisbursementApplication)
@@ -1227,6 +1289,14 @@ class AccountsPayableService:
                     .with_for_update()
                 )
             ).all()
+            if (
+                effective_date < row.effective_date
+                or sum((item.amount for item in applications), Decimal(0))
+                != row.amount - row.available_amount
+            ):
+                raise APConflict(
+                    "Disbursement reversal does not tie to effective applications."
+                )
             for application in applications:
                 bill = await self._bill(
                     session,
@@ -1252,9 +1322,7 @@ class AccountsPayableService:
                     currency=row.currency,
                     entry_type="disbursement_reversal",
                     source_id=row.id,
-                    effective_date=datetime.now(
-                        await company_zone(session, company_id, APValidation)
-                    ).date(),
+                    effective_date=effective_date,
                     amount=applied,
                     idempotency_key=f"disbursement-reversal:{row.id}",
                     evidence_digest=_digest(reason),
@@ -1299,6 +1367,8 @@ class AccountsPayableService:
                 raise APConflict(
                     "Only an unapplied approved/posted bill can be reversed."
                 )
+            if effective_date < bill.bill_date:
+                raise APValidation("Bill reversal cannot precede the bill date.")
             await self._validate_core(
                 session, company_id, bill.currency, effective_date
             )
@@ -1516,21 +1586,54 @@ class AccountsPayableService:
                 )
             )
             targets[credit.id].add(credit.bill_id)
+        # The disbursement's business date controls aging. Its application
+        # can be recorded later and a single reversal covers all its bills.
+        totals: dict[UUID, Decimal] = defaultdict(Decimal)
         for payment in disbursement_apps:
+            totals[payment.disbursement_id] += payment.amount
+        sources = (
+            {
+                row.id: row
+                for row in await session.scalars(
+                    select(Disbursement).where(
+                        Disbursement.company_id == company_id,
+                        Disbursement.branch_id.in_(branch_ids),
+                        Disbursement.id.in_(totals.keys()),
+                    )
+                )
+            }
+            if totals
+            else {}
+        )
+        by_id = {bill.id: bill for bill in bills}
+        page_issues: set[str] = set()
+        for payment in disbursement_apps:
+            source = sources.get(payment.disbursement_id)
+            target = by_id[payment.bill_id]
+            if source is None:
+                page_issues.add("disbursement_source_unavailable")
+                continue
+            if source.effective_date <= as_of and (
+                source.vendor_id != target.vendor_id
+                or source.branch_id != target.branch_id
+                or source.currency != target.currency
+                or totals[source.id] > source.amount
+            ):
+                page_issues.add("disbursement_scope_or_amount_conflict")
             payments[payment.bill_id].append(
                 AgingApplicationFact(
                     id=payment.id,
                     bill_id=payment.bill_id,
                     amount=payment.amount,
-                    occurred_date=payment.occurred_at.astimezone(zone).date(),
+                    occurred_date=source.effective_date,
                     disbursement_id=payment.disbursement_id,
+                    disbursement_total_applied=totals[source.id],
                 )
             )
             targets[payment.id].add(payment.bill_id)
             targets[payment.disbursement_id].add(payment.bill_id)
 
         items: list[dict[str, object]] = []
-        page_issues: set[str] = set()
         entries_by_bill: dict[UUID, list[AgingEntryFact]] = defaultdict(list)
         for entry in entries:
             if entry.entry_type in {"bill", "bill_reversal", "correction"}:
@@ -1541,7 +1644,19 @@ class AccountsPayableService:
                 related = {entry.source_id}
             else:
                 related = targets.get(entry.source_id, set())
-                if not related and entry.branch_id in branch_ids and entry.amount != 0:
+                if (
+                    not related
+                    and entry.branch_id in branch_ids
+                    and (
+                        entry.amount != 0
+                        or entry.entry_type
+                        in {
+                            "credit_application",
+                            "credit_unapplication",
+                            "disbursement",
+                        }
+                    )
+                ):
                     page_issues.add("unallocated_application_evidence")
             fact = AgingEntryFact(
                 entry_type=entry.entry_type,
@@ -1631,6 +1746,26 @@ class AccountsPayableService:
             )
         return bill
 
+    @staticmethod
+    async def _require_open_period(
+        session: AsyncSession, company_id: UUID, effective_date: date
+    ) -> None:
+        # A concurrent close takes an exclusive row lock. Keep shared access
+        # until the subledger entry commits and reject ambiguous coverage.
+        statuses = tuple(
+            await session.scalars(
+                select(AccountingPeriod.status)
+                .where(
+                    AccountingPeriod.company_id == company_id,
+                    AccountingPeriod.start_date <= effective_date,
+                    AccountingPeriod.end_date >= effective_date,
+                )
+                .with_for_update(read=True)
+            )
+        )
+        if len(statuses) != 1 or statuses[0] not in {"open", "reopened"}:
+            raise APValidation("Accounting effective date must be in an open period.")
+
     async def _validate_core(
         self,
         session: AsyncSession,
@@ -1647,15 +1782,7 @@ class AccountsPayableService:
             raise APValidation(
                 "Active Accounting Core functional currency is required."
             )
-        period = await session.scalar(
-            select(AccountingPeriod).where(
-                AccountingPeriod.company_id == company_id,
-                AccountingPeriod.start_date <= effective_date,
-                AccountingPeriod.end_date >= effective_date,
-            )
-        )
-        if period is None or period.status != "open":
-            raise APValidation("Accounting effective date must be in an open period.")
+        await self._require_open_period(session, company_id, effective_date)
         control = await session.scalar(
             select(ControlAccountAssignment).where(
                 ControlAccountAssignment.company_id == company_id,

@@ -24,6 +24,7 @@ class AgingApplicationFact:
     amount: Decimal
     occurred_date: date
     disbursement_id: UUID | None = None
+    disbursement_total_applied: Decimal | None = None
 
 
 @dataclass(frozen=True)
@@ -90,8 +91,16 @@ def reconstruct_bill_open_amount(
         issues.append("bill_obligation_total_mismatch")
     balance = obligation
 
+    reversed_bill = False
     for entry in relevant:
         if entry.entry_type == "bill_reversal" and entry.source_id == bill.id:
+            if (
+                reversed_bill
+                or entry.amount != -obligation
+                or entry.effective_date < issue_entries[0].effective_date
+            ):
+                issues.append("bill_reversal_evidence_conflict")
+            reversed_bill = True
             balance += entry.amount
         if entry.entry_type == "correction":
             if entry.source_id == bill.id:
@@ -107,15 +116,33 @@ def reconstruct_bill_open_amount(
             and entry.entry_type in {"credit_application", "credit_unapplication"}
         )
         applied = tuple(
-            entry for entry in application_entries if entry.entry_type == "credit_application"
+            entry
+            for entry in application_entries
+            if entry.entry_type == "credit_application"
         )
         unapplied = tuple(
-            entry for entry in application_entries if entry.entry_type == "credit_unapplication"
+            entry
+            for entry in application_entries
+            if entry.entry_type == "credit_unapplication"
         )
         if application.occurred_date <= as_of and not applied:
             issues.append("credit_application_evidence_missing")
             continue
-        if len(applied) > 1 or len(unapplied) > 1:
+        if (
+            len(applied) > 1
+            or len(unapplied) > 1
+            or application.bill_id != bill.id
+            or application.amount <= 0
+            or any(entry.amount != 0 for entry in application_entries)
+            or (applied and applied[0].effective_date != application.occurred_date)
+            or (
+                unapplied
+                and (
+                    not applied
+                    or unapplied[0].effective_date < applied[0].effective_date
+                )
+            )
+        ):
             issues.append("credit_application_evidence_conflict")
             continue
         if applied:
@@ -123,11 +150,12 @@ def reconstruct_bill_open_amount(
         if unapplied:
             balance += application.amount
 
-    reversal_by_disbursement = {
-        entry.source_id: entry
-        for entry in relevant
-        if entry.entry_type == "disbursement_reversal"
-    }
+    reversal_by_disbursement: dict[UUID, AgingEntryFact] = {}
+    for entry in relevant:
+        if entry.entry_type == "disbursement_reversal":
+            if entry.source_id in reversal_by_disbursement:
+                issues.append("disbursement_reversal_evidence_conflict")
+            reversal_by_disbursement[entry.source_id] = entry
     for application in disbursement_applications:
         applied = tuple(
             entry
@@ -137,15 +165,37 @@ def reconstruct_bill_open_amount(
         if application.occurred_date <= as_of and not applied:
             issues.append("disbursement_application_evidence_missing")
             continue
-        if len(applied) > 1:
+        if (
+            len(applied) > 1
+            or application.bill_id != bill.id
+            or application.amount <= 0
+            or (
+                applied
+                and (
+                    applied[0].amount != -application.amount
+                    or applied[0].effective_date != application.occurred_date
+                    or applied[0].effective_date < issue_entries[0].effective_date
+                )
+            )
+        ):
             issues.append("disbursement_application_evidence_conflict")
             continue
         if applied:
             balance += applied[0].amount
-        if (
-            application.disbursement_id is not None
-            and application.disbursement_id in reversal_by_disbursement
-        ):
+        if application.disbursement_id is None:
+            issues.append("disbursement_identity_missing")
+            continue
+        reversal = reversal_by_disbursement.get(application.disbursement_id)
+        if reversal:
+            expected = application.disbursement_total_applied
+            if (
+                not applied
+                or reversal.effective_date < applied[0].effective_date
+                or reversal.amount
+                != (expected if expected is not None else application.amount)
+            ):
+                issues.append("disbursement_reversal_evidence_conflict")
+                continue
             balance += application.amount
 
     if balance < 0 or balance > bill.total_amount:
