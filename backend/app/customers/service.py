@@ -769,26 +769,28 @@ class CustomerService:
             )
             if location is None or location.archived_at is not None:
                 raise CustomerChildNotFoundError("Service Location", location_id)
-            candidate = ServiceLocationCreate(
-                **{
+            # PATCH validates supplied fields. A stored legacy value must not
+            # prevent correcting a different field or retiring the location.
+            active = changes.get("active", location.active)
+            promote = active and changes.get("is_primary") is True
+            if promote or (active and not location.active):
+                # Do not displace a usable primary or reactivate a site until
+                # the effective service address passes current input rules.
+                ServiceLocationCreate.model_validate({
                     field: changes.get(field, getattr(location, field))
-                    for field in ServiceLocationCreate.model_fields
-                }
-            )
-            validated = candidate.model_dump()
-            if validated["is_primary"] and validated["active"]:
+                    for field in ("address", "city", "state", "postal_code", "country")
+                })
+            if promote:
                 await self._clear_primary_locations(
                     session, context=context,
                     customer_id=customer.id,
                     exclude_id=location.id,
                 )
-            if not validated["active"]:
-                validated["is_primary"] = False
+            if not active or (not location.active and not promote):
                 changes["is_primary"] = False
             changed_fields: list[str] = []
             was_active = location.active
-            for field in changes:
-                value = validated[field]
+            for field, value in changes.items():
                 if getattr(location, field) != value:
                     setattr(location, field, value)
                     changed_fields.append(field)

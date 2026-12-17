@@ -169,7 +169,7 @@ function normalizeProperty(property: CustomerResponseRecord): CustomerProperty {
     sewer_septic:
       property.sewer_septic === "sewer" || property.sewer_septic === "septic"
         ? property.sewer_septic
-        : "unknown",
+        : reviewFields(property).includes("sewer_septic") ? null : "unknown",
     property_notes: optionalString(property.property_notes),
     is_primary: property.is_primary === true,
     created_at: stringValue(property.created_at),

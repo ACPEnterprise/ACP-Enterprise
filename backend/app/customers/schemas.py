@@ -345,6 +345,14 @@ class ServiceLocationUpdate(StrictSchema):
     sewer_septic: str | None = Field(default=None, pattern="^(sewer|septic|unknown)$")
     is_primary: bool | None = None
 
+    @field_validator(
+        "nickname", "address_line_2", "gate_code", "property_notes",
+        "property_type", "gate_access_instructions", "water_shutoff_location",
+    )
+    @classmethod
+    def clean_optional(cls, value: str | None) -> str | None:
+        return optional_text(value)
+
     @field_validator("address", "city", "state", "postal_code")
     @classmethod
     def required_location_text(cls, value: str | None) -> str:

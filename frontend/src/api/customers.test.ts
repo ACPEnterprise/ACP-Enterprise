@@ -279,6 +279,17 @@ describe("customer response normalization", () => {
     ]);
   });
 
+  it("distinguishes a flagged waste classification from an explicit unknown", async () => {
+    const patch = vi.spyOn(apiClient, "patch").mockResolvedValueOnce({
+      data: { id: "location", customer_id: "customer", review_fields: ["sewer_septic"], sewer_septic: "legacy" },
+    } as never).mockResolvedValueOnce({
+      data: { id: "location", customer_id: "customer", review_fields: [], sewer_septic: "unknown" },
+    } as never);
+    expect((await updateCustomerProperty("customer", "location", { active: false })).sewer_septic).toBeNull();
+    expect((await updateCustomerProperty("customer", "location", { sewer_septic: "unknown" })).sewer_septic).toBe("unknown");
+    expect(patch).toHaveBeenLastCalledWith("/api/v1/customers/customer/locations/location", { sewer_septic: "unknown" });
+  });
+
   it("preserves zero coordinates and sends explicit location corrections", async () => {
     const corrections = { gps_latitude: 0, gps_longitude: null, country: "CA" };
     const patch = vi.spyOn(apiClient, "patch").mockResolvedValue({

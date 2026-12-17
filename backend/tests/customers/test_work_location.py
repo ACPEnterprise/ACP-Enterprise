@@ -344,3 +344,63 @@ async def test_job_lookup_matches_literal_description_and_scoped_visits(sites):
             permissions.remove(grant)
             assert (await client.post(url, json=params)).status_code == 403
             permissions.add(grant)
+
+@pytest.mark.asyncio
+async def test_patch_legacy_site_in_stages_without_displacing_another_primary(sites, monkeypatch):
+    import httpx
+    from app.customers.router import router
+    from app.customers.service import customer_service
+    from app.database.session import get_database_session
+    from app.platform.permissions.dependencies import get_authorization_context
+    from fastapi import FastAPI
+
+    db, customer, site = sites
+    site.city = ""
+    site.country = "??"
+    site.property_notes = "n" * 4001
+    primary = ServiceLocation(
+        id=uuid4(), customer_id=customer.id, active=True, is_primary=True,
+        address="20 Maple", city="Tampa", state="FL", postal_code="33602", country="US",
+    )
+    primary_id = primary.id
+    db.add(primary)
+    db.commit()
+    events = []
+    monkeypatch.setattr(customer_service, "_stage_event", lambda *args, **kwargs: events.append(kwargs))
+
+    @asynccontextmanager
+    async def transaction():
+        with db.begin():
+            yield
+
+    session = SimpleNamespace(
+        begin=transaction, scalar=AsyncMock(side_effect=db.scalar), scalars=AsyncMock(side_effect=db.scalars),
+    )
+    ctx = SimpleNamespace(company=SimpleNamespace(id=customer.company_id), has_permission=lambda _: True)
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_database_session] = lambda: session
+    app.dependency_overrides[get_authorization_context] = lambda: ctx
+    path = f"/api/v1/customers/{customer.id}/locations/{site.id}"
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://offline") as client:
+        saved = await client.patch(path, json={"nickname": " Rear ", "gate_code": " "})
+        assert saved.status_code == 200, saved.text
+        assert saved.json()["nickname"] == "Rear" and saved.json()["gate_code"] is None
+        assert saved.json()["review_fields"] == ["city", "country", "property_notes", "sewer_septic"]
+        assert events[-1]["payload"]["changed_fields"] == ["nickname"]
+        assert (await client.patch(path, json={"active": False})).status_code == 200
+        assert (await client.patch(path, json={"city": " Tampa "})).status_code == 200
+        for bad in ({"city": ""}, {"sewer_septic": "legacy code"}, {"property_notes": "n" * 4001},
+                    {"active": True}, {"active": True, "is_primary": True}):
+            assert (await client.patch(path, json=bad)).status_code == 422
+        assert not any(event["entity_id"] == primary_id for event in events)
+        repaired = await client.patch(path, json={"country": "us", "active": True})
+        assert repaired.status_code == 200 and not repaired.json()["is_primary"]
+        assert repaired.json()["review_fields"] == ["property_notes", "sewer_septic"]
+        promoted = await client.patch(path, json={"is_primary": True})
+        assert promoted.status_code == 200 and promoted.json()["is_primary"]
+        assert promoted.json()["sewer_septic"] == "legacy code"
+    db.expire_all()
+    assert site.city == "Tampa" and "tampa" in site.normalized_address
+    assert site.property_notes == "n" * 4001 and site.active and site.is_primary
+    assert not primary.is_primary and primary.active

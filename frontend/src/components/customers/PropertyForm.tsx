@@ -27,7 +27,7 @@ export function PropertyForm({ property, isSaving, onSubmit, onCancel }: Propert
     property_type: property?.property_type ?? "unknown",
     gate_access_instructions: property?.gate_access_instructions ?? "",
     water_shutoff_location: property?.water_shutoff_location ?? "",
-    sewer_septic: property?.sewer_septic ?? "unknown",
+    sewer_septic: property ? property.sewer_septic : "unknown",
     property_notes: property?.property_notes ?? "",
     active: property?.active ?? true,
     is_primary: property?.active !== false && Boolean(property?.is_primary),
@@ -37,6 +37,11 @@ export function PropertyForm({ property, isSaving, onSubmit, onCancel }: Propert
     value: CustomerPropertyInput[Key],
   ) => setForm((current) => ({ ...current, [key]: value }));
 
+  const needsAddress = !property || (property.active === false && form.active === true)
+    || (!property.is_primary && form.is_primary);
+  const required = (field: "address_line_1" | "city" | "state" | "postal_code" | "country") =>
+    needsAddress || form[field] !== property?.[field];
+
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (isSaving) return;
@@ -45,16 +50,22 @@ export function PropertyForm({ property, isSaving, onSubmit, onCancel }: Propert
       const value = data.get(name);
       return value ? Number(value) : original === undefined ? undefined : null;
     };
+    const text = (field: "nickname" | "gate_code" | "address_line_2" | "gate_access_instructions"
+      | "water_shutoff_location" | "property_notes") => {
+      const value = form[field];
+      if (property && value === (property[field] ?? "")) return property[field] ?? null;
+      return value?.trim() || null;
+    };
     onSubmit({
       ...form,
       gps_latitude: coordinate("latitude", property?.gps_latitude),
       gps_longitude: coordinate("longitude", property?.gps_longitude),
-      nickname: form.nickname?.trim() || null,
-      gate_code: form.gate_code?.trim() || null,
-      address_line_2: form.address_line_2?.trim() || null,
-      gate_access_instructions: form.gate_access_instructions?.trim() || null,
-      water_shutoff_location: form.water_shutoff_location?.trim() || null,
-      property_notes: form.property_notes?.trim() || null,
+      nickname: text("nickname"),
+      gate_code: text("gate_code"),
+      address_line_2: text("address_line_2"),
+      gate_access_instructions: text("gate_access_instructions"),
+      water_shutoff_location: text("water_shutoff_location"),
+      property_notes: text("property_notes"),
     });
   };
 
@@ -67,19 +78,20 @@ export function PropertyForm({ property, isSaving, onSubmit, onCancel }: Propert
         </label>
         <label className="text-sm text-content-secondary md:col-span-2">
           Address line 1
-          <input className={inputClass} required maxLength={200} value={form.address_line_1} onChange={(event) => update("address_line_1", event.target.value)} />
+          <input className={inputClass} required={required("address_line_1")} maxLength={200} value={form.address_line_1} onChange={(event) => update("address_line_1", event.target.value)} />
         </label>
         <label className="text-sm text-content-secondary md:col-span-2">
           Address line 2
           <input className={inputClass} maxLength={200} value={form.address_line_2 ?? ""} onChange={(event) => update("address_line_2", event.target.value)} />
         </label>
-        <label className="text-sm text-content-secondary">City<input className={inputClass} required maxLength={100} value={form.city} onChange={(event) => update("city", event.target.value)} /></label>
+        <label className="text-sm text-content-secondary">City<input className={inputClass} required={required("city")} maxLength={100} value={form.city} onChange={(event) => update("city", event.target.value)} /></label>
         <div className="grid grid-cols-2 gap-3">
-          <label className="text-sm text-content-secondary">State<input className={inputClass} required maxLength={100} value={form.state} onChange={(event) => update("state", event.target.value.toUpperCase())} /></label>
-          <label className="text-sm text-content-secondary">ZIP<input className={inputClass} required maxLength={20} value={form.postal_code} onChange={(event) => update("postal_code", event.target.value)} /></label>
+          <label className="text-sm text-content-secondary">State<input className={inputClass} required={required("state")} maxLength={100} value={form.state} onChange={(event) => update("state", event.target.value.toUpperCase())} /></label>
+          <label className="text-sm text-content-secondary">ZIP<input className={inputClass} required={required("postal_code")} maxLength={20} value={form.postal_code} onChange={(event) => update("postal_code", event.target.value)} /></label>
         </div>
         <label className="text-sm text-content-secondary">Country code
-          <input className={inputClass} required={form.country !== undefined} pattern="[A-Za-z]{2}" maxLength={2}
+          <input className={inputClass} required={required("country") && form.country !== undefined}
+            pattern={required("country") ? "[A-Za-z]{2}" : undefined} maxLength={2}
             placeholder="US" value={form.country ?? ""} onChange={event => update("country", event.target.value.toUpperCase())} />
         </label>
         <div className="grid grid-cols-2 gap-3">
@@ -98,7 +110,8 @@ export function PropertyForm({ property, isSaving, onSubmit, onCancel }: Propert
           </select>
         </label>
         <label className="text-sm text-content-secondary">Waste system
-          <select className={inputClass} value={form.sewer_septic ?? "unknown"} onChange={(event) => update("sewer_septic", event.target.value as CustomerPropertyInput["sewer_septic"])}>
+          <select className={inputClass} value={form.sewer_septic ?? ""} onChange={(event) => update("sewer_septic", event.target.value as CustomerPropertyInput["sewer_septic"])}>
+            {form.sewer_septic == null && <option value="" disabled>Keep existing classification for review</option>}
             <option value="unknown">Unknown</option><option value="sewer">Sewer</option><option value="septic">Septic</option>
           </select>
         </label>

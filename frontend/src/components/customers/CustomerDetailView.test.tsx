@@ -347,6 +347,41 @@ describe("CustomerDetailView", () => {
     expect(refetch).toHaveBeenCalledOnce();
   });
 
+  it("allows a partial site repair without rewriting legacy evidence or promoting an incomplete address", async () => {
+    const user = userEvent.setup();
+    const update = vi.fn();
+    const hooks = vi.mocked(customerHooks.useCustomerMutations);
+    hooks.mockReturnValue({ ...hooks(customer.id), updateProperty: mutation(update) } as never);
+    vi.mocked(customerHooks.useCustomerDetail).mockReturnValue({
+      data: { ...customer, properties: [{
+        id: "site", customer_id: customer.id, active: true, is_primary: false,
+        country: "??", nickname: "Old", gate_code: " 012 ", gate_access_instructions: null,
+        water_shutoff_location: null, property_notes: " Long note " + "a".repeat(4001) + " ",
+        address_line_1: "10 Main", address_line_2: null, city: "", state: "FL",
+        postal_code: "33602", property_type: "unknown", sewer_septic: null,
+        review_fields: ["city", "country", "property_notes", "sewer_septic"],
+      }] },
+    } as never);
+    render(<MemoryRouter><CustomerDetailView customerId={customer.id} onBack={vi.fn()} /></MemoryRouter>);
+    await user.click(screen.getByRole("button", { name: "Edit property" }));
+    expect(screen.getByLabelText("Waste system")).toHaveDisplayValue("Keep existing classification for review");
+    await user.type(screen.getByLabelText("Location nickname"), " site");
+    await user.click(screen.getByLabelText("Primary property"));
+    await user.click(screen.getByText("Save property"));
+    expect(update).not.toHaveBeenCalled();
+    await user.click(screen.getByLabelText("Active service location"));
+    await user.click(screen.getByText("Save property"));
+    expect(update).toHaveBeenCalledWith({
+      propertyId: "site", input: { nickname: "Old site", active: false },
+    }, expect.anything());
+    await user.selectOptions(screen.getByLabelText("Waste system"), "unknown");
+    await user.type(screen.getByLabelText("City"), "Tampa");
+    await user.click(screen.getByText("Save property"));
+    expect(update).toHaveBeenLastCalledWith({
+      propertyId: "site", input: { nickname: "Old site", active: false, sewer_septic: "unknown", city: "Tampa" },
+    }, expect.anything());
+  });
+
   it("shows site instructions on demand and updates only the selected location fields", async () => {
     const user = userEvent.setup();
     const update = vi.fn();
