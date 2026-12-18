@@ -312,16 +312,19 @@ function LIAAvailabilitySummary({
           <p className="text-xs font-semibold uppercase tracking-wide text-action-primary">LIA availability</p>
           <p className="text-xs text-content-muted">Authoritative appointments and Branch hours only. Travel and job-specific duration remain a dispatcher check.</p>
         </div>
-        <Badge variant="outline">Advisory capacity · {DEFAULT_DAILY_ASSIGNMENT_TARGET}/technician</Badge>
+        <Badge>Advisory capacity · {DEFAULT_DAILY_ASSIGNMENT_TARGET}/technician</Badge>
       </div>
       {!roster?.technicians.length ? (
         <p className="mt-3 text-sm text-content-muted">No active technician availability is currently evidenced for this Branch.</p>
       ) : (
         <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
           {roster.technicians.map((technician) => {
-            const assigned = activeDateItems.filter(
-              (item) => activeDispatchAssignment(dispatchByAppointment.get(item.id))?.primary_employee_id === technician.employee_id,
-            );
+            const assigned = activeDateItems.filter((item) => {
+              const dispatch = dispatchByAppointment.get(item.id);
+              return dispatch
+                ? activeDispatchAssignment(dispatch)?.primary_employee_id === technician.employee_id
+                : false;
+            });
             const usedMinutes = assigned.reduce((total, item) => total + (item.expected_duration_minutes ?? intervalMinutes), 0);
             const next = operating.closed ? "Branch closed" : usedMinutes < (operating.end - operating.start) ? "Open window" : "No policy time left";
             return (
@@ -363,11 +366,9 @@ export function SchedulingRoute({
       ? searchParams.get("date")!
       : localDateValue(new Date()),
   );
-  const [perspective, setPerspective] = useState<Perspective>(() =>
-    searchParams.get("perspective") === "dispatch"
-      ? "dispatch"
-      : initialPerspective,
-  );
+  const perspective: Perspective = searchParams.get("perspective") === "dispatch"
+    ? "dispatch"
+    : initialPerspective;
   const [view, setView] = useState<View>(() =>
     views.includes(searchParams.get("view") as View)
       ? (searchParams.get("view") as View)
@@ -387,7 +388,7 @@ export function SchedulingRoute({
   const [serviceCategory, setServiceCategory] = useState(
     () => searchParams.get("category") ?? "",
   );
-  const [search, setSearch] = useState(() => searchParams.get("search") ?? "");
+  const search = searchParams.get("search") ?? "";
   const [queueJobStatus, setQueueJobStatus] = useState<JobStatus | "">(() =>
     (operationalJobStatuses as readonly JobStatus[]).includes(
       searchParams.get("jobStatus") as JobStatus,
@@ -814,7 +815,7 @@ export function SchedulingRoute({
         <details className="rounded-lg border border-stroke bg-surface-subtle px-3 py-2">
           <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-semibold">
             <SlidersHorizontal size={16} /> Filters
-            {(branchId || technician || status || serviceCategory) && <Badge variant="outline">Active</Badge>}
+            {(branchId || technician || status || serviceCategory) && <Badge>Active</Badge>}
           </summary>
           <div className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
           <label className="text-sm font-medium">
@@ -1384,7 +1385,7 @@ function DayCalendar({
   );
 }
 
-function DispatchTimeline({
+export function DispatchTimeline({
   date,
   items,
   dispatchByAppointment,
