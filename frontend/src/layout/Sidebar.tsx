@@ -6,9 +6,11 @@ import { IconButton } from "../ui";
 import { BrandRegion } from "./BrandRegion";
 import { navigationGroups } from "./navigation";
 import { PrimaryNavigation } from "./PrimaryNavigation";
+import { useAuth } from "../auth";
 import { useAdministrationAccess } from "../features/administration/hooks";
 import { useEffectivePermissions } from "../auth/usePermissions";
 import { isFieldTechnicianProfile } from "../auth/authorizationProfiles";
+import { useNavigationPreferenceMutations, useNavigationPreferences } from "../hooks/useNavigationPreferences";
 
 interface SidebarProps {
   readonly brand: BrandConfiguration;
@@ -25,8 +27,11 @@ export function Sidebar({
   onNavigate,
   onClose,
 }: SidebarProps) {
+  const { activeCompany, user } = useAuth();
   const administrationAccess = useAdministrationAccess();
   const permissions = useEffectivePermissions();
+  const navigationPreferences = useNavigationPreferences(user?.id, activeCompany?.id, Boolean(user && activeCompany));
+  const navigationPreferenceMutations = useNavigationPreferenceMutations(user?.id, activeCompany?.id);
   const fieldTechnician = isFieldTechnicianProfile(permissions);
   const fieldNavigationIds = new Set(["technician", "my-schedule", "workday", "my-jobs"]);
   const visibleGroups = navigationGroups.map((group) => ({
@@ -43,6 +48,7 @@ export function Sidebar({
     }),
   }))
     .filter((group) => group.items.length > 0);
+  const visibleItems = visibleGroups.flatMap((group) => group.items);
   return (
     <aside
       ref={navigationRef}
@@ -68,7 +74,13 @@ export function Sidebar({
           />
         )}
       </div>
-      <PrimaryNavigation groups={visibleGroups} onNavigate={onNavigate} />
+      <PrimaryNavigation
+        groups={visibleGroups}
+        items={visibleItems}
+        preferences={navigationPreferences.data}
+        preferenceMutations={navigationPreferenceMutations}
+        onNavigate={onNavigate}
+      />
     </aside>
   );
 }

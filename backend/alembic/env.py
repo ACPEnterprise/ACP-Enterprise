@@ -85,6 +85,7 @@ from app.platform.employees import models as employee_models  # noqa: F401
 from app.platform.factory_control import models as factory_control_models  # noqa: F401
 from app.platform.idempotency import models as idempotency_models  # noqa: F401
 from app.platform.notifications import models as notification_models  # noqa: F401
+from app.platform.navigation_preferences import models as navigation_preference_models  # noqa: F401
 from app.platform.onboarding import models as onboarding_models  # noqa: F401
 from app.platform.permissions import models as permission_models  # noqa: F401
 from app.platform.provider_connections import (

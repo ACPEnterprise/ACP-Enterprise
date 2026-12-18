@@ -48,6 +48,7 @@ const expectedLocalInput = (value: string) => {
 
 describe("SchedulingRoute", () => {
   beforeEach(() => {
+    window.localStorage.clear();
     permissions = new Set([
       "COMPANY_SCHEDULING_READ",
       "COMPANY_DISPATCH_READ",
@@ -132,9 +133,7 @@ describe("SchedulingRoute", () => {
         <SchedulingRoute />
       </MemoryRouter>,
     );
-    expect(
-      screen.getByRole("heading", { name: "Service Board" }),
-    ).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Service Board" })).not.toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Day calendar" })).toBeVisible();
     const dayCalendar = within(screen.getByRole("region", { name: "Day calendar" }));
     expect(dayCalendar.getAllByText(":15").length).toBeGreaterThan(0);
@@ -145,7 +144,7 @@ describe("SchedulingRoute", () => {
       2,
     );
     const block = dayCalendar.getByRole("button", { name: /APT-000001/ });
-    expect(block).toHaveStyle({ top: "120px", height: "120px" });
+    expect(block).toHaveStyle({ top: "540px", height: "120px" });
   });
 
   it("shows current time on today's Schedule and Dispatch timelines", () => {
@@ -201,6 +200,12 @@ describe("SchedulingRoute", () => {
       error: new Error("jobs failed"),
       refetch: jobsRefetch,
     } as never);
+    vi.mocked(useBranchCalendarRoster).mockReturnValue({
+      isLoading: false,
+      isError: false,
+      data: { technicians: [] },
+      refetch: vi.fn(),
+    } as never);
     render(
       <MemoryRouter>
         <SchedulingRoute />
@@ -242,17 +247,23 @@ describe("SchedulingRoute", () => {
       data: { items: [], total_count: 0, total_pages: 0 },
       refetch: jobsRefetch,
     } as never);
+    vi.mocked(useBranchCalendarRoster).mockReturnValue({
+      isLoading: false,
+      isError: false,
+      data: { technicians: [] },
+      refetch: vi.fn(),
+    } as never);
     render(
       <MemoryRouter>
         <SchedulingRoute />
       </MemoryRouter>,
     );
     await userEvent.click(
-      screen.getByRole("button", { name: "Refresh authoritative calendar" }),
+      screen.getByRole("button", { name: "Refresh calendar" }),
     );
     // Main calendar, graph scope, and queue scope are all authoritative
     // projections and must refresh together.
-    expect(appointmentRefetch).toHaveBeenCalledTimes(3);
+    expect(appointmentRefetch).toHaveBeenCalledTimes(2);
     expect(dispatchRefetch).toHaveBeenCalledTimes(2);
     expect(jobsRefetch).toHaveBeenCalledTimes(2);
   });
@@ -268,6 +279,7 @@ describe("SchedulingRoute", () => {
         <SchedulingRoute />
       </MemoryRouter>,
     );
+    await userEvent.click(screen.getByRole("button", { name: "Calendar preferences" }));
     await userEvent.selectOptions(screen.getByLabelText("Branch"), "branch-1");
     await userEvent.selectOptions(
       screen.getByLabelText("Appointment status"),
@@ -308,12 +320,13 @@ describe("SchedulingRoute", () => {
     expect(screen.queryByRole("region", { name: "Day calendar" })).not.toBeInTheDocument();
   });
 
-  it("shows Branch roster technicians even when they have zero Appointments", () => {
+  it("shows Branch roster technicians even when they have zero Appointments", async () => {
     vi.mocked(useAppointments).mockReturnValue({ isLoading: false, isError: false, data: { items: [], total_count: 0, page: 1, page_size: 100 } } as never);
     vi.mocked(useBranchCalendarRoster).mockReturnValue({ isLoading: false, isError: false, data: { technicians: [{ employee_id: "employee-michael", employee_number: "E-1", display_name: "Michael Brian", job_title: "Technician", readiness: "AVAILABLE", readiness_reasons: [], availability_confidence: "branch_schedule" }] } } as never);
     render(<MemoryRouter><SchedulingRoute /></MemoryRouter>);
-    expect(screen.getAllByText("Michael Brian").some((item) => item.tagName === "DIV")).toBe(true);
-    expect(screen.getByText("Available roster")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Calendar preferences" }));
+    expect(screen.getByRole("checkbox", { name: "Michael Brian" })).toBeChecked();
+    expect(screen.queryByText("Available roster")).not.toBeInTheDocument();
   });
 
   it("exposes CSR booking only with Customer read plus Scheduling and Job manage authority", () => {
@@ -355,7 +368,8 @@ describe("SchedulingRoute", () => {
         <SchedulingRoute />
       </MemoryRouter>,
     );
-    await userEvent.click(screen.getByRole("button", { name: "Week" }));
+    await userEvent.click(screen.getByRole("button", { name: "Calendar preferences" }));
+    await userEvent.selectOptions(screen.getByLabelText("Calendar view"), "week");
     expect(screen.getByRole("region", { name: "Week calendar" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Previous week" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Next week" })).toBeVisible();
@@ -367,11 +381,12 @@ describe("SchedulingRoute", () => {
     vi.mocked(useBranchCalendarRoster).mockReturnValue({ isLoading: false, isError: false, data: { technicians: [{ employee_id: "employee-alex", employee_number: "E-1", display_name: "Alex Technician", job_title: null, readiness: "AVAILABLE", readiness_reasons: [], availability_confidence: "branch_schedule" }] } } as never);
     vi.mocked(useDispatchBoard).mockReturnValue({ isLoading: false, isError: false, data: { total_count: 2, items: [appointment, nextVisit].map((item) => ({ appointment_id: item.id, appointment_number: item.appointment_number, job_id: "job-multi", branch_id: "branch-1", status: "scheduled", window_start_at: item.arrival_window_start_at, window_end_at: item.arrival_window_end_at, assignment: { id: `assignment-${item.id}`, appointment_id: item.id, appointment_number: item.appointment_number, job_id: "job-multi", company_id: "company-1", branch_id: "branch-1", primary_employee_id: "employee-alex", primary_employee_name: "Alex Technician", status: "assigned", arrival_state: "pending", active_exception_code: null, assignment_reason: "scheduled", window_start_at: item.arrival_window_start_at, window_end_at: item.arrival_window_end_at, effective_at: item.arrival_window_start_at, released_at: null, version: 1, crew_members: [] } })) } } as never);
     render(<MemoryRouter initialEntries={["/scheduling?date=2026-08-13"]}><SchedulingRoute /></MemoryRouter>);
-    await userEvent.click(screen.getByRole("button", { name: "Week" }));
+    await userEvent.click(screen.getByRole("button", { name: "Calendar preferences" }));
+    await userEvent.selectOptions(screen.getByLabelText("Calendar view"), "week");
     const week = screen.getByRole("region", { name: "Week calendar" });
-    expect(within(week).getByText("Alex Technician")).toBeVisible();
+    expect(within(week).getAllByRole("button", { name: /Alex Technician/ }).length).toBe(2);
     expect(within(week).getAllByText("Continuation")).toHaveLength(2);
-    expect(within(week).getAllByText("Open capacity").length).toBeGreaterThan(0);
+    expect(within(week).queryByText("Open capacity")).not.toBeInTheDocument();
   });
 
   it("projects the same appointments across Work Week, Month, and Dispatch", async () => {
@@ -385,20 +400,17 @@ describe("SchedulingRoute", () => {
         <SchedulingRoute />
       </MemoryRouter>,
     );
-    await userEvent.click(screen.getByRole("button", { name: "Work Week" }));
+    await userEvent.click(screen.getByRole("button", { name: "Calendar preferences" }));
+    await userEvent.selectOptions(screen.getByLabelText("Calendar view"), "work_week");
     expect(
       screen.getByRole("region", { name: "Work Week calendar" }),
     ).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "Month" }));
+    await userEvent.selectOptions(screen.getByLabelText("Calendar view"), "month");
     expect(
       screen.getByRole("region", { name: "Month calendar" }),
     ).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "Day" }));
-    await userEvent.click(screen.getByRole("button", { name: "Dispatch" }));
-    expect(
-      screen.getByRole("region", { name: "Dispatch timeline" }),
-    ).toBeVisible();
-    expect(screen.getByText(/review-only/i)).toBeVisible();
+    await userEvent.selectOptions(screen.getByLabelText("Calendar view"), "day");
+    expect(screen.getByRole("region", { name: "Day calendar" })).toBeVisible();
   });
 
   it("opens directly in the Dispatch calendar perspective", () => {
@@ -412,9 +424,7 @@ describe("SchedulingRoute", () => {
         <SchedulingRoute />
       </MemoryRouter>,
     );
-    expect(
-      screen.getByRole("region", { name: "Dispatch timeline" }),
-    ).toBeVisible();
+    expect(screen.getByRole("region", { name: "Day calendar" })).toBeVisible();
   });
 
   it("restores a direct-linked operating scope instead of resetting the CSR workspace", async () => {
@@ -436,13 +446,14 @@ describe("SchedulingRoute", () => {
     expect(
       screen.getByRole("region", { name: "Month calendar" }),
     ).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Calendar preferences" }));
     expect(screen.getByLabelText("Branch")).toHaveValue("branch-1");
     expect(screen.getByLabelText("Appointment status")).toHaveValue(
       "scheduled",
     );
-    expect(screen.getByLabelText("Technician")).toHaveValue("__unassigned");
-    expect(screen.getByLabelText("Search schedule")).toHaveValue("Taylor");
-    await userEvent.click(screen.getByRole("button", { name: "Unassigned" }));
+    expect(screen.getByRole("checkbox", { name: "Unassigned" })).toBeChecked();
+    expect(screen.queryByLabelText("Search schedule")).not.toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText("Calendar view"), "unassigned");
     expect(screen.getByLabelText("Queue Job status")).toHaveValue("ready");
     expect(screen.getByLabelText("Queue priority")).toHaveValue("emergency");
     expect(screen.getByLabelText("Queue state")).toHaveValue(
@@ -466,7 +477,8 @@ describe("SchedulingRoute", () => {
     const date = screen.getByLabelText("Service date");
     await userEvent.clear(date);
     await userEvent.type(date, "2026-08-13");
-    await userEvent.click(screen.getByRole("button", { name: "Month" }));
+    await userEvent.click(screen.getByRole("button", { name: "Calendar preferences" }));
+    await userEvent.selectOptions(screen.getByLabelText("Calendar view"), "month");
     await userEvent.click(
       within(screen.getByRole("region", { name: "Month calendar" })).getByRole(
         "button",
@@ -651,11 +663,10 @@ describe("SchedulingRoute", () => {
     const date = screen.getByLabelText("Service date");
     await userEvent.clear(date);
     await userEvent.type(date, "2026-08-13");
-    await userEvent.selectOptions(
-      screen.getByLabelText("Technician"),
-      "__unassigned",
-    );
-    await userEvent.click(screen.getByRole("button", { name: "Month" }));
+    await userEvent.click(screen.getByRole("button", { name: "Calendar preferences" }));
+    const unassigned = screen.getByRole("checkbox", { name: "Unassigned" }) as HTMLInputElement;
+    if (!unassigned.checked) await userEvent.click(unassigned);
+    await userEvent.selectOptions(screen.getByLabelText("Calendar view"), "month");
 
     const month = screen.getByRole("region", { name: "Month calendar" });
     expect(within(month).getByLabelText("5 appointments")).toBeVisible();
@@ -699,7 +710,7 @@ describe("SchedulingRoute", () => {
       }),
     );
     expect(screen.getByRole("region", { name: "Day calendar" })).toBeVisible();
-    expect(screen.getByLabelText("Technician")).toHaveValue("__unassigned");
+    expect(screen.getByRole("checkbox", { name: "Unassigned" })).toBeChecked();
   });
 
   it("surfaces appointment-level assignment gaps in Unassigned", async () => {
@@ -713,7 +724,8 @@ describe("SchedulingRoute", () => {
         <SchedulingRoute />
       </MemoryRouter>,
     );
-    await userEvent.click(screen.getByRole("button", { name: "Unassigned" }));
+    await userEvent.click(screen.getByRole("button", { name: "Calendar preferences" }));
+    await userEvent.selectOptions(screen.getByLabelText("Calendar view"), "unassigned");
     expect(
       screen.getByRole("heading", { name: "Needs Scheduling work queue" }),
     ).toBeVisible();
@@ -734,7 +746,8 @@ describe("SchedulingRoute", () => {
         <SchedulingRoute />
       </MemoryRouter>,
     );
-    await userEvent.click(screen.getByRole("button", { name: "Unassigned" }));
+    await userEvent.click(screen.getByRole("button", { name: "Calendar preferences" }));
+    await userEvent.selectOptions(screen.getByLabelText("Calendar view"), "unassigned");
     expect(
       screen.getByRole("heading", { name: "Needs Scheduling work queue" }),
     ).toBeVisible();
@@ -771,9 +784,8 @@ describe("SchedulingRoute", () => {
         <SchedulingRoute />
       </MemoryRouter>,
     );
-    await userEvent.click(
-      screen.getByRole("button", { name: "Needs Scheduling 1" }),
-    );
+    await userEvent.click(screen.getByRole("button", { name: "Calendar preferences" }));
+    await userEvent.selectOptions(screen.getByLabelText("Calendar view"), "unassigned");
     expect(screen.getByRole("heading", { name: "Needs Scheduling work queue" })).toBeVisible();
     expect(
       screen.getByRole("link", { name: "Open Job to schedule" }),
@@ -783,7 +795,7 @@ describe("SchedulingRoute", () => {
     );
   });
 
-  it("renders technician and unassigned lanes without claiming open time is availability", () => {
+  it("renders fixed appointment lanes without technician headings or roster descriptions", () => {
     const second = {
       ...appointment,
       id: "appointment-2",
@@ -840,17 +852,9 @@ describe("SchedulingRoute", () => {
         <SchedulingRoute />
       </MemoryRouter>,
     );
-    expect(
-      screen
-        .getAllByText("Alex Technician")
-        .some((item) => item.tagName === "DIV"),
-    ).toBe(true);
-    expect(
-      screen.getAllByText("Unassigned").some((item) => item.tagName === "DIV"),
-    ).toBe(true);
-    expect(
-      screen.getByText(/lane labels disclose roster availability authority/i),
-    ).toBeVisible();
+    expect(screen.getByRole("button", { name: /APT-000001.*Alex Technician.*EN ROUTE/i })).toBeVisible();
+    expect(screen.queryByText("Technician column")).not.toBeInTheDocument();
+    expect(screen.queryByText("Available roster")).not.toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /APT-000001.*EN ROUTE/i }),
     ).toBeVisible();
@@ -867,7 +871,7 @@ describe("SchedulingRoute", () => {
         <SchedulingRoute />
       </MemoryRouter>,
     );
-    expect(screen.getAllByText("Unassigned").length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("button", { name: /APT-000001.*unassigned/i }).length).toBeGreaterThan(0);
 
     vi.mocked(useDispatchBoard).mockReturnValue({
       isLoading: false,
@@ -913,7 +917,6 @@ describe("SchedulingRoute", () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getAllByText("Michael Brian").length).toBeGreaterThan(0);
     expect(
       screen.getAllByRole("button", { name: /APT-000001.*Michael Brian/i })
         .length,

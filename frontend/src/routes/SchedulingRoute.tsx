@@ -99,8 +99,8 @@ type SchedulingPreferences = {
   branchId?: string;
   status?: AppointmentStatus | "";
   technician?: string;
+  selectedTechnicianIds?: string[];
   serviceCategory?: string;
-  showTechnicianHeadings?: boolean;
   compactAppointmentCards?: boolean;
 };
 
@@ -257,8 +257,6 @@ const UNASSIGNED_LANE: CalendarLane = {
 
 function calendarLanes(
   roster: readonly BranchCalendarTechnician[],
-  items: readonly AppointmentDetail[],
-  dispatchByAppointment: Map<string, DispatchBoardItem>,
 ): CalendarLane[] {
   const lanes = new Map<string, CalendarLane>();
   for (const technician of roster) {
@@ -269,24 +267,21 @@ function calendarLanes(
       readinessReasons: technician.readiness_reasons,
     });
   }
-  for (const item of items) {
-    const dispatch = dispatchByAppointment.get(item.id);
-    const assignment = dispatch ? activeDispatchAssignment(dispatch) : null;
-    if (assignment?.primary_employee_id && !lanes.has(assignment.primary_employee_id)) {
-      lanes.set(assignment.primary_employee_id, {
-        id: assignment.primary_employee_id,
-        label: assignment.primary_employee_name ?? "Assigned technician",
-        readiness: "READINESS_BLOCKED",
-        readinessReasons: ["outside_current_roster"],
-      });
-    }
-  }
   return [UNASSIGNED_LANE, ...Array.from(lanes.values()).sort((a, b) => a.label.localeCompare(b.label))];
 }
 
 const appointmentLaneId = (item: AppointmentDetail, dispatchByAppointment: Map<string, DispatchBoardItem>) => {
   const dispatch = dispatchByAppointment.get(item.id);
   return (dispatch ? activeDispatchAssignment(dispatch)?.primary_employee_id : null) ?? UNASSIGNED_LANE.id;
+};
+
+const renderLaneId = (
+  item: AppointmentDetail,
+  dispatchByAppointment: Map<string, DispatchBoardItem>,
+  laneIds: ReadonlySet<string>,
+) => {
+  const laneId = appointmentLaneId(item, dispatchByAppointment);
+  return laneIds.has(laneId) ? laneId : UNASSIGNED_LANE.id;
 };
 
 function policyMinutes(policy: BranchSchedulingPolicy | undefined, day: Date) {
@@ -401,6 +396,9 @@ export function SchedulingRoute({
   const [technician, setTechnician] = useState(
     () => searchParams.get("technician") ?? storedPreferences.technician ?? "",
   );
+  const [selectedTechnicianIds, setSelectedTechnicianIds] = useState<string[] | null>(
+    () => storedPreferences.selectedTechnicianIds ?? null,
+  );
   const [serviceCategory, setServiceCategory] = useState(
     () => searchParams.get("category") ?? storedPreferences.serviceCategory ?? "",
   );
@@ -434,9 +432,6 @@ export function SchedulingRoute({
   );
   const [selectedId, setSelectedId] = useState<string | null>(() =>
     searchParams.get("appointment"),
-  );
-  const [showTechnicianHeadings, setShowTechnicianHeadings] = useState(
-    () => storedPreferences.showTechnicianHeadings ?? false,
   );
   const [compactAppointmentCards, setCompactAppointmentCards] = useState(
     () => storedPreferences.compactAppointmentCards ?? true,
@@ -528,18 +523,6 @@ export function SchedulingRoute({
     () => new Map((queueJobs.data?.items ?? []).map((job) => [job.id, job])),
     [queueJobs.data?.items],
   );
-  const technicians = useMemo(
-    () =>
-      Array.from(
-        new Set(
-          [
-            ...(branchRoster.data?.technicians.map((item) => item.display_name) ?? []),
-            ...(dispatch.data?.items ?? []).flatMap((item) => assignedTechnicianNames(item)),
-          ],
-        ),
-      ).sort(),
-    [branchRoster.data?.technicians, dispatch.data?.items],
-  );
   const serviceCategories = useMemo(
     () =>
       Array.from(
@@ -584,8 +567,25 @@ export function SchedulingRoute({
     ],
   );
   const lanes = useMemo(
-    () => calendarLanes(branchRoster.data?.technicians ?? [], visible, dispatchByAppointment),
-    [branchRoster.data?.technicians, dispatchByAppointment, visible],
+    () => calendarLanes(branchRoster.data?.technicians ?? []),
+    [branchRoster.data?.technicians],
+  );
+  const allLaneIds = useMemo(() => new Set(lanes.map((lane) => lane.id)), [lanes]);
+  const effectiveSelectedTechnicianIds = useMemo(
+    () => new Set(
+      selectedTechnicianIds === null
+        ? lanes.map((lane) => lane.id)
+        : selectedTechnicianIds,
+    ),
+    [lanes, selectedTechnicianIds],
+  );
+  const selectedLanes = useMemo(
+    () => lanes.filter((lane) => effectiveSelectedTechnicianIds.has(lane.id)),
+    [effectiveSelectedTechnicianIds, lanes],
+  );
+  const calendarVisible = useMemo(
+    () => visible.filter((item) => effectiveSelectedTechnicianIds.has(renderLaneId(item, dispatchByAppointment, allLaneIds))),
+    [allLaneIds, dispatchByAppointment, effectiveSelectedTechnicianIds, visible],
   );
   const issues = useMemo(
     () =>
@@ -645,8 +645,8 @@ export function SchedulingRoute({
           branchId,
           status,
           technician,
+          selectedTechnicianIds: selectedTechnicianIds ?? undefined,
           serviceCategory,
-          showTechnicianHeadings,
           compactAppointmentCards,
         } satisfies SchedulingPreferences),
       );
@@ -658,11 +658,16 @@ export function SchedulingRoute({
     branchId,
     compactAppointmentCards,
     serviceCategory,
-    showTechnicianHeadings,
+    selectedTechnicianIds,
     status,
     technician,
     view,
   ]);
+
+  const setTechnicianSelection = (ids: string[]) => {
+    setTechnician("");
+    setSelectedTechnicianIds(ids);
+  };
 
   const selectAppointment = (appointment: AppointmentDetail) =>
     setSelectedId(appointment.id);
@@ -814,14 +819,6 @@ export function SchedulingRoute({
                   </Select>
                 </label>
                 <label className="text-sm font-medium">
-                  Technician
-                  <Select className="mt-1" aria-label="Technician" value={technician} onChange={(event) => setTechnician(event.target.value)}>
-                    <option value="">All technicians</option>
-                    <option value="__unassigned">Unassigned only</option>
-                    {technicians.map((name) => <option key={name}>{name}</option>)}
-                  </Select>
-                </label>
-                <label className="text-sm font-medium">
                   Status
                   <Select className="mt-1" aria-label="Appointment status" value={status} onChange={(event) => setStatus(event.target.value as AppointmentStatus | "")}>
                     <option value="">All statuses</option>
@@ -836,8 +833,34 @@ export function SchedulingRoute({
                   </Select>
                 </label>
               </div>
+              <fieldset className="grid gap-2 text-sm">
+                <legend className="font-medium">Technicians</legend>
+                <label className="inline-flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={selectedLanes.length === lanes.length}
+                    onChange={(event) => setTechnicianSelection(event.target.checked ? lanes.map((lane) => lane.id) : [])}
+                  />
+                  Select All
+                </label>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {lanes.map((lane) => (
+                    <label className="inline-flex items-center gap-2" key={lane.id}>
+                      <input
+                        type="checkbox"
+                        checked={effectiveSelectedTechnicianIds.has(lane.id)}
+                        onChange={(event) => {
+                          const next = new Set(effectiveSelectedTechnicianIds);
+                          if (event.target.checked) next.add(lane.id); else next.delete(lane.id);
+                          setTechnicianSelection(Array.from(next));
+                        }}
+                      />
+                      {lane.label}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
               <div className="flex flex-wrap gap-4 text-sm">
-                <label className="inline-flex items-center gap-2"><input type="checkbox" checked={showTechnicianHeadings} onChange={(event) => setShowTechnicianHeadings(event.target.checked)} />Show technician headings</label>
                 <label className="inline-flex items-center gap-2"><input type="checkbox" checked={compactAppointmentCards} onChange={(event) => setCompactAppointmentCards(event.target.checked)} />Compact cards</label>
               </div>
             </div>
@@ -946,15 +969,14 @@ export function SchedulingRoute({
         ) : view === "day" ? (
           <DayCalendar
             date={date}
-            items={visible}
-            lanes={lanes}
+            items={calendarVisible}
+            lanes={selectedLanes}
             policy={branchPolicy.data}
             dispatchByAppointment={dispatchByAppointment}
             jobsById={jobsById}
             onSelect={selectAppointment}
             canManage={canManage && canDispatchManage}
             onMove={moveAppointment}
-            showTechnicianHeadings={showTechnicianHeadings}
             compactAppointmentCards={compactAppointmentCards}
           />
         ) : view === "month" ? (
@@ -973,13 +995,12 @@ export function SchedulingRoute({
           <WeekCalendar
             date={date}
             workWeek={view === "work_week"}
-            items={visible}
-            lanes={lanes}
+            items={calendarVisible}
+            lanes={selectedLanes}
             policy={branchPolicy.data}
             dispatchByAppointment={dispatchByAppointment}
             jobsById={jobsById}
             onSelect={selectAppointment}
-            showTechnicianHeadings={showTechnicianHeadings}
             compactAppointmentCards={compactAppointmentCards}
           />
         ))}
@@ -1074,7 +1095,6 @@ function DayCalendar({
   onSelect,
   canManage,
   onMove,
-  showTechnicianHeadings,
   compactAppointmentCards,
 }: {
   readonly date: string;
@@ -1086,13 +1106,14 @@ function DayCalendar({
   readonly onSelect: (item: AppointmentDetail) => void;
   readonly canManage: boolean;
   readonly onMove: (item: AppointmentDetail, employeeId: string, startMinute: number) => Promise<void>;
-  readonly showTechnicianHeadings: boolean;
   readonly compactAppointmentCards: boolean;
 }) {
   const selectedDay = new Date(`${date}T12:00:00`);
   const operating = policyMinutes(policy, selectedDay);
   const startMinuteOfDay = START_HOUR * 60;
   const visibleMinutes = MINUTES_VISIBLE;
+  const laneCount = Math.max(1, lanes.length);
+  const laneIds = new Set(lanes.map((lane) => lane.id));
   const calendarViewportRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (calendarViewportRef.current) calendarViewportRef.current.scrollTop = operating.start;
@@ -1148,33 +1169,9 @@ function DayCalendar({
         aria-label="Day calendar"
         className="hidden overflow-x-auto rounded-xl border border-stroke bg-surface md:block"
       >
-        <div
-          className="min-w-[760px]"
-          style={{
-            gridTemplateColumns: `5rem repeat(${lanes.length}, minmax(12rem, 1fr))`,
-          }}
-        >
-          <div
-            className="grid border-b border-stroke bg-surface-subtle"
-            style={{
-              gridTemplateColumns: `5rem repeat(${lanes.length}, minmax(12rem, 1fr))`,
-            }}
-          >
-            <div className="p-3 text-xs font-semibold text-content-muted">
-              Time
-            </div>
-            {lanes.map((lane) => (
-              <div
-                className="border-l border-stroke p-3 font-semibold"
-                key={lane.id}
-              >
-                <UserRound className="mr-2 inline" size={16} />
-                {showTechnicianHeadings ? lane.label : "Technician column"}
-                <span className="mt-1 block text-[11px] font-normal text-content-muted">
-                  {lane.readiness === "AVAILABLE" ? "Available roster" : lane.readiness === "UNASSIGNED" ? "Work awaiting assignment" : label(lane.readiness)}
-                </span>
-              </div>
-            ))}
+        <div style={{ minWidth: lanes.length > 3 ? `${Math.max(760, lanes.length * 12 * 16 + 80)}px` : undefined }}>
+          <div className="border-b border-stroke bg-surface-subtle px-3 py-2 text-sm font-semibold">
+            {selectedDay.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" })}
           </div>
           <div ref={calendarViewportRef} className="relative max-h-[calc(100vh-14rem)] overflow-y-auto" style={{ height: `${visibleMinutes}px` }}>
             {!operating.closed && operating.start > 0 && <div className="pointer-events-none absolute inset-x-0 top-0 z-0 bg-slate-100/80" style={{ height: `${operating.start}px` }} aria-hidden="true" />}
@@ -1186,8 +1183,8 @@ function DayCalendar({
                 aria-label={`Drop Appointment on ${lane.label}`}
                 className="absolute inset-y-0 z-[1]"
                 style={{
-                  left: `calc(5rem + ${laneIndex} * ((100% - 5rem) / ${lanes.length}))`,
-                  width: `calc((100% - 5rem) / ${lanes.length})`,
+                  left: `calc(5rem + ${laneIndex} * ((100% - 5rem) / ${laneCount}))`,
+                  width: `calc((100% - 5rem) / ${laneCount})`,
                 }}
                 onDragOver={(event) => event.preventDefault()}
                 onDrop={(event) => {
@@ -1222,9 +1219,6 @@ function DayCalendar({
               </div>
               );
             })}
-            <div className="absolute bottom-2 left-2 text-[11px] text-content-muted">
-              Open space is capacity context; lane labels disclose roster availability authority.
-            </div>
             {currentMinute !== null &&
               currentMinute >= 0 &&
               currentMinute <= visibleMinutes && (
@@ -1240,7 +1234,7 @@ function DayCalendar({
               )}
             {items.map((item) => {
               const dispatch = dispatchByAppointment.get(item.id);
-              const lane = Math.max(0, lanes.findIndex((candidate) => candidate.id === appointmentLaneId(item, dispatchByAppointment)));
+              const lane = Math.max(0, lanes.findIndex((candidate) => candidate.id === renderLaneId(item, dispatchByAppointment, laneIds)));
               const start = item.arrival_window_start_at
                 ? new Date(item.arrival_window_start_at)
                 : null;
@@ -1274,8 +1268,8 @@ function DayCalendar({
                   style={{
                     top: `${Math.max(0, startMinutes)}px`,
                     height: `${Math.max(24, Math.min(duration, visibleMinutes - Math.max(0, startMinutes)))}px`,
-                    left: `calc(5rem + ${lane} * ((100% - 5rem) / ${lanes.length}) + .25rem)`,
-                    width: `calc((100% - 5rem) / ${lanes.length} - .5rem)`,
+                    left: `calc(5rem + ${lane} * ((100% - 5rem) / ${laneCount}) + .25rem)`,
+                    width: `calc((100% - 5rem) / ${laneCount} - .5rem)`,
                     borderColor: technicianColor(lanes[lane]?.id ?? "unassigned"),
                     backgroundColor: `${technicianColor(lanes[lane]?.id ?? "unassigned")}18`,
                   }}
@@ -1593,7 +1587,6 @@ function WeekCalendar({
   dispatchByAppointment,
   jobsById,
   onSelect,
-  showTechnicianHeadings,
   compactAppointmentCards,
 }: {
   readonly date: string;
@@ -1604,89 +1597,64 @@ function WeekCalendar({
   readonly dispatchByAppointment: Map<string, DispatchBoardItem>;
   readonly jobsById: Map<string, JobListItem>;
   readonly onSelect: (item: AppointmentDetail) => void;
-  readonly showTechnicianHeadings: boolean;
   readonly compactAppointmentCards: boolean;
 }) {
   const days = Array.from({ length: workWeek ? 5 : 7 }, (_, index) => {
     const selected = new Date(`${date}T12:00:00`);
-    const sunday = new Date(selected);
-    sunday.setDate(
-      selected.getDate() - selected.getDay() + index + (workWeek ? 1 : 0),
-    );
-    return sunday;
+    const day = new Date(selected);
+    day.setDate(selected.getDate() - selected.getDay() + index + (workWeek ? 1 : 0));
+    return day;
   });
+  const laneCount = Math.max(1, lanes.length);
+  const laneIds = new Set(lanes.map((lane) => lane.id));
+  const dayWidth = lanes.length > 3 ? Math.max(760, lanes.length * 12 * 16 + 80) : 360;
   const jobVisitCounts = new Map<string, number>();
   for (const item of items) {
     const jobId = dispatchByAppointment.get(item.id)?.job_id;
     if (jobId) jobVisitCounts.set(jobId, (jobVisitCounts.get(jobId) ?? 0) + 1);
   }
   return (
-    <section
-      aria-label={workWeek ? "Work Week calendar" : "Week calendar"}
-      className="overflow-x-auto rounded-xl border border-stroke bg-surface"
-    >
-      <div className="min-w-[1100px]">
-        <div className="grid border-b border-stroke bg-surface-subtle" style={{ gridTemplateColumns: `12rem repeat(${days.length}, minmax(9rem, 1fr))` }}>
-          <div className="p-3 text-xs font-semibold text-content-muted">Technician</div>
-          {days.map((day) => {
-            const operating = policyMinutes(policy, day);
-            return <div className="border-l border-stroke p-3" key={day.toISOString()}>
-              <h2 className="font-semibold">
-              {day.toLocaleDateString([], {
-                weekday: "short",
-                month: "short",
-                day: "numeric",
-              })}
+    <section aria-label={workWeek ? "Work Week calendar" : "Week calendar"} className="overflow-x-auto rounded-xl border border-stroke bg-surface">
+      <div className="flex min-w-max">
+        {days.map((day) => {
+          const dayKey = localDateValue(day);
+          const operating = policyMinutes(policy, day);
+          const dayItems = items.filter((item) => item.arrival_window_start_at && zonedDateKey(new Date(item.arrival_window_start_at), policy.timezone) === dayKey);
+          return (
+            <div className="shrink-0" style={{ width: `${dayWidth}px` }} key={dayKey}>
+              <h2 className="border-b border-stroke bg-surface-subtle px-3 py-2 text-sm font-semibold">
+                {day.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}
               </h2>
-              <p className="text-[11px] text-content-muted">{operating.closed ? "Closed" : `${new Date(2026, 0, 1, 0, operating.start).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"})}–${new Date(2026, 0, 1, 0, operating.end).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"})}`}</p>
-            </div>;
-          })}
-        </div>
-        {lanes.map((lane) => (
-          <div className="grid border-b border-stroke last:border-b-0" style={{ gridTemplateColumns: `12rem repeat(${days.length}, minmax(9rem, 1fr))` }} key={lane.id}>
-            <div className="p-3">
-              <strong className="block text-sm">{showTechnicianHeadings ? lane.label : "Technician column"}</strong>
-              <span className="text-[11px] text-content-muted">{lane.readiness === "AVAILABLE" ? "Available roster" : label(lane.readiness)}</span>
-            </div>
-            {days.map((day) => {
-              const rows = items.filter((item) => item.arrival_window_start_at && zonedDateKey(new Date(item.arrival_window_start_at), policy.timezone) === localDateValue(day) && appointmentLaneId(item, dispatchByAppointment) === lane.id);
-              const operating = policyMinutes(policy, day);
-              return <div className={`min-h-28 space-y-1 border-l border-stroke p-2 ${operating.closed ? "bg-slate-100/80" : ""}`} key={`${lane.id}-${day.toISOString()}`}>
-              {rows.map((item) => {
-                const dispatch = dispatchByAppointment.get(item.id);
-                const job = dispatch?.job_id
-                  ? jobsById.get(dispatch.job_id)
-                  : undefined;
-                const continuation = Boolean(dispatch?.job_id && (jobVisitCounts.get(dispatch.job_id) ?? 0) > 1);
-                return (
-                  <button
-                    className={`${compactAppointmentCards ? "p-1.5" : "p-2"} w-full rounded-lg border-2 text-left text-xs hover:brightness-95`}
-                    style={{ borderColor: technicianColor(lane.id), backgroundColor: `${technicianColor(lane.id)}18` }}
-                    onClick={() => onSelect(item)}
-                    key={item.id}
-                    aria-label={`${lane.label}, ${item.appointment_number}, ${branchTime(item.arrival_window_start_at, policy.timezone)}`}
-                  >
-                    <strong className="block truncate">
-                      {branchTime(item.arrival_window_start_at, policy.timezone)} ·{" "}
-                      {job?.job_number ?? item.appointment_number}
-                    </strong>
-                    <span className="block truncate text-content-muted">
-                      {job?.customer_display_name ?? "Customer unavailable"}
-                    </span>
-                  <span className="block truncate text-content-muted">
-                    {job?.service_location_label ?? "Service address unavailable"} · {lane.label} · {job?.job_type_code ?? "Service"}
-                  </span>
+              <div className="relative overflow-hidden" style={{ height: `${MINUTES_VISIBLE}px` }}>
+                {!operating.closed && operating.start > 0 && <div className="pointer-events-none absolute inset-x-0 top-0 z-0 bg-slate-100/80" style={{ height: `${operating.start}px` }} aria-hidden="true" />}
+                {!operating.closed && operating.end < MINUTES_VISIBLE && <div className="pointer-events-none absolute inset-x-0 bottom-0 z-0 bg-slate-100/80" style={{ height: `${MINUTES_VISIBLE - operating.end}px` }} aria-hidden="true" />}
+                {operating.closed && <div className="pointer-events-none absolute inset-0 z-0 bg-slate-100/80" aria-hidden="true" />}
+                {Array.from({ length: MINUTES_VISIBLE / 15 + 1 }, (_, index) => {
+                  const offset = index * 15;
+                  const minute = offset % 60;
+                  const isHour = minute === 0;
+                  return <div className={`absolute inset-x-0 border-t ${isHour ? "border-stroke" : "border-stroke/40"}`} style={{ top: `${offset}px` }} key={index}><span className={`absolute left-1 -translate-y-1/2 bg-surface pr-1 text-content-muted ${isHour ? "text-[10px]" : "text-[9px]"}`}>{isHour ? new Date(2026, 0, 1, 0, offset).toLocaleTimeString([], { hour: "numeric" }) : `:${String(minute).padStart(2, "0")}`}</span></div>;
+                })}
+                {dayItems.map((item) => {
+                  const dispatch = dispatchByAppointment.get(item.id);
+                  const job = dispatch?.job_id ? jobsById.get(dispatch.job_id) : undefined;
+                  const lane = Math.max(0, lanes.findIndex((candidate) => candidate.id === renderLaneId(item, dispatchByAppointment, laneIds)));
+                  const start = item.arrival_window_start_at ? new Date(item.arrival_window_start_at) : null;
+                  const startMinutes = start ? zonedMinute(start, policy.timezone) - START_HOUR * 60 : 0;
+                  const duration = Math.max(45, item.expected_duration_minutes ?? 60);
+                  const continuation = Boolean(dispatch?.job_id && (jobVisitCounts.get(dispatch.job_id) ?? 0) > 1);
+                  return <button type="button" key={item.id} onClick={() => onSelect(item)} aria-label={`${item.appointment_number}, ${branchTime(item.arrival_window_start_at, policy.timezone)}, ${primaryTechnicianName(dispatch) ?? "Unassigned"}`} className={`${compactAppointmentCards ? "p-1.5" : "p-2"} absolute z-[2] overflow-hidden rounded-lg border-2 text-left text-xs hover:brightness-95`} style={{ top: `${Math.max(0, startMinutes)}px`, height: `${Math.max(24, Math.min(duration, MINUTES_VISIBLE - Math.max(0, startMinutes)))}px`, left: `calc(3rem + ${lane} * ((100% - 3rem) / ${laneCount}) + .2rem)`, width: `calc((100% - 3rem) / ${laneCount} - .4rem)`, borderColor: technicianColor(lanes[lane]?.id ?? "unassigned"), backgroundColor: `${technicianColor(lanes[lane]?.id ?? "unassigned")}18` }}>
+                    <strong className="block truncate">{branchTime(item.arrival_window_start_at, policy.timezone)} · {job?.job_number ?? item.appointment_number}</strong>
+                    <span className="block truncate">{job?.customer_display_name ?? "Customer unavailable"}</span>
+                    <span className="block truncate text-content-muted">{job?.service_location_label ?? "Service address unavailable"} · {primaryTechnicianName(dispatch) ?? "Unassigned"} · {job?.job_type_code ?? "Service"}</span>
                     {continuation && <Badge>Continuation</Badge>}
                     {isCapacityUnreconciled(item) && <Badge variant="warning">Capacity not reconciled</Badge>}
-                  </button>
-                );
-              })}
-              {!rows.length && (
-                <p className="text-[11px] text-content-muted">Open capacity</p>
-              )}
-            </div>})}
-          </div>
-        ))}
+                  </button>;
+                })}
+              </div>
+            </div>
+          );
+        })}
       </div>
     </section>
   );
