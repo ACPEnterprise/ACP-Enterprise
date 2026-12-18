@@ -17,6 +17,7 @@ from typing import Protocol
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
 
 from app.dispatch.errors import DispatchNotFound, DispatchValidation
 from app.dispatch.intelligence import (
@@ -32,6 +33,8 @@ from app.dispatch.intelligence import (
     recommend_dispatch,
 )
 from app.dispatch.service import dispatch_service
+from app.equipment_readiness.models import ServiceEquipmentRequirement
+from app.equipment_readiness.service import equipment_readiness_service
 from app.jobs.errors import JobNotFoundError
 from app.jobs.query import JobDetailQuery
 from app.jobs.query_service import jobs_query_service
@@ -320,7 +323,16 @@ class AcpDispatchRuntimeAdapter:
             required_capabilities=frozenset(),
             required_certifications=frozenset(),
             evidence=evidence,
-            fleet_required=False,
+            fleet_required=bool(
+                await session.scalar(
+                    select(ServiceEquipmentRequirement.id).where(
+                        ServiceEquipmentRequirement.company_id == context.company.id,
+                        ServiceEquipmentRequirement.source_type == "job",
+                        ServiceEquipmentRequirement.source_entity_id == detail.id,
+                        ServiceEquipmentRequirement.status == "active",
+                    )
+                )
+            ),
         )
         board = await dispatch_service.board(
             session,
@@ -345,6 +357,9 @@ class AcpDispatchRuntimeAdapter:
                 ),
             )
             for employee in eligible:
+                equipment_fit = await equipment_readiness_service.job_fit(
+                    session, context, detail.id, employee.employee_id
+                )
                 commitments = tuple(
                     TimeWindow(item.window_start_at, item.window_end_at)
                     for item in board.items
@@ -372,8 +387,8 @@ class AcpDispatchRuntimeAdapter:
                             for item in commitments
                             if item.start_at >= window.end_at
                         ),
-                        fleet_state=EvidenceState.UNKNOWN,
-                        fleet_ready=None,
+                        fleet_state=EvidenceState.KNOWN,
+                        fleet_ready=not equipment_fit["soft_warning"],
                         travel_state=EvidenceState.EXTERNAL_GATE,
                         travel_minutes=None,
                         live_field_state=_live_state(board.items, employee.employee_id),
@@ -383,6 +398,12 @@ class AcpDispatchRuntimeAdapter:
                                 employee.employee_id,
                                 employee.decision,
                                 employee.availability_confidence,
+                            ),
+                            _ref(
+                                "equipment_readiness.job_fit",
+                                employee.employee_id,
+                                equipment_fit["state"],
+                                ",".join(equipment_fit["missing_capabilities"]),
                             ),
                         ),
                     )
