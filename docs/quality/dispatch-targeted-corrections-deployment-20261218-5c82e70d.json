@@ -1,0 +1,41 @@
+{
+  "receipt_type": "dispatch_targeted_corrections_frontend_deployment",
+  "timestamp": "2026-12-18T23:49:00Z",
+  "release_candidate": {
+    "git_sha": "5c82e70d291b73c968d36e330680ab4fd44938c0",
+    "frontend_image": "twelvehats/beta-ui:5c82e70d291b73c968d36e330680ab4fd44938c0-amd64",
+    "frontend_image_digest": "sha256:859a449a264ca9c610085d17cbd446b346948ad8571f0927f9b0d39729f92575",
+    "backend_unchanged": "bf7fce533f5dc8f7505432626bf7153fa925fb41"
+  },
+  "corrections": [
+    "Week calendar has an explicit seven-day content width and a synchronized horizontal scrollbar fixed inside the viewport bottom.",
+    "Week date headings follow the horizontal scroll position.",
+    "Context menu has an upper-right close control.",
+    "Context menu dismisses on outside pointer interaction or Escape without mutation.",
+    "A new empty-space selection replaces the existing menu context."
+  ],
+  "runtime": {
+    "frontend_container": "acp-allcounty-authoritative-recovery-20261218-frontend-5c82e70d",
+    "frontend_health_http": 200,
+    "backend_health": "healthy; unchanged",
+    "rollback_frontend": "acp-allcounty-authoritative-recovery-20261218-frontend-ff2f2cb5 (stopped)",
+    "database_migration": "none",
+    "database_write": "none",
+    "financial_side_effects": "none"
+  },
+  "preservation": {
+    "companies": 2,
+    "employees": 22,
+    "appointments": 1041,
+    "navigation_preferences": "preserved",
+    "drag_and_drop": "preserved",
+    "lia_integration": "preserved"
+  },
+  "verification": {
+    "scheduling_tests": "29/29 passed",
+    "eslint": "passed",
+    "typescript_and_production_build": "passed",
+    "deployed_asset_contains_scroll_and_close_controls": true,
+    "authenticated_safari_laptop_interaction": "not claimed; no protected authenticated browser session was available for custody"
+  }
+}
