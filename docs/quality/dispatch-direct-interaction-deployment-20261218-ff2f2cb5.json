@@ -1,0 +1,54 @@
+{
+  "receipt_type": "dispatch_direct_calendar_interaction_deployment",
+  "timestamp": "2026-12-18T23:38:00Z",
+  "release_candidate": {
+    "git_sha": "ff2f2cb5a15ca145b6fbc51e56a04ce9b12084c6",
+    "frontend_image": "twelvehats/beta-ui:ff2f2cb5a15ca145b6fbc51e56a04ce9b12084c6-amd64",
+    "frontend_image_digest": "sha256:ddfe0172a77b8f35a2f71e843964a636aef045bd9ce47c1b0ad8abbace17f898",
+    "backend_image": "acp-consolidation:bf7fce533f5dc8f7505432626bf7153fa925fb41",
+    "backend_image_digest": "sha256:229acf7044a9be0d954a00e69900de9f23bb1a71300bfcf4bf2d64e1b95098cf"
+  },
+  "scope": [
+    "Dispatch empty-space context actions with date, time, and technician-lane context",
+    "Governed drag/drop appointment move with confirmation before mutation",
+    "Day and Week destination lanes and dates",
+    "Appointment detail review/edit/reassignment entry point",
+    "Accepted viewport scrolling and personalized navigation frontend",
+    "Navigation preferences API and migration compatibility"
+  ],
+  "database": {
+    "backup_path": "/opt/acp-enterprise/backups/beta-pre-navigation-api-20261218T231231Z.dump",
+    "backup_sha256": "5c4c823a8bf1a0959988c5b988c039e78b5dfb83783ec9d16960a81986df8879",
+    "migration": "n7r9t1v3x5z7 -> r4t6v8x0z2b4",
+    "migration_scope": "navigation_preferences table and RLS policies only",
+    "post_deployment_identity": {
+      "companies": 2,
+      "employees": 22,
+      "appointments": 1041,
+      "alembic_head": "r4t6v8x0z2b4",
+      "navigation_preferences": true
+    }
+  },
+  "runtime": {
+    "frontend_container": "acp-allcounty-authoritative-recovery-20261218-frontend-ff2f2cb5",
+    "backend_container": "acp-allcounty-authoritative-recovery-20261218-backend-bf7fce53",
+    "frontend_health_http": 200,
+    "backend_health": {
+      "status": "healthy",
+      "database": "connected",
+      "redis": "connected",
+      "reported_version": "bf7fce533f5dc8f7505432626bf7153fa925fb41"
+    },
+    "navigation_preferences_unauthenticated_http": 401,
+    "rollback_backend": "acp-allcounty-authoritative-recovery-20261201-consolidated-backend-dcea2c45-1 (stopped)",
+    "rollback_frontend": "acp-allcounty-authoritative-recovery-20261218-frontend-ab762ff9 (stopped)",
+    "external_financial_side_effects": "not authorized and not executed"
+  },
+  "verification": {
+    "frontend_targeted_tests": "39/39 passed",
+    "frontend_eslint": "passed",
+    "frontend_typescript_and_production_build": "passed",
+    "deployed_artifact_contains_direct_calendar_interaction": true,
+    "authenticated_rendered_owner_session": "pending; no valid protected session was available for custody, so no authenticated acceptance is claimed"
+  }
+}
