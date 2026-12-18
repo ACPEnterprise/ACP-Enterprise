@@ -375,7 +375,7 @@ describe("SchedulingRoute", () => {
     expect(screen.getByRole("button", { name: "Next week" })).toBeVisible();
   });
 
-  it("renders a technician-lane Week grid with open capacity and multi-day Job visits", async () => {
+  it("renders a chronological multi-day grid without technician headings or capacity labels", async () => {
     const nextVisit = { ...appointment, id: "appointment-2", appointment_number: "APT-000002", arrival_window_start_at: "2026-08-14T13:00:00Z", arrival_window_end_at: "2026-08-14T15:00:00Z" };
     vi.mocked(useAppointments).mockReturnValue({ isLoading: false, isError: false, data: { items: [appointment, nextVisit], total_count: 2, page: 1, page_size: 100 } } as never);
     vi.mocked(useBranchCalendarRoster).mockReturnValue({ isLoading: false, isError: false, data: { technicians: [{ employee_id: "employee-alex", employee_number: "E-1", display_name: "Alex Technician", job_title: null, readiness: "AVAILABLE", readiness_reasons: [], availability_confidence: "branch_schedule" }] } } as never);
@@ -385,7 +385,8 @@ describe("SchedulingRoute", () => {
     await userEvent.selectOptions(screen.getByLabelText("Calendar view"), "week");
     const week = screen.getByRole("region", { name: "Week calendar" });
     expect(within(week).getAllByRole("button", { name: /Alex Technician/ }).length).toBe(2);
-    expect(within(week).getAllByText("Continuation")).toHaveLength(2);
+    expect(within(week).queryByText("Technician")).not.toBeInTheDocument();
+    expect(within(week).queryByText("Continuation")).not.toBeInTheDocument();
     expect(within(week).queryByText("Open capacity")).not.toBeInTheDocument();
   });
 

@@ -2,12 +2,10 @@ import {
   CalendarDays,
   ChevronLeft,
   ChevronRight,
-  Clock3,
   RefreshCw,
   Settings,
-  UserRound,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router";
 
 import { getOperatorApiError } from "../api/errors";
@@ -321,10 +319,8 @@ function LIAAvailabilitySummary({
       zonedDateKey(new Date(item.arrival_window_start_at), policy?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone) === date,
   );
   return (
-    <div className="flex min-h-8 items-center gap-2 overflow-x-auto whitespace-nowrap border-y border-stroke/70 py-1 text-xs" aria-label="LIA advisory capacity">
-      <span className="font-semibold text-action-primary">LIA</span>
-      <span aria-hidden="true" className="text-content-muted">|</span>
-      {roster?.technicians.length ? roster.technicians.map((technician) => {
+    <div className="flex min-h-7 items-center gap-2 overflow-x-auto whitespace-nowrap py-1 text-xs" aria-label="LIA advisory capacity">
+      {roster?.technicians.length ? roster.technicians.map((technician, index) => {
         const assigned = activeDateItems.filter((item) => {
           const dispatch = dispatchByAppointment.get(item.id);
           return dispatch
@@ -335,8 +331,9 @@ function LIAAvailabilitySummary({
           ? Math.max(0, DEFAULT_DAILY_ASSIGNMENT_TARGET - assigned.length)
           : "—";
         return (
-          <span key={technician.employee_id} className="inline-flex items-center gap-1">
-            <span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ backgroundColor: technicianColor(technician.employee_id) }} />
+          <Fragment key={technician.employee_id}>
+            {index > 0 && <span aria-hidden="true" className="text-content-muted">|</span>}
+            <span className="inline-flex items-center gap-1">
             <button
               type="button"
               className="font-medium hover:text-action-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
@@ -345,7 +342,8 @@ function LIAAvailabilitySummary({
             >
               {technician.display_name} - {remaining}
             </button>
-          </span>
+            </span>
+          </Fragment>
         );
       }) : <span className="text-content-muted">coverage incomplete</span>}
     </div>
@@ -362,7 +360,9 @@ export function SchedulingRoute({
     () => readSchedulingPreferences(activeCompany?.id),
     [activeCompany?.id],
   );
-  const canRead = useHasPermission("COMPANY_SCHEDULING_READ");
+  const canReadScheduling = useHasPermission("COMPANY_SCHEDULING_READ");
+  const canReadDispatch = useHasPermission("COMPANY_DISPATCH_READ");
+  const canRead = canReadScheduling || (initialPerspective === "dispatch" && canReadDispatch);
   const canManage = useHasPermission("COMPANY_SCHEDULING_MANAGE");
   const canDispatch = useHasPermission("COMPANY_DISPATCH_READ");
   const canDispatchManage = useHasPermission("COMPANY_DISPATCH_MANAGE");
@@ -773,8 +773,7 @@ export function SchedulingRoute({
         />
       )}
       {dropError && <Alert variant="danger" title="Calendar move not saved">{dropError} The board has refreshed authoritative state.</Alert>}
-      <div className="min-w-0 space-y-3 pb-12">
-        <div className="relative border-b border-stroke pb-2" aria-label="Calendar toolbar">
+      <div className="relative border-b border-stroke pb-2" aria-label="Calendar toolbar">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1">
               <Button variant="outline" aria-label={`Previous ${view}`} onClick={() => move(-1)}>
@@ -875,7 +874,6 @@ export function SchedulingRoute({
           onSelectTechnician={setTechnician}
         />
         {refreshError && <Alert variant="warning">{refreshError}</Alert>}
-      </div>
       {(appointments.isLoading || dispatch.isLoading) && (
         <Card className="p-8">
           <Spinner label="Loading calendar" />
@@ -1305,152 +1303,6 @@ function DayCalendar({
   );
 }
 
-export function DispatchTimeline({
-  date,
-  items,
-  dispatchByAppointment,
-  jobsById,
-  onSelect,
-}: {
-  readonly date: string;
-  readonly items: readonly AppointmentDetail[];
-  readonly dispatchByAppointment: Map<string, DispatchBoardItem>;
-  readonly jobsById: Map<string, JobListItem>;
-  readonly onSelect: (item: AppointmentDetail) => void;
-}) {
-  const now = new Date();
-  const currentMinute =
-    localDateValue(now) === date
-      ? now.getHours() * 60 + now.getMinutes() - START_HOUR * 60
-      : null;
-  const lanes = useMemo(() => {
-    const names = Array.from(
-      new Set(
-        items.map(
-          (item) =>
-            dispatchByAppointment.get(item.id)?.assignment
-              ?.primary_employee_name ?? "Unassigned",
-        ),
-      ),
-    ).sort((a, b) =>
-      a === "Unassigned" ? -1 : b === "Unassigned" ? 1 : a.localeCompare(b),
-    );
-    return names.length ? names : ["Unassigned"];
-  }, [dispatchByAppointment, items]);
-  if (!items.length)
-    return (
-      <Card className="p-8 text-center">
-        <Clock3 className="mx-auto text-content-muted" />
-        <h2 className="mt-3 text-xl font-semibold">No dispatch work</h2>
-        <p className="mt-2 text-content-muted">
-          No appointments match this date, Branch, and filter scope.
-        </p>
-      </Card>
-    );
-  return (
-    <section
-      aria-label="Dispatch timeline"
-      className="overflow-x-auto rounded-xl border border-stroke bg-surface"
-    >
-      <div className="min-w-[900px]">
-        <div
-          className="grid border-b border-stroke bg-surface-subtle"
-          style={{
-            gridTemplateColumns: `12rem repeat(${END_HOUR - START_HOUR}, minmax(5rem, 1fr))`,
-          }}
-        >
-          <div className="p-3 text-xs font-semibold text-content-muted">
-            Technician
-          </div>
-          {Array.from({ length: END_HOUR - START_HOUR }, (_, index) => (
-            <div
-              className="border-l border-stroke p-3 text-xs font-semibold"
-              key={index}
-            >
-              {new Date(2026, 0, 1, START_HOUR + index).toLocaleTimeString([], {
-                hour: "numeric",
-              })}
-            </div>
-          ))}
-        </div>
-        {lanes.map((lane) => (
-          <div
-            className="grid min-h-20 border-b border-stroke last:border-b-0"
-            key={lane}
-            style={{ gridTemplateColumns: "12rem minmax(0, 1fr)" }}
-          >
-            <div className="border-r border-stroke p-3 font-semibold">
-              <UserRound className="mr-2 inline" size={16} />
-              {lane}
-            </div>
-            <div className="relative bg-[linear-gradient(to_right,var(--color-stroke)_1px,transparent_1px)] bg-[size:calc(100%/12)_100%]">
-              {currentMinute !== null &&
-                currentMinute >= 0 &&
-                currentMinute <= MINUTES_VISIBLE && (
-                  <div
-                    aria-label="Current time"
-                    className="pointer-events-none absolute inset-y-0 z-10 border-l-2 border-status-danger"
-                    style={{ left: `${(currentMinute / MINUTES_VISIBLE) * 100}%` }}
-                  />
-                )}
-              {items
-                .filter(
-                  (item) =>
-                    (dispatchByAppointment.get(item.id)?.assignment
-                      ?.primary_employee_name ?? "Unassigned") === lane,
-                )
-                .map((item) => {
-                  const dispatch = dispatchByAppointment.get(item.id);
-                  const job = dispatch?.job_id
-                    ? jobsById.get(dispatch.job_id)
-                    : undefined;
-                  const start = item.arrival_window_start_at
-                    ? new Date(item.arrival_window_start_at)
-                    : null;
-                  const startMinutes = start
-                    ? start.getHours() * 60 +
-                      start.getMinutes() -
-                      START_HOUR * 60
-                    : 0;
-                  const duration = Math.max(
-                    45,
-                    item.expected_duration_minutes ?? 60,
-                  );
-                  return (
-                    <button
-                      type="button"
-                      key={item.id}
-                      onClick={() => onSelect(item)}
-                      aria-label={`${lane}, ${item.appointment_number}, ${time(item.arrival_window_start_at)}, ${appointmentState(item, dispatch, job)}`}
-                      className="absolute top-2 h-16 overflow-hidden rounded-lg border border-action-primary/30 bg-action-primary/10 p-2 text-left shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
-                      style={{
-                        left: `${(Math.max(0, startMinutes) / MINUTES_VISIBLE) * 100}%`,
-                        width: `${Math.max(5, (Math.min(duration, MINUTES_VISIBLE) / MINUTES_VISIBLE) * 100)}%`,
-                      }}
-                    >
-                      <strong className="block truncate text-sm">
-                        {job?.job_number ?? item.appointment_number}
-                      </strong>
-                      <span className="block truncate text-xs">
-                        {time(item.arrival_window_start_at)} ·{" "}
-                        {appointmentState(item, dispatch, job)}
-                      </span>
-                    </button>
-                  );
-                })}
-            </div>
-          </div>
-        ))}
-      </div>
-      <p className="border-t border-stroke p-3 text-xs text-content-muted">
-        Open space is unbooked time, not verified availability. Dashed Dispatch
-        Intelligence proposals remain review-only until an authorized Scheduling
-        or Dispatch command is submitted.
-      </p>
-    </section>
-  );
-}
-
 function MonthCalendar({
   date,
   items,
@@ -1607,54 +1459,80 @@ function WeekCalendar({
   });
   const laneCount = Math.max(1, lanes.length);
   const laneIds = new Set(lanes.map((lane) => lane.id));
-  const dayWidth = lanes.length > 3 ? Math.max(760, lanes.length * 12 * 16 + 80) : 360;
-  const jobVisitCounts = new Map<string, number>();
-  for (const item of items) {
-    const jobId = dispatchByAppointment.get(item.id)?.job_id;
-    if (jobId) jobVisitCounts.set(jobId, (jobVisitCounts.get(jobId) ?? 0) + 1);
-  }
+  const dayWidth = lanes.length > 3 ? Math.max(320, lanes.length * 96) : 320;
+  const timeGutter = 4 * 16;
+  const calendarWidth = timeGutter + days.length * dayWidth;
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const openingMinute = days
+    .map((day) => policyMinutes(policy, day))
+    .find((value) => !value.closed)?.start ?? 8 * 60;
+  useEffect(() => {
+    if (viewportRef.current) viewportRef.current.scrollTop = openingMinute;
+  }, [date, openingMinute]);
   return (
     <section aria-label={workWeek ? "Work Week calendar" : "Week calendar"} className="overflow-x-auto rounded-xl border border-stroke bg-surface">
-      <div className="flex min-w-max">
-        {days.map((day) => {
-          const dayKey = localDateValue(day);
-          const operating = policyMinutes(policy, day);
-          const dayItems = items.filter((item) => item.arrival_window_start_at && zonedDateKey(new Date(item.arrival_window_start_at), policy.timezone) === dayKey);
-          return (
-            <div className="shrink-0" style={{ width: `${dayWidth}px` }} key={dayKey}>
-              <h2 className="border-b border-stroke bg-surface-subtle px-3 py-2 text-sm font-semibold">
-                {day.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}
-              </h2>
-              <div className="relative overflow-hidden" style={{ height: `${MINUTES_VISIBLE}px` }}>
-                {!operating.closed && operating.start > 0 && <div className="pointer-events-none absolute inset-x-0 top-0 z-0 bg-slate-100/80" style={{ height: `${operating.start}px` }} aria-hidden="true" />}
-                {!operating.closed && operating.end < MINUTES_VISIBLE && <div className="pointer-events-none absolute inset-x-0 bottom-0 z-0 bg-slate-100/80" style={{ height: `${MINUTES_VISIBLE - operating.end}px` }} aria-hidden="true" />}
-                {operating.closed && <div className="pointer-events-none absolute inset-0 z-0 bg-slate-100/80" aria-hidden="true" />}
-                {Array.from({ length: MINUTES_VISIBLE / 15 + 1 }, (_, index) => {
-                  const offset = index * 15;
-                  const minute = offset % 60;
-                  const isHour = minute === 0;
-                  return <div className={`absolute inset-x-0 border-t ${isHour ? "border-stroke" : "border-stroke/40"}`} style={{ top: `${offset}px` }} key={index}><span className={`absolute left-1 -translate-y-1/2 bg-surface pr-1 text-content-muted ${isHour ? "text-[10px]" : "text-[9px]"}`}>{isHour ? new Date(2026, 0, 1, 0, offset).toLocaleTimeString([], { hour: "numeric" }) : `:${String(minute).padStart(2, "0")}`}</span></div>;
-                })}
-                {dayItems.map((item) => {
-                  const dispatch = dispatchByAppointment.get(item.id);
-                  const job = dispatch?.job_id ? jobsById.get(dispatch.job_id) : undefined;
-                  const lane = Math.max(0, lanes.findIndex((candidate) => candidate.id === renderLaneId(item, dispatchByAppointment, laneIds)));
-                  const start = item.arrival_window_start_at ? new Date(item.arrival_window_start_at) : null;
-                  const startMinutes = start ? zonedMinute(start, policy.timezone) - START_HOUR * 60 : 0;
-                  const duration = Math.max(45, item.expected_duration_minutes ?? 60);
-                  const continuation = Boolean(dispatch?.job_id && (jobVisitCounts.get(dispatch.job_id) ?? 0) > 1);
-                  return <button type="button" key={item.id} onClick={() => onSelect(item)} aria-label={`${item.appointment_number}, ${branchTime(item.arrival_window_start_at, policy.timezone)}, ${primaryTechnicianName(dispatch) ?? "Unassigned"}`} className={`${compactAppointmentCards ? "p-1.5" : "p-2"} absolute z-[2] overflow-hidden rounded-lg border-2 text-left text-xs hover:brightness-95`} style={{ top: `${Math.max(0, startMinutes)}px`, height: `${Math.max(24, Math.min(duration, MINUTES_VISIBLE - Math.max(0, startMinutes)))}px`, left: `calc(3rem + ${lane} * ((100% - 3rem) / ${laneCount}) + .2rem)`, width: `calc((100% - 3rem) / ${laneCount} - .4rem)`, borderColor: technicianColor(lanes[lane]?.id ?? "unassigned"), backgroundColor: `${technicianColor(lanes[lane]?.id ?? "unassigned")}18` }}>
-                    <strong className="block truncate">{branchTime(item.arrival_window_start_at, policy.timezone)} · {job?.job_number ?? item.appointment_number}</strong>
-                    <span className="block truncate">{job?.customer_display_name ?? "Customer unavailable"}</span>
-                    <span className="block truncate text-content-muted">{job?.service_location_label ?? "Service address unavailable"} · {primaryTechnicianName(dispatch) ?? "Unassigned"} · {job?.job_type_code ?? "Service"}</span>
-                    {continuation && <Badge>Continuation</Badge>}
-                    {isCapacityUnreconciled(item) && <Badge variant="warning">Capacity not reconciled</Badge>}
-                  </button>;
-                })}
+      <div style={{ minWidth: `${calendarWidth}px` }}>
+        <div className="grid border-b border-stroke bg-surface-subtle" style={{ gridTemplateColumns: `${timeGutter}px repeat(${days.length}, ${dayWidth}px)` }}>
+          <div aria-hidden="true" />
+          {days.map((day) => (
+            <h2 className="px-3 py-2 text-sm font-semibold" key={localDateValue(day)}>
+              {day.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}
+            </h2>
+          ))}
+        </div>
+        <div ref={viewportRef} className="relative max-h-[calc(100vh-14rem)] overflow-y-auto" style={{ height: `${MINUTES_VISIBLE}px` }}>
+          {days.map((day, dayIndex) => {
+            const operating = policyMinutes(policy, day);
+            const left = timeGutter + dayIndex * dayWidth;
+            return (
+              <div key={localDateValue(day)} className="pointer-events-none absolute z-0 bg-slate-100/80" aria-hidden="true" style={{ left, width: dayWidth, top: operating.closed ? 0 : operating.end, height: operating.closed ? MINUTES_VISIBLE : Math.max(0, MINUTES_VISIBLE - operating.end) }} />
+            );
+          })}
+          {days.map((day, dayIndex) => {
+            const operating = policyMinutes(policy, day);
+            const left = timeGutter + dayIndex * dayWidth;
+            return !operating.closed && operating.start > 0 ? (
+              <div key={`before-${localDateValue(day)}`} className="pointer-events-none absolute z-0 bg-slate-100/80" aria-hidden="true" style={{ left, width: dayWidth, top: 0, height: operating.start }} />
+            ) : null;
+          })}
+          {Array.from({ length: MINUTES_VISIBLE / 15 + 1 }, (_, index) => {
+            const offset = index * 15;
+            const minute = offset % 60;
+            const isHour = minute === 0;
+            return (
+              <div className={`absolute border-t ${isHour ? "border-stroke" : "border-stroke/40"}`} style={{ left: timeGutter, right: 0, top: offset }} key={index}>
+                <span className={`absolute -left-1 -translate-y-1/2 bg-surface pr-1 text-content-muted ${isHour ? "text-xs" : "text-[10px]"}`}>
+                  {isHour ? new Date(2026, 0, 1, 0, offset).toLocaleTimeString([], { hour: "numeric" }) : `:${String(minute).padStart(2, "0")}`}
+                </span>
               </div>
-            </div>
-          );
-        })}
+            );
+          })}
+          {days.map((day, dayIndex) => {
+            const dayKey = localDateValue(day);
+            const currentMinute = zonedDateKey(new Date(), policy.timezone) === dayKey ? zonedMinute(new Date(), policy.timezone) : null;
+            return currentMinute !== null ? <div aria-label="Current time" className="pointer-events-none absolute z-10 border-t-2 border-status-danger" style={{ left: timeGutter + dayIndex * dayWidth, width: dayWidth, top: currentMinute }} key={`now-${dayKey}`} /> : null;
+          })}
+          {items.map((item) => {
+            if (!item.arrival_window_start_at) return null;
+            const dispatch = dispatchByAppointment.get(item.id);
+            const job = dispatch?.job_id ? jobsById.get(dispatch.job_id) : undefined;
+            const dayIndex = days.findIndex((day) => zonedDateKey(new Date(item.arrival_window_start_at!), policy.timezone) === localDateValue(day));
+            if (dayIndex < 0) return null;
+            const lane = Math.max(0, lanes.findIndex((candidate) => candidate.id === renderLaneId(item, dispatchByAppointment, laneIds)));
+            const startMinutes = zonedMinute(new Date(item.arrival_window_start_at), policy.timezone) - START_HOUR * 60;
+            const duration = Math.max(45, item.expected_duration_minutes ?? 60);
+            const laneWidth = dayWidth / laneCount;
+            const left = timeGutter + dayIndex * dayWidth + lane * laneWidth + 4;
+            return (
+              <button type="button" key={item.id} onClick={() => onSelect(item)} aria-label={`${item.appointment_number}, ${branchTime(item.arrival_window_start_at, policy.timezone)}, ${primaryTechnicianName(dispatch) ?? "Unassigned"}`} className={`${compactAppointmentCards ? "p-1.5" : "p-2"} absolute z-[2] overflow-hidden rounded-lg border-2 text-left text-xs hover:brightness-95`} style={{ top: Math.max(0, startMinutes), left, width: Math.max(32, laneWidth - 8), height: Math.max(24, Math.min(duration, MINUTES_VISIBLE - Math.max(0, startMinutes))), borderColor: technicianColor(lanes[lane]?.id ?? "unassigned"), backgroundColor: `${technicianColor(lanes[lane]?.id ?? "unassigned")}18` }}>
+                <strong className="block truncate">{branchTime(item.arrival_window_start_at, policy.timezone)} · {job?.job_number ?? item.appointment_number}</strong>
+                <span className="block truncate">{job?.customer_display_name ?? "Customer unavailable"}</span>
+                <span className="block truncate text-content-muted">{job?.service_location_label ?? "Service address unavailable"} · {primaryTechnicianName(dispatch) ?? "Unassigned"} · {job?.job_type_code ?? "Service"}</span>
+                {isCapacityUnreconciled(item) && <Badge variant="warning">Capacity not reconciled</Badge>}
+              </button>
+            );
+          })}
+        </div>
       </div>
     </section>
   );
