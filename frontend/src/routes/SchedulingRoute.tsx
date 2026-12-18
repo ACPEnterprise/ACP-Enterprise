@@ -374,14 +374,37 @@ function CalendarContextMenu({
   readonly onAction: (action: CalendarQuickAction) => void;
   readonly onClose: () => void;
 }) {
+  const menuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const onPointerDown = (event: PointerEvent) => {
+      if (!menuRef.current?.contains(event.target as Node)) onClose();
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [onClose]);
   return (
     <div
+      ref={menuRef}
       role="menu"
       aria-label="New calendar item"
       className="fixed z-40 grid w-44 gap-1 rounded-lg border border-stroke bg-surface p-1 shadow-lg"
       style={{ left: Math.min(context.clientX, window.innerWidth - 190), top: Math.min(context.clientY, window.innerHeight - 170) }}
-      onKeyDown={(event) => { if (event.key === "Escape") onClose(); }}
     >
+      <button
+        type="button"
+        aria-label="Close calendar menu"
+        className="absolute right-1 top-1 rounded p-1 text-content-muted hover:bg-surface-muted hover:text-content focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
+        onClick={onClose}
+      >
+        ×
+      </button>
       <p className="px-2 py-1 text-[11px] text-content-muted">
         {context.technicianLabel} · {new Date(`${context.date}T00:00:00`).toLocaleDateString()} · {new Date(2026, 0, 1, 0, context.startMinute).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
       </p>
@@ -1587,21 +1610,23 @@ function WeekCalendar({
   const openingMinute = days
     .map((day) => policyMinutes(policy, day))
     .find((value) => !value.closed)?.start ?? 8 * 60;
+  const horizontalScrollRef = useRef<HTMLDivElement>(null);
+  const [horizontalScrollLeft, setHorizontalScrollLeft] = useState(0);
   useEffect(() => {
     if (viewportRef.current) viewportRef.current.scrollTop = openingMinute;
   }, [date, openingMinute]);
   return (
     <section aria-label={workWeek ? "Work Week calendar" : "Week calendar"} className="flex h-[calc(100vh-14rem)] min-h-[32rem] min-w-0 flex-col overflow-hidden rounded-xl border border-stroke bg-surface">
-      <div className="grid shrink-0 border-b border-stroke bg-surface-subtle" style={{ gridTemplateColumns: `${timeGutter}px repeat(${days.length}, ${dayWidth}px)` }}>
+      <div className="grid shrink-0 overflow-hidden border-b border-stroke bg-surface-subtle" style={{ gridTemplateColumns: `${timeGutter}px repeat(${days.length}, ${dayWidth}px)` }}>
         <div aria-hidden="true" />
         {days.map((day) => (
-          <h2 className="px-3 py-2 text-sm font-semibold" key={localDateValue(day)}>
+          <h2 className="px-3 py-2 text-sm font-semibold transition-transform" style={{ transform: `translateX(-${horizontalScrollLeft}px)` }} key={localDateValue(day)}>
             {day.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}
           </h2>
         ))}
       </div>
-      <div ref={viewportRef} className="relative min-h-0 flex-1 overflow-auto">
-        <div className="relative" style={{ minWidth: `${calendarWidth}px`, height: `${MINUTES_VISIBLE}px` }}>
+      <div ref={viewportRef} className="relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
+        <div className="relative" style={{ width: `${calendarWidth}px`, minWidth: `${calendarWidth}px`, height: `${MINUTES_VISIBLE}px` }}>
           {days.map((day, dayIndex) => {
             const operating = policyMinutes(policy, day);
             const left = timeGutter + dayIndex * dayWidth;
@@ -1681,6 +1706,16 @@ function WeekCalendar({
           })}
       </div>
     </div>
+      <div
+        ref={horizontalScrollRef}
+        aria-label="Week calendar horizontal scroll"
+        className="shrink-0 overflow-x-auto overflow-y-hidden border-t border-stroke bg-surface-subtle"
+        onScroll={(event) => {
+          setHorizontalScrollLeft(event.currentTarget.scrollLeft);
+        }}
+      >
+        <div aria-hidden="true" className="h-3" style={{ width: `${calendarWidth}px` }} />
+      </div>
     </section>
   );
 }
