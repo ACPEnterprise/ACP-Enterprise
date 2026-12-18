@@ -4,10 +4,10 @@ import {
   ChevronRight,
   Clock3,
   RefreshCw,
-  SlidersHorizontal,
+  Settings,
   UserRound,
 } from "lucide-react";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router";
 
 import { getOperatorApiError } from "../api/errors";
@@ -16,7 +16,6 @@ import { DispatchAssignmentPanel } from "../components/dispatch/DispatchAssignme
 import { DispatchRecommendationPanel } from "../components/dispatch/DispatchRecommendationPanel";
 import { activeDispatchAssignment } from "../components/dispatch/dispatchOperations";
 import { BookCustomerWorkPanel } from "../components/scheduling/BookCustomerWorkPanel";
-import { CalendarReadinessCard } from "../components/scheduling/CalendarReadinessCard";
 import { quarterHourDropMinute } from "../components/scheduling/calendarDragDrop";
 import {
   calendarIssues,
@@ -28,7 +27,6 @@ import {
   type QueueAssignmentFilter,
   type QueueSort,
 } from "../components/scheduling/NeedsSchedulingQueue";
-import { needsSchedulingAttentionCount } from "../components/scheduling/needsSchedulingAttention";
 import { schedulingMutationRecovery, schedulingOverrideConstraints } from "../components/scheduling/schedulingRecovery";
 import {
   dayRange,
@@ -95,6 +93,28 @@ const views: readonly View[] = [
   "month",
   "unassigned",
 ];
+
+type SchedulingPreferences = {
+  view?: View;
+  branchId?: string;
+  status?: AppointmentStatus | "";
+  technician?: string;
+  serviceCategory?: string;
+  showTechnicianHeadings?: boolean;
+  compactAppointmentCards?: boolean;
+};
+
+const schedulingPreferencesKey = (companyId?: string) =>
+  `twelve-hats:scheduling-preferences:${companyId ?? "default"}`;
+
+function readSchedulingPreferences(companyId?: string): SchedulingPreferences {
+  try {
+    const value = window.localStorage.getItem(schedulingPreferencesKey(companyId));
+    return value ? (JSON.parse(value) as SchedulingPreferences) : {};
+  } catch {
+    return {};
+  }
+}
 
 const label = (value: string) => value.replaceAll("_", " ");
 const technicianColor = (employeeId: string) => {
@@ -292,58 +312,48 @@ function LIAAvailabilitySummary({
   roster,
   items,
   dispatchByAppointment,
+  onSelectTechnician,
 }: {
   readonly date: string;
   readonly policy?: BranchSchedulingPolicy;
   readonly roster?: { technicians: readonly BranchCalendarTechnician[] };
   readonly items: readonly AppointmentDetail[];
   readonly dispatchByAppointment: Map<string, DispatchBoardItem>;
+  readonly onSelectTechnician: (displayName: string) => void;
 }) {
-  const operating = policyMinutes(policy, new Date(`${date}T12:00:00`));
-  const intervalMinutes = policy?.slot_interval_minutes ?? 30;
   const activeDateItems = items.filter(
     (item) => item.arrival_window_start_at &&
       zonedDateKey(new Date(item.arrival_window_start_at), policy?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone) === date,
   );
   return (
-    <Card className="border-action-primary/20 bg-action-primary/[0.03] p-3" aria-label="LIA availability summary">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wide text-action-primary">LIA availability</p>
-          <p className="text-xs text-content-muted">Authoritative appointments and Branch hours only. Travel and job-specific duration remain a dispatcher check.</p>
-        </div>
-        <Badge>Advisory capacity · {DEFAULT_DAILY_ASSIGNMENT_TARGET}/technician</Badge>
-      </div>
-      {!roster?.technicians.length ? (
-        <p className="mt-3 text-sm text-content-muted">No active technician availability is currently evidenced for this Branch.</p>
-      ) : (
-        <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-          {roster.technicians.map((technician) => {
-            const assigned = activeDateItems.filter((item) => {
-              const dispatch = dispatchByAppointment.get(item.id);
-              return dispatch
-                ? activeDispatchAssignment(dispatch)?.primary_employee_id === technician.employee_id
-                : false;
-            });
-            const usedMinutes = assigned.reduce((total, item) => total + (item.expected_duration_minutes ?? intervalMinutes), 0);
-            const next = operating.closed ? "Branch closed" : usedMinutes < (operating.end - operating.start) ? "Open window" : "No policy time left";
-            return (
-              <div className="rounded-lg border border-stroke bg-surface p-2" key={technician.employee_id}>
-                <div className="flex items-center justify-between gap-2">
-                  <strong className="truncate text-sm">{technician.display_name}</strong>
-                  <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: technicianColor(technician.employee_id) }} />
-                </div>
-                <div className="mt-1 grid grid-cols-2 gap-2 text-xs">
-                  <span><span className="block text-content-muted">Appointments</span>{assigned.length}</span>
-                  <span><span className="block text-content-muted">Daily target left</span>{Math.max(0, DEFAULT_DAILY_ASSIGNMENT_TARGET - assigned.length)}</span>
-                  <span className="col-span-2"><span className="block text-content-muted">Next policy window</span>{next} · {technician.readiness === "AVAILABLE" ? "eligible" : label(technician.readiness)}</span>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </Card>
+    <div className="flex min-h-8 items-center gap-2 overflow-x-auto whitespace-nowrap border-y border-stroke/70 py-1 text-xs" aria-label="LIA advisory capacity">
+      <span className="font-semibold text-action-primary">LIA</span>
+      <span aria-hidden="true" className="text-content-muted">|</span>
+      {roster?.technicians.length ? roster.technicians.map((technician) => {
+        const assigned = activeDateItems.filter((item) => {
+          const dispatch = dispatchByAppointment.get(item.id);
+          return dispatch
+            ? activeDispatchAssignment(dispatch)?.primary_employee_id === technician.employee_id
+            : false;
+        });
+        const remaining = technician.readiness === "AVAILABLE"
+          ? Math.max(0, DEFAULT_DAILY_ASSIGNMENT_TARGET - assigned.length)
+          : "—";
+        return (
+          <span key={technician.employee_id} className="inline-flex items-center gap-1">
+            <span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ backgroundColor: technicianColor(technician.employee_id) }} />
+            <button
+              type="button"
+              className="font-medium hover:text-action-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
+              onClick={() => onSelectTechnician(technician.display_name)}
+              title={technician.readiness === "AVAILABLE" ? "Show technician detail" : "Coverage incomplete; open technician detail"}
+            >
+              {technician.display_name} - {remaining}
+            </button>
+          </span>
+        );
+      }) : <span className="text-content-muted">coverage incomplete</span>}
+    </div>
   );
 }
 
@@ -353,6 +363,10 @@ export function SchedulingRoute({
   readonly initialPerspective?: Perspective;
 } = {}) {
   const { activeCompany } = useAuth();
+  const storedPreferences = useMemo(
+    () => readSchedulingPreferences(activeCompany?.id),
+    [activeCompany?.id],
+  );
   const canRead = useHasPermission("COMPANY_SCHEDULING_READ");
   const canManage = useHasPermission("COMPANY_SCHEDULING_MANAGE");
   const canDispatch = useHasPermission("COMPANY_DISPATCH_READ");
@@ -372,21 +386,23 @@ export function SchedulingRoute({
   const [view, setView] = useState<View>(() =>
     views.includes(searchParams.get("view") as View)
       ? (searchParams.get("view") as View)
-      : "day",
+      : storedPreferences.view && views.includes(storedPreferences.view)
+        ? storedPreferences.view
+        : "day",
   );
   const [branchId, setBranchId] = useState(
-    () => searchParams.get("branch") ?? activeCompany?.default_branch_id ?? activeCompany?.branches[0]?.id ?? "",
+    () => searchParams.get("branch") ?? storedPreferences.branchId ?? activeCompany?.default_branch_id ?? activeCompany?.branches[0]?.id ?? "",
   );
   const [status, setStatus] = useState<AppointmentStatus | "">(() =>
     statuses.includes(searchParams.get("status") as AppointmentStatus)
       ? (searchParams.get("status") as AppointmentStatus)
-      : "",
+      : storedPreferences.status ?? "",
   );
   const [technician, setTechnician] = useState(
-    () => searchParams.get("technician") ?? "",
+    () => searchParams.get("technician") ?? storedPreferences.technician ?? "",
   );
   const [serviceCategory, setServiceCategory] = useState(
-    () => searchParams.get("category") ?? "",
+    () => searchParams.get("category") ?? storedPreferences.serviceCategory ?? "",
   );
   const search = searchParams.get("search") ?? "";
   const [queueJobStatus, setQueueJobStatus] = useState<JobStatus | "">(() =>
@@ -419,24 +435,21 @@ export function SchedulingRoute({
   const [selectedId, setSelectedId] = useState<string | null>(() =>
     searchParams.get("appointment"),
   );
-  const [showTechnicianHeadings, setShowTechnicianHeadings] = useState(true);
-  const [compactAppointmentCards, setCompactAppointmentCards] = useState(true);
+  const [showTechnicianHeadings, setShowTechnicianHeadings] = useState(
+    () => storedPreferences.showTechnicianHeadings ?? false,
+  );
+  const [compactAppointmentCards, setCompactAppointmentCards] = useState(
+    () => storedPreferences.compactAppointmentCards ?? true,
+  );
+  const [preferencesOpen, setPreferencesOpen] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshError, setRefreshError] = useState<string | null>(null);
   const [booking, setBooking] = useState(false);
   const [dropError, setDropError] = useState<string | null>(null);
   const calendarPlacement = useCalendarPlacement();
-  const displayTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const range = calendarRange(date, view);
   const branchPolicy = useBranchSchedulingPolicy(branchId || undefined);
   const branchRoster = useBranchCalendarRoster(branchId || undefined, range.startAt, range.endAt);
-  const graphAppointments = useAppointments(
-    {
-      ...CURRENT_CALENDAR_QUERY_RANGE,
-      branchId: branchId || undefined,
-      page: 1,
-      pageSize: 100,
-    },
-    Boolean(activeCompany) && canRead,
-  );
   const queueAppointments = useAppointments(
     {
       ...CURRENT_CALENDAR_QUERY_RANGE,
@@ -617,25 +630,62 @@ export function SchedulingRoute({
     view,
   ]);
   const returnTo = `${schedulingPath()}?${routeState.toString()}`;
-  const needsSchedulingCount = needsSchedulingAttentionCount({
-    jobs: queueJobs.data?.items ?? [],
-    appointments: queueAppointments.data?.items ?? [],
-    dispatchByAppointment: queueDispatchByAppointment,
-    jobsById: queueJobsById,
-    search,
-    serviceCategory,
-    jobStatus: queueJobStatus,
-    priority: queuePriority,
-  });
-
   useEffect(() => {
     if (searchParams.toString() !== routeState.toString()) {
       setSearchParams(routeState, { replace: true });
     }
   }, [routeState, searchParams, setSearchParams]);
 
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        schedulingPreferencesKey(activeCompany?.id),
+        JSON.stringify({
+          view,
+          branchId,
+          status,
+          technician,
+          serviceCategory,
+          showTechnicianHeadings,
+          compactAppointmentCards,
+        } satisfies SchedulingPreferences),
+      );
+    } catch {
+      // Browser storage is optional and must never block Dispatch.
+    }
+  }, [
+    activeCompany?.id,
+    branchId,
+    compactAppointmentCards,
+    serviceCategory,
+    showTechnicianHeadings,
+    status,
+    technician,
+    view,
+  ]);
+
   const selectAppointment = (appointment: AppointmentDetail) =>
     setSelectedId(appointment.id);
+
+  const refreshCalendar = async () => {
+    setRefreshing(true);
+    setRefreshError(null);
+    try {
+      await Promise.all([
+        appointments.refetch(),
+        branchRoster.refetch(),
+        queueAppointments.refetch(),
+        canDispatch ? dispatch.refetch() : Promise.resolve(),
+        canDispatch ? queueDispatch.refetch() : Promise.resolve(),
+        canReadJobs ? jobs.refetch() : Promise.resolve(),
+        canReadJobs ? queueJobs.refetch() : Promise.resolve(),
+      ]);
+    } catch {
+      setRefreshError("Calendar refresh failed. The prior authoritative view remains visible.");
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   const moveAppointment = async (
     appointment: AppointmentDetail,
@@ -710,50 +760,7 @@ export function SchedulingRoute({
   };
 
   return (
-    <div className="min-w-0 space-y-5 pb-12">
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="text-sm font-medium text-action-primary">
-            Office operations
-          </p>
-          <h1 className="mt-1 text-2xl font-bold sm:text-3xl">
-            Service Board
-          </h1>
-          <p className="mt-2 text-content-muted">
-            See when work happens, who owns it, and what still needs scheduling
-            or assignment.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {canManage && canManageJobs && canReadCustomers && (
-            <Button aria-label="Book customer work" onClick={() => setBooking(true)}>Book Job</Button>
-          )}
-        </div>
-      </header>
-      <section
-        aria-label="Service Board attention"
-        className="flex flex-wrap items-center gap-2"
-      >
-        {needsSchedulingCount > 0 && (
-          <Button
-            variant="outline"
-            className="rounded-full border-2 border-[#C01529]"
-            onClick={() => {
-              setQueueAssignment("needs_attention");
-              setView("unassigned");
-            }}
-          >
-            Needs Scheduling {needsSchedulingCount}
-          </Button>
-        )}
-        <CalendarReadinessCard
-          appointments={graphAppointments.data?.items ?? []}
-          appointmentTotal={graphAppointments.data?.total_count ?? 0}
-          jobs={jobs.data?.items ?? []}
-          jobTotal={jobs.data?.total_count ?? 0}
-          unavailable={!canReadJobs || graphAppointments.isError || jobs.isError}
-        />
-      </section>
+    <div className="min-w-0 space-y-3 pb-12">
       {booking && (
         <BookCustomerWorkPanel
           onClose={() => setBooking(false)}
@@ -761,192 +768,91 @@ export function SchedulingRoute({
         />
       )}
       {dropError && <Alert variant="danger" title="Calendar move not saved">{dropError} The board has refreshed authoritative state.</Alert>}
-      <LIAAvailabilitySummary
-        date={date}
-        policy={branchPolicy.data}
-        roster={branchRoster.data}
-        items={visible}
-        dispatchByAppointment={dispatchByAppointment}
-      />
-      <Card className="primary-work-panel space-y-4 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="grid w-full grid-cols-[auto_1fr_auto] items-center gap-2 sm:flex sm:w-auto">
-            <Button
-              variant="outline"
-              aria-label={`Previous ${view}`}
-              onClick={() => move(-1)}
-            >
-              <ChevronLeft size={18} />
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => setDate(localDateValue(new Date()))}
-            >
-              Today
-            </Button>
-            <Button
-              variant="outline"
-              aria-label={`Next ${view}`}
-              onClick={() => move(1)}
-            >
-              <ChevronRight size={18} />
-            </Button>
-            <Input
-              className="col-span-3 w-full sm:col-auto sm:w-auto"
-              aria-label="Service date"
-              type="date"
-              value={date}
-              onChange={(event) => setDate(event.target.value)}
-            />
+      <div className="min-w-0 space-y-3 pb-12">
+        <div className="relative border-b border-stroke pb-2" aria-label="Calendar toolbar">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1">
+              <Button variant="outline" aria-label={`Previous ${view}`} onClick={() => move(-1)}>
+                <ChevronLeft size={18} />
+              </Button>
+              <Button variant="outline" onClick={() => setDate(localDateValue(new Date()))}>Today</Button>
+              <Button variant="outline" aria-label={`Next ${view}`} onClick={() => move(1)}>
+                <ChevronRight size={18} />
+              </Button>
+              <Input className="w-[9.5rem]" aria-label="Service date" type="date" value={date} onChange={(event) => setDate(event.target.value)} />
+            </div>
+            <div className="flex items-center gap-1">
+              {canManage && canManageJobs && canReadCustomers && (
+                <Button aria-label="Book customer work" onClick={() => setBooking(true)}>Book Job</Button>
+              )}
+              <Button variant="outline" aria-label="Refresh calendar" title="Refresh calendar" loading={refreshing} onClick={() => void refreshCalendar()}>
+                <RefreshCw size={16} />
+              </Button>
+              <Button variant="outline" aria-label="Calendar preferences" title="Calendar preferences" aria-expanded={preferencesOpen} onClick={() => setPreferencesOpen((open) => !open)}>
+                <Settings size={16} />
+              </Button>
+            </div>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <label className="flex items-center gap-2 text-sm font-medium">
-              View
-              <Select aria-label="Calendar view" value={view} onChange={(event) => setView(event.target.value as View)}>
-                <option value="day">Day</option>
-                <option value="week">Week</option>
-                <option value="work_week">Work Week</option>
-                <option value="month">Month</option>
-                <option value="unassigned">Unassigned queue</option>
-              </Select>
-            </label>
-          </div>
-        </div>
-        <details className="rounded-lg border border-stroke bg-surface-subtle px-3 py-2">
-          <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-semibold">
-            <SlidersHorizontal size={16} /> Filters
-            {(branchId || technician || status || serviceCategory) && <Badge>Active</Badge>}
-          </summary>
-          <div className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-          <label className="text-sm font-medium">
-            Branch
-            <Select
-              className="mt-1"
-              aria-label="Branch"
-              value={branchId}
-              onChange={(event) => setBranchId(event.target.value)}
-            >
-              <option value="">All accessible Branches</option>
-              {activeCompany.branches.map((branch) => (
-                <option key={branch.id} value={branch.id}>
-                  {branch.name}
-                </option>
-              ))}
-            </Select>
-          </label>
-          <label className="text-sm font-medium">
-            Technician
-            <Select
-              className="mt-1"
-              aria-label="Technician"
-              value={technician}
-              onChange={(event) => setTechnician(event.target.value)}
-            >
-              <option value="">All technicians</option>
-              <option value="__unassigned">Unassigned only</option>
-              {technicians.map((name) => (
-                <option key={name}>{name}</option>
-              ))}
-            </Select>
-          </label>
-          <label className="text-sm font-medium">
-            Status
-            <Select
-              className="mt-1"
-              aria-label="Appointment status"
-              value={status}
-              onChange={(event) =>
-                setStatus(event.target.value as AppointmentStatus | "")
-              }
-            >
-              <option value="">All statuses</option>
-              {statuses.map((value) => (
-                <option key={value} value={value}>
-                  {label(value)}
-                </option>
-              ))}
-            </Select>
-          </label>
-          <label className="text-sm font-medium">
-            Service category
-            <Select
-              className="mt-1"
-              aria-label="Service category"
-              value={serviceCategory}
-              onChange={(event) => setServiceCategory(event.target.value)}
-            >
-              <option value="">All categories</option>
-              {serviceCategories.map((value) => (
-                <option key={value} value={value}>
-                  {label(value)}
-                </option>
-              ))}
-            </Select>
-          </label>
-          </div>
-        </details>
-        <div className="flex flex-wrap items-center gap-4 text-sm">
-          <label className="inline-flex items-center gap-2">
-            <input type="checkbox" checked={showTechnicianHeadings} onChange={(event) => setShowTechnicianHeadings(event.target.checked)} />
-            Show Technician Headings
-          </label>
-          <label className="inline-flex items-center gap-2">
-            <input type="checkbox" checked={compactAppointmentCards} onChange={(event) => setCompactAppointmentCards(event.target.checked)} />
-            Compact cards
-          </label>
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-xs text-content-muted">
-            Times are shown in {branchPolicy.data?.timezone ?? displayTimeZone}
-            {branchPolicy.data ? " Branch time" : " device time"}. Appointment source windows remain stored as authoritative instants.
-          </p>
-          <Button
-            variant="outline"
-            onClick={() => {
-              void Promise.all([
-                appointments.refetch(),
-                graphAppointments.refetch(),
-                branchRoster.refetch?.() ?? Promise.resolve(),
-                queueAppointments.refetch?.() ?? Promise.resolve(),
-                canDispatch ? dispatch.refetch?.() ?? Promise.resolve() : Promise.resolve(),
-                canDispatch ? queueDispatch.refetch?.() ?? Promise.resolve() : Promise.resolve(),
-                canReadJobs ? jobs.refetch?.() ?? Promise.resolve() : Promise.resolve(),
-                canReadJobs ? queueJobs.refetch?.() ?? Promise.resolve() : Promise.resolve(),
-              ]);
-            }}
-          >
-            <RefreshCw size={16} />
-            Refresh authoritative calendar
-          </Button>
-        </div>
-      </Card>
-      {issues.length > 0 && (
-        <Alert
-          variant="warning"
-          title={`${issues.length} calendar condition${issues.length === 1 ? "" : "s"} require review`}
-        >
-          <ul className="list-disc space-y-1 pl-5">
-            {issues.slice(0, 8).map((issue) => (
-              <li key={issue.key}>{issue.message}</li>
-            ))}
-          </ul>
-          {issues.length > 8 && (
-            <p className="mt-2">
-              {issues.length - 8} additional conditions remain in the current
-              filtered scope.
-            </p>
+          {preferencesOpen && (
+            <div className="absolute right-0 top-full z-20 mt-2 grid w-[min(30rem,calc(100vw-2rem))] gap-3 rounded-xl border border-stroke bg-surface p-4 shadow-lg" aria-label="Calendar preferences">
+              <label className="text-sm font-medium">
+                Calendar view
+                <Select className="mt-1" aria-label="Calendar view" value={view} onChange={(event) => setView(event.target.value as View)}>
+                  <option value="day">Day</option>
+                  <option value="week">Week</option>
+                  <option value="work_week">Work Week</option>
+                  <option value="month">Month</option>
+                  <option value="unassigned">Needs Scheduling</option>
+                </Select>
+              </label>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="text-sm font-medium">
+                  Branch
+                  <Select className="mt-1" aria-label="Branch" value={branchId} onChange={(event) => setBranchId(event.target.value)}>
+                    <option value="">All accessible Branches</option>
+                    {activeCompany.branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+                  </Select>
+                </label>
+                <label className="text-sm font-medium">
+                  Technician
+                  <Select className="mt-1" aria-label="Technician" value={technician} onChange={(event) => setTechnician(event.target.value)}>
+                    <option value="">All technicians</option>
+                    <option value="__unassigned">Unassigned only</option>
+                    {technicians.map((name) => <option key={name}>{name}</option>)}
+                  </Select>
+                </label>
+                <label className="text-sm font-medium">
+                  Status
+                  <Select className="mt-1" aria-label="Appointment status" value={status} onChange={(event) => setStatus(event.target.value as AppointmentStatus | "")}>
+                    <option value="">All statuses</option>
+                    {statuses.map((value) => <option key={value} value={value}>{label(value)}</option>)}
+                  </Select>
+                </label>
+                <label className="text-sm font-medium">
+                  Service category
+                  <Select className="mt-1" aria-label="Service category" value={serviceCategory} onChange={(event) => setServiceCategory(event.target.value)}>
+                    <option value="">All categories</option>
+                    {serviceCategories.map((value) => <option key={value} value={value}>{label(value)}</option>)}
+                  </Select>
+                </label>
+              </div>
+              <div className="flex flex-wrap gap-4 text-sm">
+                <label className="inline-flex items-center gap-2"><input type="checkbox" checked={showTechnicianHeadings} onChange={(event) => setShowTechnicianHeadings(event.target.checked)} />Show technician headings</label>
+                <label className="inline-flex items-center gap-2"><input type="checkbox" checked={compactAppointmentCards} onChange={(event) => setCompactAppointmentCards(event.target.checked)} />Compact cards</label>
+              </div>
+            </div>
           )}
-        </Alert>
-      )}
-      {appointments.data &&
-        appointments.data.total_count > appointments.data.items.length && (
-          <Alert variant="warning" title="Calendar result is partial">
-            Showing {appointments.data.items.length} of{" "}
-            {appointments.data.total_count} appointments in this range. Narrow
-            the Branch, status, technician, or date scope before making an
-            operational decision.
-          </Alert>
-        )}
+        </div>
+        <LIAAvailabilitySummary
+          date={date}
+          policy={branchPolicy.data}
+          roster={branchRoster.data}
+          items={visible}
+          dispatchByAppointment={dispatchByAppointment}
+          onSelectTechnician={setTechnician}
+        />
+        {refreshError && <Alert variant="warning">{refreshError}</Alert>}
+      </div>
       {(appointments.isLoading || dispatch.isLoading) && (
         <Card className="p-8">
           <Spinner label="Loading calendar" />
@@ -1077,6 +983,22 @@ export function SchedulingRoute({
             compactAppointmentCards={compactAppointmentCards}
           />
         ))}
+      {issues.length > 0 && (
+        <Alert
+          variant="warning"
+          title={`${issues.length} calendar condition${issues.length === 1 ? "" : "s"} require review`}
+        >
+          <ul className="list-disc space-y-1 pl-5">
+            {issues.slice(0, 8).map((issue) => <li key={issue.key}>{issue.message}</li>)}
+          </ul>
+          {issues.length > 8 && <p className="mt-2">{issues.length - 8} additional conditions remain in the current filtered scope.</p>}
+        </Alert>
+      )}
+      {appointments.data && appointments.data.total_count > appointments.data.items.length && (
+        <Alert variant="warning" title="Calendar result is partial">
+          Showing {appointments.data.items.length} of {appointments.data.total_count} appointments in this range. Narrow the Branch, status, technician, or date scope before making an operational decision.
+        </Alert>
+      )}
       <section className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_24rem]">
         {currentSelection ? (
           <AppointmentPanel
@@ -1171,6 +1093,10 @@ function DayCalendar({
   const operating = policyMinutes(policy, selectedDay);
   const startMinuteOfDay = START_HOUR * 60;
   const visibleMinutes = MINUTES_VISIBLE;
+  const calendarViewportRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (calendarViewportRef.current) calendarViewportRef.current.scrollTop = operating.start;
+  }, [date, operating.start]);
   const now = new Date();
   const currentMinute =
     zonedDateKey(now, policy.timezone) === date
@@ -1250,7 +1176,7 @@ function DayCalendar({
               </div>
             ))}
           </div>
-          <div className="relative" style={{ height: `${visibleMinutes}px` }}>
+          <div ref={calendarViewportRef} className="relative max-h-[calc(100vh-14rem)] overflow-y-auto" style={{ height: `${visibleMinutes}px` }}>
             {!operating.closed && operating.start > 0 && <div className="pointer-events-none absolute inset-x-0 top-0 z-0 bg-slate-100/80" style={{ height: `${operating.start}px` }} aria-hidden="true" />}
             {!operating.closed && operating.end < visibleMinutes && <div className="pointer-events-none absolute inset-x-0 bottom-0 z-0 bg-slate-100/80" style={{ height: `${visibleMinutes - operating.end}px` }} aria-hidden="true" />}
             {operating.closed && <div className="pointer-events-none absolute inset-0 z-0 bg-slate-100/80" aria-hidden="true" />}

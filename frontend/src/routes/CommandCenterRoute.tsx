@@ -782,6 +782,17 @@ export function CommandCenterRoute() {
         onSnooze={snooze}
         retry={() => void beacon.refetch()}
       />
+      {canReadDispatch && (
+        <section aria-label="Scheduling attention" className="flex flex-wrap items-center gap-2 rounded-xl border border-stroke bg-surface p-3">
+          <span className="text-sm font-semibold text-content">Scheduling attention</span>
+          <Link className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-stroke px-3 font-semibold text-action-primary hover:bg-surface-muted" to={dispatchLink(today, "needs_attention")}>
+            Needs Scheduling {unassignedToday === null ? "—" : unassignedToday}
+          </Link>
+          <Link className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-stroke px-3 font-semibold text-action-primary hover:bg-surface-muted" to={dispatchLink(today)}>
+            Calendar Attention <ArrowRight size={15} />
+          </Link>
+        </section>
+      )}
       <Section
         title="Business Pulse"
         description="A short view of today’s operating state. Select a metric to open the records behind it."
