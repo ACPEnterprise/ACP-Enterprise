@@ -1,0 +1,45 @@
+{
+  "receipt_type": "dispatch_live_correction",
+  "observed_at": "2026-12-18T15:09:07Z",
+  "company": "All County Plumbing & Leak",
+  "host": "https://beta.twelve-hats.com",
+  "deployed_candidate": "dcea2c45",
+  "backend_image": "acp-consolidation:dcea2c45",
+  "frontend_image": "acp-allcounty-acceptance-20261217-frontend:dcea2c45",
+  "rollback_backend_container": "acp-allcounty-authoritative-recovery-20261201-consolidated-backend-fa27c58f-rollback-dcea2c45",
+  "rollback_frontend_container": "acp-allcounty-authoritative-recovery-20261130-frontend-fa27c58f-rollback-dcea2c45",
+  "protected_backup": {
+    "path": "/opt/acp-enterprise/rehearsal-ACP-PAYROLL-REHEARSAL-ec41c23c/backups/serving-beta-pre-dispatch-fa27c58f-20261218T144232Z.dump",
+    "sha256": "065a3e64770b293fb3abb80ca351d96b2df0dec9f9e68ecce611727af7caa135"
+  },
+  "hosted_health": {
+    "backend_health": "healthy",
+    "database": "connected",
+    "redis": "connected",
+    "readiness": "HEALTHY",
+    "schema_revision": "n7r9t1v3x5z7",
+    "root_http_status": 200
+  },
+  "preservation_checks": {
+    "employees": 22,
+    "appointments": 1041,
+    "dispatch_assignments": 32,
+    "payroll_runs": 1,
+    "terminated_employees": {
+      "Neil Webb": {"status": "inactive", "termination_date": "2026-12-14"},
+      "Jason Calci": {"status": "inactive", "termination_date": "2026-11-20"},
+      "Malcolm Calci": {"status": "inactive", "termination_date": "2026-11-20"},
+      "Melvin Santiago": {"status": "inactive", "termination_date": "2026-10-28"}
+    },
+    "future_active_assignments_for_terminated_employees": 0,
+    "alex_donahue_canonical_record": "active",
+    "dakota_wilcox_record": "active"
+  },
+  "financial_safeguards": {
+    "payments": "not executed",
+    "filings": "not executed",
+    "provider_writes": "not executed",
+    "payroll_finalization": "not executed"
+  },
+  "rendered_authenticated_acceptance": "pending supervised Lianne/Michael browser verification"
+}

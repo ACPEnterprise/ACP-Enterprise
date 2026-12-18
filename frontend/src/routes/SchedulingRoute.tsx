@@ -277,7 +277,7 @@ function policyMinutes(policy: BranchSchedulingPolicy | undefined, day: Date) {
   const normal = intervals.length
     ? { start: Math.min(...intervals.map((item) => item.start_minute)), end: Math.max(...intervals.map((item) => item.end_minute)) }
     : { start: START_HOUR * 60, end: END_HOUR * 60 };
-  if (!exception) return { ...normal, closed: false };
+  if (!exception) return { ...normal, closed: Boolean(policy && !intervals.length) };
   if (exception.is_closed) return { ...normal, closed: true };
   return {
     start: exception.start_minute ?? normal.start,
@@ -1364,9 +1364,9 @@ function DayCalendar({
                   <span className="block truncate text-xs text-content-muted">
                     {job?.service_location_label ?? "Service address unavailable"}
                   </span>
-                  {!compactAppointmentCards && <span className="block truncate text-xs text-content-muted">
+                  <span className="block truncate text-xs text-content-muted">
                     {primaryTechnicianName(dispatch) ?? "Unassigned"} · {job?.job_type_code ?? "Service"}
-                  </span>}
+                  </span>
                   <span className="block truncate text-[10px] text-content-muted">
                     {branchTime(item.arrival_window_start_at, policy.timezone)} · {appointmentState(item, dispatch, job)}
                   </span>
@@ -1724,7 +1724,8 @@ function WeekCalendar({
             </div>
             {days.map((day) => {
               const rows = items.filter((item) => item.arrival_window_start_at && zonedDateKey(new Date(item.arrival_window_start_at), policy.timezone) === localDateValue(day) && appointmentLaneId(item, dispatchByAppointment) === lane.id);
-              return <div className="min-h-28 space-y-1 border-l border-stroke p-2" key={`${lane.id}-${day.toISOString()}`}>
+              const operating = policyMinutes(policy, day);
+              return <div className={`min-h-28 space-y-1 border-l border-stroke p-2 ${operating.closed ? "bg-slate-100/80" : ""}`} key={`${lane.id}-${day.toISOString()}`}>
               {rows.map((item) => {
                 const dispatch = dispatchByAppointment.get(item.id);
                 const job = dispatch?.job_id
@@ -1746,9 +1747,9 @@ function WeekCalendar({
                     <span className="block truncate text-content-muted">
                       {job?.customer_display_name ?? "Customer unavailable"}
                     </span>
-                  {!compactAppointmentCards && <span className="block truncate text-content-muted">
+                  <span className="block truncate text-content-muted">
                     {job?.service_location_label ?? "Service address unavailable"} · {lane.label} · {job?.job_type_code ?? "Service"}
-                  </span>}
+                  </span>
                     {continuation && <Badge>Continuation</Badge>}
                     {isCapacityUnreconciled(item) && <Badge variant="warning">Capacity not reconciled</Badge>}
                   </button>
