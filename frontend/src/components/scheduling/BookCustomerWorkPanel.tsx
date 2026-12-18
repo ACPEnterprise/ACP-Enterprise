@@ -30,7 +30,13 @@ const nextOfficeSlot = (date: Date) => {
   return slot;
 };
 
-export function BookCustomerWorkPanel({ onClose, returnTo }: { readonly onClose: () => void; readonly returnTo?: string }) {
+export function BookCustomerWorkPanel({ onClose, returnTo, initialStartAt, initialStartMinute, dispatchTechnicianLabel }: {
+  readonly onClose: () => void;
+  readonly returnTo?: string;
+  readonly initialStartAt?: Date;
+  readonly initialStartMinute?: number;
+  readonly dispatchTechnicianLabel?: string;
+}) {
   const { activeCompany } = useAuth();
   const create = useCreateServiceRequest();
   const [customerSearch, setCustomerSearch] = useState("");
@@ -42,8 +48,16 @@ export function BookCustomerWorkPanel({ onClose, returnTo }: { readonly onClose:
     activeCompany?.default_branch_id ?? activeCompany?.branches[0]?.id ?? "",
   );
   const [locationId, setLocationId] = useState("");
-  const [startAt, setStartAt] = useState(() => localInput(nextOfficeSlot(new Date(Date.now() + 60 * 60 * 1000))));
-  const [endAt, setEndAt] = useState(() => localInput(nextOfficeSlot(new Date(Date.now() + 3 * 60 * 60 * 1000))));
+  const [startAt, setStartAt] = useState(() => {
+    const start = initialStartAt ? new Date(initialStartAt) : new Date(Date.now() + 60 * 60 * 1000);
+    if (initialStartAt && initialStartMinute !== undefined) start.setMinutes(initialStartMinute, 0, 0);
+    return localInput(nextOfficeSlot(start));
+  });
+  const [endAt, setEndAt] = useState(() => {
+    const start = initialStartAt ? new Date(initialStartAt) : new Date(Date.now() + 60 * 60 * 1000);
+    if (initialStartAt && initialStartMinute !== undefined) start.setMinutes(initialStartMinute, 0, 0);
+    return localInput(nextOfficeSlot(new Date(start.getTime() + 2 * 60 * 60 * 1000)));
+  });
   const [duration, setDuration] = useState(120);
   const [priority, setPriority] = useState<JobPriority>("normal");
   const [problem, setProblem] = useState("");
@@ -167,6 +181,11 @@ export function BookCustomerWorkPanel({ onClose, returnTo }: { readonly onClose:
         </div>
         <Button variant="ghost" onClick={onClose}>Close</Button>
       </div>
+      {initialStartAt && (
+        <Alert className="mt-4" variant="information" title="Calendar context prefilled">
+          {initialStartAt.toLocaleDateString()} at {startAt.slice(11)} · {dispatchTechnicianLabel ?? "Unassigned"}. Review the time and confirm the booking; the appointment is not saved until you do.
+        </Alert>
+      )}
       {error && <Alert className="mt-4" variant="danger" title={error.title} action={error.retryLabel && pendingRequest ? <Button variant="outline" onClick={() => setConfirmation(pendingRequest.input.request_id)} disabled={create.isPending}>{error.retryLabel}</Button> : undefined}><strong>{error.state.replaceAll("_", " ")}</strong> — {error.message}</Alert>}
       {create.data && (
         <Alert className="mt-4" variant="success" title="Work booked">

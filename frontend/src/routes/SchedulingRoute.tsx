@@ -5,7 +5,7 @@ import {
   Settings,
 } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Link, useSearchParams } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 
 import { getOperatorApiError } from "../api/errors";
 import { useAuth, useHasPermission } from "../auth";
@@ -83,6 +83,22 @@ const statuses: readonly AppointmentStatus[] = [
 ];
 type Perspective = "schedule" | "dispatch";
 type View = "day" | "week" | "work_week" | "month" | "unassigned";
+type CalendarQuickAction = "job" | "estimate" | "appointment";
+type CalendarContext = {
+  readonly date: string;
+  readonly startMinute: number;
+  readonly employeeId: string;
+  readonly technicianLabel: string;
+  readonly clientX: number;
+  readonly clientY: number;
+};
+type PendingCalendarMove = {
+  readonly appointment: AppointmentDetail;
+  readonly employeeId: string;
+  readonly technicianLabel: string;
+  readonly startMinute: number;
+  readonly date: string;
+};
 const views: readonly View[] = [
   "day",
   "week",
@@ -349,6 +365,41 @@ function LIAAvailabilitySummary({
   );
 }
 
+function CalendarContextMenu({
+  context,
+  onAction,
+  onClose,
+}: {
+  readonly context: CalendarContext;
+  readonly onAction: (action: CalendarQuickAction) => void;
+  readonly onClose: () => void;
+}) {
+  return (
+    <div
+      role="menu"
+      aria-label="New calendar item"
+      className="fixed z-40 grid w-44 gap-1 rounded-lg border border-stroke bg-surface p-1 shadow-lg"
+      style={{ left: Math.min(context.clientX, window.innerWidth - 190), top: Math.min(context.clientY, window.innerHeight - 170) }}
+      onKeyDown={(event) => { if (event.key === "Escape") onClose(); }}
+    >
+      <p className="px-2 py-1 text-[11px] text-content-muted">
+        {context.technicianLabel} · {new Date(`${context.date}T00:00:00`).toLocaleDateString()} · {new Date(2026, 0, 1, 0, context.startMinute).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
+      </p>
+      {(["job", "estimate", "appointment"] as const).map((action) => (
+        <button
+          type="button"
+          role="menuitem"
+          key={action}
+          className="rounded px-2 py-2 text-left text-sm hover:bg-surface-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
+          onClick={() => onAction(action)}
+        >
+          {action === "job" ? "New Job" : action === "estimate" ? "New Estimate" : "New Appointment"}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function SchedulingRoute({
   initialPerspective = "schedule",
 }: {
@@ -369,6 +420,7 @@ export function SchedulingRoute({
   const canManageJobs = useHasPermission("COMPANY_JOB_MANAGE");
   const canReadCustomers = useHasPermission("COMPANY_CUSTOMER_READ");
   const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
   const [date, setDate] = useState(() =>
     /^\d{4}-\d{2}-\d{2}$/.test(searchParams.get("date") ?? "")
       ? searchParams.get("date")!
@@ -438,7 +490,9 @@ export function SchedulingRoute({
   const [preferencesOpen, setPreferencesOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState<string | null>(null);
-  const [booking, setBooking] = useState(false);
+  const [booking, setBooking] = useState<CalendarContext | null>(null);
+  const [calendarContext, setCalendarContext] = useState<CalendarContext | null>(null);
+  const [pendingMove, setPendingMove] = useState<PendingCalendarMove | null>(null);
   const [dropError, setDropError] = useState<string | null>(null);
   const calendarPlacement = useCalendarPlacement();
   const range = calendarRange(date, view);
@@ -671,6 +725,30 @@ export function SchedulingRoute({
   const selectAppointment = (appointment: AppointmentDetail) =>
     setSelectedId(appointment.id);
 
+  const openCalendarContext = (context: CalendarContext) => {
+    setCalendarContext(context);
+    setSelectedId(null);
+  };
+
+  const chooseCalendarAction = (action: CalendarQuickAction) => {
+    if (!calendarContext) return;
+    const context = calendarContext;
+    setCalendarContext(null);
+    if (action === "estimate") {
+      const params = new URLSearchParams({
+        branchId: branchId || "",
+        dispatchDate: context.date,
+        dispatchMinute: String(context.startMinute),
+        technicianId: context.employeeId,
+        technicianName: context.technicianLabel,
+        returnTo,
+      });
+      navigate(`/estimates?${params.toString()}`);
+      return;
+    }
+    setBooking(context);
+  };
+
   const refreshCalendar = async () => {
     setRefreshing(true);
     setRefreshError(null);
@@ -695,6 +773,7 @@ export function SchedulingRoute({
     appointment: AppointmentDetail,
     employeeId: string,
     startMinute: number,
+    targetDate: string,
   ) => {
     setDropError(null);
     if (appointment.capacity_state === "legacy_unreconciled") {
@@ -711,7 +790,7 @@ export function SchedulingRoute({
       setDropError("Appointment has no authoritative arrival window.");
       return;
     }
-    const startAt = new Date(`${date}T00:00:00`);
+    const startAt = new Date(`${targetDate}T00:00:00`);
     startAt.setMinutes(startMinute);
     const endAt = new Date(startAt.getTime() + (currentEnd.getTime() - currentStart.getTime()));
     try {
@@ -736,9 +815,20 @@ export function SchedulingRoute({
         },
       });
       setSelectedId(placed.appointment.id);
+      setPendingMove(null);
     } catch (error) {
       setDropError(schedulingMutationRecovery(error, "appointment move").message);
     }
+  };
+
+  const requestMove = (
+    appointment: AppointmentDetail,
+    employeeId: string,
+    technicianLabel: string,
+    startMinute: number,
+    targetDate: string,
+  ) => {
+    setPendingMove({ appointment, employeeId, technicianLabel, startMinute, date: targetDate });
   };
 
   if (!activeCompany)
@@ -767,9 +857,33 @@ export function SchedulingRoute({
     <div className="min-w-0 space-y-3 pb-12">
       {booking && (
         <BookCustomerWorkPanel
-          onClose={() => setBooking(false)}
+          onClose={() => setBooking(null)}
           returnTo={returnTo}
+          initialStartAt={new Date(`${booking.date}T00:00:00`)}
+          initialStartMinute={booking.startMinute}
+          dispatchTechnicianLabel={booking.technicianLabel}
         />
+      )}
+      {calendarContext && (
+        <CalendarContextMenu
+          context={calendarContext}
+          onAction={chooseCalendarAction}
+          onClose={() => setCalendarContext(null)}
+        />
+      )}
+      {pendingMove && (
+        <ConfirmationDialog
+          title="Update this appointment?"
+          description="Scheduling will revalidate time, technician readiness, capacity, equipment, conflicts, and the current appointment version before saving."
+          confirmLabel="Confirm calendar change"
+          pending={calendarPlacement.isPending}
+          onCancel={() => setPendingMove(null)}
+          onConfirm={() => void moveAppointment(pendingMove.appointment, pendingMove.employeeId, pendingMove.startMinute, pendingMove.date)}
+        >
+          <p><strong>{pendingMove.appointment.appointment_number}</strong></p>
+          <p>{new Date(`${pendingMove.date}T00:00:00`).toLocaleDateString()} at {new Date(2026, 0, 1, 0, pendingMove.startMinute).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} · {pendingMove.technicianLabel}</p>
+          <p>No change is saved until you confirm.</p>
+        </ConfirmationDialog>
       )}
       {dropError && <Alert variant="danger" title="Calendar move not saved">{dropError} The board has refreshed authoritative state.</Alert>}
       <div className="relative border-b border-stroke pb-2" aria-label="Calendar toolbar">
@@ -786,7 +900,7 @@ export function SchedulingRoute({
             </div>
             <div className="flex items-center gap-1">
               {canManage && canManageJobs && canReadCustomers && (
-                <Button aria-label="Book customer work" onClick={() => setBooking(true)}>Book Job</Button>
+                <Button aria-label="Book customer work" onClick={() => setBooking({ date, startMinute: 8 * 60, employeeId: UNASSIGNED_LANE.id, technicianLabel: "Unassigned", clientX: 0, clientY: 0 })}>Book Job</Button>
               )}
               <Button variant="outline" aria-label="Refresh calendar" title="Refresh calendar" loading={refreshing} onClick={() => void refreshCalendar()}>
                 <RefreshCw size={16} />
@@ -973,7 +1087,8 @@ export function SchedulingRoute({
             jobsById={jobsById}
             onSelect={selectAppointment}
             canManage={canManage && canDispatchManage}
-            onMove={moveAppointment}
+            onMove={requestMove}
+            onEmpty={openCalendarContext}
             compactAppointmentCards={compactAppointmentCards}
           />
         ) : view === "month" ? (
@@ -998,6 +1113,9 @@ export function SchedulingRoute({
             dispatchByAppointment={dispatchByAppointment}
             jobsById={jobsById}
             onSelect={selectAppointment}
+            canManage={canManage && canDispatchManage}
+            onMove={requestMove}
+            onEmpty={openCalendarContext}
             compactAppointmentCards={compactAppointmentCards}
           />
         ))}
@@ -1083,6 +1201,7 @@ function DayCalendar({
   onSelect,
   canManage,
   onMove,
+  onEmpty,
   compactAppointmentCards,
 }: {
   readonly date: string;
@@ -1093,7 +1212,8 @@ function DayCalendar({
   readonly jobsById: Map<string, JobListItem>;
   readonly onSelect: (item: AppointmentDetail) => void;
   readonly canManage: boolean;
-  readonly onMove: (item: AppointmentDetail, employeeId: string, startMinute: number) => Promise<void>;
+  readonly onMove: (item: AppointmentDetail, employeeId: string, technicianLabel: string, startMinute: number, date: string) => void;
+  readonly onEmpty: (context: CalendarContext) => void;
   readonly compactAppointmentCards: boolean;
 }) {
   const selectedDay = new Date(`${date}T12:00:00`);
@@ -1175,6 +1295,11 @@ function DayCalendar({
                   width: `calc((100% - 5rem) / ${laneCount})`,
                 }}
                 onDragOver={(event) => event.preventDefault()}
+                onClick={(event) => {
+                  const rect = event.currentTarget.getBoundingClientRect();
+                  const startMinute = quarterHourDropMinute(startMinuteOfDay, visibleMinutes, event.clientY - rect.top);
+                  onEmpty({ date, startMinute, employeeId: lane.id, technicianLabel: lane.label, clientX: event.clientX, clientY: event.clientY });
+                }}
                 onDrop={(event) => {
                   event.preventDefault();
                   const appointment = items.find((item) => item.id === event.dataTransfer.getData("text/appointment-id"));
@@ -1185,7 +1310,7 @@ function DayCalendar({
                     visibleMinutes,
                     event.clientY - rect.top,
                   );
-                  void onMove(appointment, lane.id, quarterHour);
+                  onMove(appointment, lane.id, lane.label, quarterHour, date);
                 }}
               />
             ))}
@@ -1429,6 +1554,9 @@ function WeekCalendar({
   dispatchByAppointment,
   jobsById,
   onSelect,
+  canManage,
+  onMove,
+  onEmpty,
   compactAppointmentCards,
 }: {
   readonly date: string;
@@ -1439,6 +1567,9 @@ function WeekCalendar({
   readonly dispatchByAppointment: Map<string, DispatchBoardItem>;
   readonly jobsById: Map<string, JobListItem>;
   readonly onSelect: (item: AppointmentDetail) => void;
+  readonly canManage: boolean;
+  readonly onMove: (item: AppointmentDetail, employeeId: string, technicianLabel: string, startMinute: number, date: string) => void;
+  readonly onEmpty: (context: CalendarContext) => void;
   readonly compactAppointmentCards: boolean;
 }) {
   const days = Array.from({ length: workWeek ? 5 : 7 }, (_, index) => {
@@ -1478,6 +1609,32 @@ function WeekCalendar({
               <div key={localDateValue(day)} className="pointer-events-none absolute z-0 bg-slate-100/80" aria-hidden="true" style={{ left, width: dayWidth, top: operating.closed ? 0 : operating.end, height: operating.closed ? MINUTES_VISIBLE : Math.max(0, MINUTES_VISIBLE - operating.end) }} />
             );
           })}
+          {canManage && days.flatMap((day, dayIndex) => lanes.map((lane, laneIndex) => {
+            const dayKey = localDateValue(day);
+            const laneWidth = dayWidth / laneCount;
+            return (
+              <div
+                key={`drop-${dayKey}-${lane.id}`}
+                aria-label={`Drop Appointment on ${lane.label} ${day.toLocaleDateString()}`}
+                className="absolute z-[1]"
+                style={{ left: timeGutter + dayIndex * dayWidth + laneIndex * laneWidth, top: 0, width: laneWidth, height: MINUTES_VISIBLE }}
+                onDragOver={(event) => event.preventDefault()}
+                onClick={(event) => {
+                  const rect = event.currentTarget.getBoundingClientRect();
+                  const startMinute = quarterHourDropMinute(START_HOUR * 60, MINUTES_VISIBLE, event.clientY - rect.top);
+                  onEmpty({ date: dayKey, startMinute, employeeId: lane.id, technicianLabel: lane.label, clientX: event.clientX, clientY: event.clientY });
+                }}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  const appointment = items.find((item) => item.id === event.dataTransfer.getData("text/appointment-id"));
+                  if (!appointment) return;
+                  const rect = event.currentTarget.getBoundingClientRect();
+                  const startMinute = quarterHourDropMinute(START_HOUR * 60, MINUTES_VISIBLE, event.clientY - rect.top);
+                  onMove(appointment, lane.id, lane.label, startMinute, dayKey);
+                }}
+              />
+            );
+          }))}
           {days.map((day, dayIndex) => {
             const operating = policyMinutes(policy, day);
             const left = timeGutter + dayIndex * dayWidth;
@@ -1514,7 +1671,7 @@ function WeekCalendar({
             const laneWidth = dayWidth / laneCount;
             const left = timeGutter + dayIndex * dayWidth + lane * laneWidth + 4;
             return (
-              <button type="button" key={item.id} onClick={() => onSelect(item)} aria-label={`${item.appointment_number}, ${branchTime(item.arrival_window_start_at, policy.timezone)}, ${primaryTechnicianName(dispatch) ?? "Unassigned"}`} className={`${compactAppointmentCards ? "p-1.5" : "p-2"} absolute z-[2] overflow-hidden rounded-lg border-2 text-left text-xs hover:brightness-95`} style={{ top: Math.max(0, startMinutes), left, width: Math.max(32, laneWidth - 8), height: Math.max(24, Math.min(duration, MINUTES_VISIBLE - Math.max(0, startMinutes))), borderColor: technicianColor(lanes[lane]?.id ?? "unassigned"), backgroundColor: `${technicianColor(lanes[lane]?.id ?? "unassigned")}18` }}>
+              <button type="button" key={item.id} onClick={() => onSelect(item)} aria-label={`${item.appointment_number}, ${branchTime(item.arrival_window_start_at, policy.timezone)}, ${primaryTechnicianName(dispatch) ?? "Unassigned"}`} draggable={canManage && !isCapacityUnreconciled(item)} onDragStart={(event) => { event.dataTransfer.setData("text/appointment-id", item.id); event.dataTransfer.effectAllowed = "move"; }} className={`${compactAppointmentCards ? "p-1.5" : "p-2"} absolute z-[2] overflow-hidden rounded-lg border-2 text-left text-xs hover:brightness-95`} style={{ top: Math.max(0, startMinutes), left, width: Math.max(32, laneWidth - 8), height: Math.max(24, Math.min(duration, MINUTES_VISIBLE - Math.max(0, startMinutes))), borderColor: technicianColor(lanes[lane]?.id ?? "unassigned"), backgroundColor: `${technicianColor(lanes[lane]?.id ?? "unassigned")}18` }}>
                 <strong className="block truncate">{branchTime(item.arrival_window_start_at, policy.timezone)} · {job?.job_number ?? item.appointment_number}</strong>
                 <span className="block truncate">{job?.customer_display_name ?? "Customer unavailable"}</span>
                 <span className="block truncate text-content-muted">{job?.service_location_label ?? "Service address unavailable"} · {primaryTechnicianName(dispatch) ?? "Unassigned"} · {job?.job_type_code ?? "Service"}</span>

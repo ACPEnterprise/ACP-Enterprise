@@ -62,6 +62,10 @@ export function EstimatesRoute() {
   const initialLocationId = params.get("locationId") ?? "";
   const targetJobId = params.get("jobId") ?? undefined;
   const returnTo = customerReturnPath(params.get("returnTo"));
+  const dispatchDate = params.get("dispatchDate");
+  const dispatchMinute = Number(params.get("dispatchMinute"));
+  const dispatchTechnicianId = params.get("technicianId");
+  const dispatchTechnicianName = params.get("technicianName") ?? dispatchTechnicianId;
   const estimate = useEstimate(id, canRead && Boolean(id));
   const estimateCustomer = useCustomerDetail(
     estimate.data?.customer_id ?? null,
@@ -82,7 +86,7 @@ export function EstimatesRoute() {
   const [lookup, setLookup] = useState(id);
   const [form, setForm] = useState({
     branch:
-      activeCompany?.default_branch_id ?? activeCompany?.branches[0]?.id ?? "",
+      params.get("branchId") ?? activeCompany?.default_branch_id ?? activeCompany?.branches[0]?.id ?? "",
     customer: initialCustomerId,
     serviceLocation: initialLocationId,
     serviceItem: "",
@@ -256,6 +260,11 @@ export function EstimatesRoute() {
           Customer-ready proposals backed by immutable Price Book evidence.
         </p>
       </header>
+      {dispatchDate && Number.isFinite(dispatchMinute) && (
+        <Alert variant="information" title="Calendar context">
+          Estimate opened from Dispatch for {new Date(`${dispatchDate}T00:00:00`).toLocaleDateString()} at {new Date(2026, 0, 1, 0, dispatchMinute).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}. Technician lane {dispatchTechnicianName || "Unassigned"} remains a scheduling context; estimates do not reserve an appointment until separately booked.
+        </Alert>
+      )}
       <Card>
         <CardHeader>
           <div className="flex flex-wrap items-end justify-between gap-3">
