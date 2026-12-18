@@ -754,7 +754,7 @@ describe("SchedulingRoute", () => {
     ).toBeVisible();
     expect(
       screen.queryByRole("heading", { name: "Appointment details" }),
-    ).toBeInTheDocument();
+    ).not.toBeInTheDocument();
   });
 
   it("opens unscheduled Jobs from the compact attention indicator", async () => {

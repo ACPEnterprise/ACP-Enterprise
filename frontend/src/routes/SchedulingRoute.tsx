@@ -1,5 +1,4 @@
 import {
-  CalendarDays,
   ChevronLeft,
   ChevronRight,
   RefreshCw,
@@ -1018,8 +1017,8 @@ export function SchedulingRoute({
           Showing {appointments.data.items.length} of {appointments.data.total_count} appointments in this range. Narrow the Branch, status, technician, or date scope before making an operational decision.
         </Alert>
       )}
-      <section className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_24rem]">
-        {currentSelection ? (
+      {currentSelection && (
+        <section className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_24rem]">
           <AppointmentPanel
             key={`${currentSelection.id}:${currentSelection.concurrency_version}:${currentSelection.status}:${currentSelection.capacity_state}:${currentSelection.arrival_window_start_at}:${currentSelection.arrival_window_end_at}:${currentSelection.expected_duration_minutes}`}
             appointment={currentSelection}
@@ -1034,17 +1033,8 @@ export function SchedulingRoute({
             returnTo={returnTo}
             onClose={() => setSelectedId(null)}
           />
-        ) : (
-          <Card className="p-6">
-            <CalendarDays />
-            <h2 className="mt-3 text-lg font-semibold">Appointment details</h2>
-            <p className="mt-2 text-sm text-content-muted">
-              Select work on the calendar to inspect Customer, Location, Job,
-              timing, assignment, and field state.
-            </p>
-          </Card>
-        )}
-      </section>
+        </section>
+      )}
       {selectedDispatch && canDispatchManage && (
         <DispatchAssignmentPanel
           item={selectedDispatch}
@@ -1165,13 +1155,13 @@ function DayCalendar({
       </section>
       <section
         aria-label="Day calendar"
-        className="hidden overflow-x-auto rounded-xl border border-stroke bg-surface md:block"
+        className="hidden h-[calc(100vh-14rem)] min-h-[32rem] min-w-0 flex-col overflow-hidden rounded-xl border border-stroke bg-surface md:flex"
       >
-        <div style={{ minWidth: lanes.length > 3 ? `${Math.max(760, lanes.length * 12 * 16 + 80)}px` : undefined }}>
-          <div className="border-b border-stroke bg-surface-subtle px-3 py-2 text-sm font-semibold">
-            {selectedDay.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" })}
-          </div>
-          <div ref={calendarViewportRef} className="relative max-h-[calc(100vh-14rem)] overflow-y-auto" style={{ height: `${visibleMinutes}px` }}>
+        <div className="shrink-0 border-b border-stroke bg-surface-subtle px-3 py-2 text-sm font-semibold">
+          {selectedDay.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" })}
+        </div>
+        <div ref={calendarViewportRef} className="relative min-h-0 flex-1 overflow-auto">
+          <div className="relative" style={{ minWidth: lanes.length > 3 ? `${Math.max(760, lanes.length * 12 * 16 + 80)}px` : undefined, height: `${visibleMinutes}px` }}>
             {!operating.closed && operating.start > 0 && <div className="pointer-events-none absolute inset-x-0 top-0 z-0 bg-slate-100/80" style={{ height: `${operating.start}px` }} aria-hidden="true" />}
             {!operating.closed && operating.end < visibleMinutes && <div className="pointer-events-none absolute inset-x-0 bottom-0 z-0 bg-slate-100/80" style={{ height: `${visibleMinutes - operating.end}px` }} aria-hidden="true" />}
             {operating.closed && <div className="pointer-events-none absolute inset-0 z-0 bg-slate-100/80" aria-hidden="true" />}
@@ -1209,7 +1199,7 @@ function DayCalendar({
                 style={{ top: `${offset}px` }}
                 key={index}
               >
-                <span className={`absolute left-2 -translate-y-1/2 bg-surface pr-2 text-content-muted ${isHour ? "text-xs" : "text-[10px]"}`}>
+                <span className={`sticky left-0 z-[3] inline-flex w-20 -translate-y-1/2 items-center bg-surface pr-2 text-content-muted ${isHour ? "text-xs" : "text-[10px]"}`}>
                   {isHour
                     ? new Date(2026, 0, 1, 0, startMinuteOfDay + offset).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
                     : `:${String(minute).padStart(2, "0")}`}
@@ -1470,17 +1460,17 @@ function WeekCalendar({
     if (viewportRef.current) viewportRef.current.scrollTop = openingMinute;
   }, [date, openingMinute]);
   return (
-    <section aria-label={workWeek ? "Work Week calendar" : "Week calendar"} className="overflow-x-auto rounded-xl border border-stroke bg-surface">
-      <div style={{ minWidth: `${calendarWidth}px` }}>
-        <div className="grid border-b border-stroke bg-surface-subtle" style={{ gridTemplateColumns: `${timeGutter}px repeat(${days.length}, ${dayWidth}px)` }}>
-          <div aria-hidden="true" />
-          {days.map((day) => (
-            <h2 className="px-3 py-2 text-sm font-semibold" key={localDateValue(day)}>
-              {day.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}
-            </h2>
-          ))}
-        </div>
-        <div ref={viewportRef} className="relative max-h-[calc(100vh-14rem)] overflow-y-auto" style={{ height: `${MINUTES_VISIBLE}px` }}>
+    <section aria-label={workWeek ? "Work Week calendar" : "Week calendar"} className="flex h-[calc(100vh-14rem)] min-h-[32rem] min-w-0 flex-col overflow-hidden rounded-xl border border-stroke bg-surface">
+      <div className="grid shrink-0 border-b border-stroke bg-surface-subtle" style={{ gridTemplateColumns: `${timeGutter}px repeat(${days.length}, ${dayWidth}px)` }}>
+        <div aria-hidden="true" />
+        {days.map((day) => (
+          <h2 className="px-3 py-2 text-sm font-semibold" key={localDateValue(day)}>
+            {day.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}
+          </h2>
+        ))}
+      </div>
+      <div ref={viewportRef} className="relative min-h-0 flex-1 overflow-auto">
+        <div className="relative" style={{ minWidth: `${calendarWidth}px`, height: `${MINUTES_VISIBLE}px` }}>
           {days.map((day, dayIndex) => {
             const operating = policyMinutes(policy, day);
             const left = timeGutter + dayIndex * dayWidth;
@@ -1501,7 +1491,7 @@ function WeekCalendar({
             const isHour = minute === 0;
             return (
               <div className={`absolute border-t ${isHour ? "border-stroke" : "border-stroke/40"}`} style={{ left: timeGutter, right: 0, top: offset }} key={index}>
-                <span className={`absolute -left-1 -translate-y-1/2 bg-surface pr-1 text-content-muted ${isHour ? "text-xs" : "text-[10px]"}`}>
+                <span className={`sticky left-0 z-[3] inline-flex w-16 -translate-y-1/2 justify-end bg-surface pr-1 text-content-muted ${isHour ? "text-xs" : "text-[10px]"}`}>
                   {isHour ? new Date(2026, 0, 1, 0, offset).toLocaleTimeString([], { hour: "numeric" }) : `:${String(minute).padStart(2, "0")}`}
                 </span>
               </div>
@@ -1532,8 +1522,8 @@ function WeekCalendar({
               </button>
             );
           })}
-        </div>
       </div>
+    </div>
     </section>
   );
 }
