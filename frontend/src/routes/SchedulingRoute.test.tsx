@@ -250,9 +250,11 @@ describe("SchedulingRoute", () => {
     await userEvent.click(
       screen.getByRole("button", { name: "Refresh authoritative calendar" }),
     );
-    expect(appointmentRefetch).toHaveBeenCalledTimes(2);
-    expect(dispatchRefetch).toHaveBeenCalledOnce();
-    expect(jobsRefetch).toHaveBeenCalledOnce();
+    // Main calendar, graph scope, and queue scope are all authoritative
+    // projections and must refresh together.
+    expect(appointmentRefetch).toHaveBeenCalledTimes(3);
+    expect(dispatchRefetch).toHaveBeenCalledTimes(2);
+    expect(jobsRefetch).toHaveBeenCalledTimes(2);
   });
 
   it("applies Branch and status filters to the authoritative query", async () => {

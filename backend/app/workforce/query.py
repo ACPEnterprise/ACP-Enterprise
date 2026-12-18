@@ -13,6 +13,9 @@ class WorkforceEligibilityQuery:
     required_capability_codes: frozenset[str] = frozenset()
     required_language_codes: frozenset[str] = frozenset()
     exclude_appointment_id: UUID | None = None
+    # Calendar roster windows cover whole days/weeks, unlike an exact
+    # technician assignment interval.
+    roster_projection: bool = False
 
 
 @dataclass(frozen=True)

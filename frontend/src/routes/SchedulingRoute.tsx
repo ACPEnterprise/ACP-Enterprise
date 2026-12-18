@@ -876,10 +876,16 @@ export function SchedulingRoute({
           <Button
             variant="outline"
             onClick={() => {
-              void appointments.refetch();
-              void graphAppointments.refetch();
-              if (canDispatch) void dispatch.refetch();
-              if (canReadJobs) void jobs.refetch();
+              void Promise.all([
+                appointments.refetch(),
+                graphAppointments.refetch(),
+                branchRoster.refetch?.() ?? Promise.resolve(),
+                queueAppointments.refetch?.() ?? Promise.resolve(),
+                canDispatch ? dispatch.refetch?.() ?? Promise.resolve() : Promise.resolve(),
+                canDispatch ? queueDispatch.refetch?.() ?? Promise.resolve() : Promise.resolve(),
+                canReadJobs ? jobs.refetch?.() ?? Promise.resolve() : Promise.resolve(),
+                canReadJobs ? queueJobs.refetch?.() ?? Promise.resolve() : Promise.resolve(),
+              ]);
             }}
           >
             <RefreshCw size={16} />

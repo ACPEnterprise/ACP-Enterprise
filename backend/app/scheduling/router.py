@@ -98,11 +98,21 @@ async def branch_calendar_roster(
             branch_id=branch_id,
             window_start_at=start_at,
             window_end_at=end_at,
+            roster_projection=True,
         ),
     )
     technicians = []
     for row in rows:
-        if "technician_role_missing" in row.reasons or "wrong_branch" in row.reasons:
+        if any(
+            reason in row.reasons
+            for reason in (
+                "technician_role_missing",
+                "wrong_branch",
+                "employment_ended",
+                "employment_not_yet_effective",
+                "inactive",
+            )
+        ):
             continue
         blocking = tuple(
             reason

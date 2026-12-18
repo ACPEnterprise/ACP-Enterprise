@@ -240,7 +240,7 @@ class DispatchService:
     ):
         appointment = await self._appointment(session, context, appointment_id)
         work_start, work_end = self._technician_work_interval(appointment)
-        return await workforce_eligibility_service.eligible_technicians(
+        rows = await workforce_eligibility_service.eligible_technicians(
             session,
             context=context,
             query=WorkforceEligibilityQuery(
@@ -250,6 +250,18 @@ class DispatchService:
                 window_start_at=work_start,
                 window_end_at=work_end,
             ),
+        )
+        return tuple(
+            row
+            for row in rows
+            if not any(
+                reason in row.reasons
+                for reason in (
+                    "employment_ended",
+                    "employment_not_yet_effective",
+                    "inactive",
+                )
+            )
         )
 
     async def assign(

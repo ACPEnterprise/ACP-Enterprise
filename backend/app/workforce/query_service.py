@@ -368,8 +368,26 @@ class WorkforceEligibilityService:
             return False
         local_start = query.window_start_at.astimezone(ZoneInfo(branch.timezone))
         local_end = query.window_end_at.astimezone(ZoneInfo(branch.timezone))
-        if local_start.date() != local_end.date():
+        if not query.roster_projection and local_start.date() != local_end.date():
             return False
+        if query.roster_projection:
+            exception = await session.scalar(
+                select(BranchSchedulingException).where(
+                    BranchSchedulingException.calendar_id == calendar.id,
+                    BranchSchedulingException.exception_date == local_start.date(),
+                )
+            )
+            if exception is not None:
+                return not exception.is_closed
+            interval = await session.scalar(
+                select(BranchSchedulingWeeklyInterval.id).where(
+                    BranchSchedulingWeeklyInterval.calendar_id == calendar.id,
+                    BranchSchedulingWeeklyInterval.day_of_week == local_start.weekday(),
+                    BranchSchedulingWeeklyInterval.end_minute
+                    > BranchSchedulingWeeklyInterval.start_minute,
+                )
+            )
+            return interval is not None
         start_minute = local_start.hour * 60 + local_start.minute
         end_minute = local_end.hour * 60 + local_end.minute
         exception = await session.scalar(
