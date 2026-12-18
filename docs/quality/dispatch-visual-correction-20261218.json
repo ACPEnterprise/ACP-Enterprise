@@ -1,0 +1,28 @@
+{
+  "receipt_type": "dispatch_visual_correction",
+  "host": "https://beta.twelve-hats.com",
+  "frontend_candidate": "195b60f7",
+  "backend_preserved": "dcea2c45",
+  "rollback_frontend_container": "acp-allcounty-authoritative-recovery-20261130-frontend-dcea2c45-rollback-195b60f7",
+  "rendered_changes": [
+    "Dispatch opens with compact toolbar and calendar workspace rather than Service Board heading or attention panels.",
+    "Needs Scheduling and Calendar Attention links are present on Command Center.",
+    "LIA is rendered as a single compact technician capacity line.",
+    "View, filters, compact cards and technician headings are persistent user preferences behind the settings control.",
+    "Technician headings default hidden and the day viewport opens at the configured operating start while retaining 24-hour scroll access.",
+    "Refresh awaits all authoritative calendar projections and reports failure without discarding the prior view."
+  ],
+  "hosted_checks": {
+    "frontend_container": "healthy",
+    "backend_health": "healthy",
+    "database": "connected",
+    "redis": "connected",
+    "root_http_status": 200
+  },
+  "financial_safeguards": {
+    "database_migrations": "none",
+    "payroll_execution": "not executed",
+    "external_financial_writes": "not executed"
+  },
+  "safari_authenticated_visual_acceptance": "pending authorized Lianne session or supervised owner browser verification"
+}
