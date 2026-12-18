@@ -4,7 +4,7 @@ import {
   ChevronRight,
   Clock3,
   RefreshCw,
-  Search,
+  SlidersHorizontal,
   UserRound,
 } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
@@ -72,10 +72,12 @@ import {
   Spinner,
 } from "../ui";
 
-const START_HOUR = 7;
-const END_HOUR = 19;
+const START_HOUR = 0;
+const END_HOUR = 24;
 const MINUTES_VISIBLE = (END_HOUR - START_HOUR) * 60;
 const MONTH_VISIBLE_APPOINTMENTS = 3;
+const DEFAULT_DAILY_ASSIGNMENT_TARGET = 4;
+const TECHNICIAN_COLORS = ["#2563eb", "#0f766e", "#c2410c", "#7c3aed", "#be123c", "#4d7c0f"] as const;
 const statuses: readonly AppointmentStatus[] = [
   "draft",
   "scheduled",
@@ -95,6 +97,11 @@ const views: readonly View[] = [
 ];
 
 const label = (value: string) => value.replaceAll("_", " ");
+const technicianColor = (employeeId: string) => {
+  let hash = 0;
+  for (const character of employeeId) hash = (hash * 31 + character.charCodeAt(0)) >>> 0;
+  return TECHNICIAN_COLORS[hash % TECHNICIAN_COLORS.length];
+};
 const time = (value: string | null) =>
   value
     ? new Date(value).toLocaleTimeString([], {
@@ -264,9 +271,9 @@ const appointmentLaneId = (item: AppointmentDetail, dispatchByAppointment: Map<s
 
 function policyMinutes(policy: BranchSchedulingPolicy | undefined, day: Date) {
   const dateKey = localDateValue(day);
-  const exception = policy?.exceptions.find((item) => item.exception_date === dateKey);
+  const exception = (policy?.exceptions ?? []).find((item) => item.exception_date === dateKey);
   const dayOfWeek = (day.getDay() + 6) % 7;
-  const intervals = policy?.weekly_intervals.filter((item) => item.day_of_week === dayOfWeek) ?? [];
+  const intervals = (policy?.weekly_intervals ?? []).filter((item) => item.day_of_week === dayOfWeek);
   const normal = intervals.length
     ? { start: Math.min(...intervals.map((item) => item.start_minute)), end: Math.max(...intervals.map((item) => item.end_minute)) }
     : { start: START_HOUR * 60, end: END_HOUR * 60 };
@@ -277,6 +284,64 @@ function policyMinutes(policy: BranchSchedulingPolicy | undefined, day: Date) {
     end: exception.end_minute ?? normal.end,
     closed: false,
   };
+}
+
+function LIAAvailabilitySummary({
+  date,
+  policy,
+  roster,
+  items,
+  dispatchByAppointment,
+}: {
+  readonly date: string;
+  readonly policy?: BranchSchedulingPolicy;
+  readonly roster?: { technicians: readonly BranchCalendarTechnician[] };
+  readonly items: readonly AppointmentDetail[];
+  readonly dispatchByAppointment: Map<string, DispatchBoardItem>;
+}) {
+  const operating = policyMinutes(policy, new Date(`${date}T12:00:00`));
+  const intervalMinutes = policy?.slot_interval_minutes ?? 30;
+  const activeDateItems = items.filter(
+    (item) => item.arrival_window_start_at &&
+      zonedDateKey(new Date(item.arrival_window_start_at), policy?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone) === date,
+  );
+  return (
+    <Card className="border-action-primary/20 bg-action-primary/[0.03] p-3" aria-label="LIA availability summary">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wide text-action-primary">LIA availability</p>
+          <p className="text-xs text-content-muted">Authoritative appointments and Branch hours only. Travel and job-specific duration remain a dispatcher check.</p>
+        </div>
+        <Badge variant="outline">Advisory capacity · {DEFAULT_DAILY_ASSIGNMENT_TARGET}/technician</Badge>
+      </div>
+      {!roster?.technicians.length ? (
+        <p className="mt-3 text-sm text-content-muted">No active technician availability is currently evidenced for this Branch.</p>
+      ) : (
+        <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+          {roster.technicians.map((technician) => {
+            const assigned = activeDateItems.filter(
+              (item) => activeDispatchAssignment(dispatchByAppointment.get(item.id))?.primary_employee_id === technician.employee_id,
+            );
+            const usedMinutes = assigned.reduce((total, item) => total + (item.expected_duration_minutes ?? intervalMinutes), 0);
+            const next = operating.closed ? "Branch closed" : usedMinutes < (operating.end - operating.start) ? "Open window" : "No policy time left";
+            return (
+              <div className="rounded-lg border border-stroke bg-surface p-2" key={technician.employee_id}>
+                <div className="flex items-center justify-between gap-2">
+                  <strong className="truncate text-sm">{technician.display_name}</strong>
+                  <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: technicianColor(technician.employee_id) }} />
+                </div>
+                <div className="mt-1 grid grid-cols-2 gap-2 text-xs">
+                  <span><span className="block text-content-muted">Appointments</span>{assigned.length}</span>
+                  <span><span className="block text-content-muted">Daily target left</span>{Math.max(0, DEFAULT_DAILY_ASSIGNMENT_TARGET - assigned.length)}</span>
+                  <span className="col-span-2"><span className="block text-content-muted">Next policy window</span>{next} · {technician.readiness === "AVAILABLE" ? "eligible" : label(technician.readiness)}</span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </Card>
+  );
 }
 
 export function SchedulingRoute({
@@ -353,6 +418,8 @@ export function SchedulingRoute({
   const [selectedId, setSelectedId] = useState<string | null>(() =>
     searchParams.get("appointment"),
   );
+  const [showTechnicianHeadings, setShowTechnicianHeadings] = useState(true);
+  const [compactAppointmentCards, setCompactAppointmentCards] = useState(true);
   const [booking, setBooking] = useState(false);
   const [dropError, setDropError] = useState<string | null>(null);
   const calendarPlacement = useCalendarPlacement();
@@ -658,14 +725,8 @@ export function SchedulingRoute({
         </div>
         <div className="flex flex-wrap gap-2">
           {canManage && canManageJobs && canReadCustomers && (
-            <Button onClick={() => setBooking(true)}>Book customer work</Button>
+            <Button aria-label="Book customer work" onClick={() => setBooking(true)}>Book Job</Button>
           )}
-          <Link
-            className="inline-flex min-h-11 items-center rounded-lg border border-stroke px-4 font-semibold"
-            to="/jobs"
-          >
-            Create or open Job
-          </Link>
         </div>
       </header>
       <section
@@ -699,6 +760,13 @@ export function SchedulingRoute({
         />
       )}
       {dropError && <Alert variant="danger" title="Calendar move not saved">{dropError} The board has refreshed authoritative state.</Alert>}
+      <LIAAvailabilitySummary
+        date={date}
+        policy={branchPolicy.data}
+        roster={branchRoster.data}
+        items={visible}
+        dispatchByAppointment={dispatchByAppointment}
+      />
       <Card className="primary-work-panel space-y-4 p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="grid w-full grid-cols-[auto_1fr_auto] items-center gap-2 sm:flex sm:w-auto">
@@ -731,61 +799,24 @@ export function SchedulingRoute({
             />
           </div>
           <div className="flex flex-wrap gap-2">
-            <div
-              className="grid grid-cols-2 rounded-lg border border-stroke p-1"
-              aria-label="Schedule perspective"
-            >
-              <Button
-                variant={perspective === "schedule" ? "primary" : "ghost"}
-                onClick={() => setPerspective("schedule")}
-              >
-                Schedule
-              </Button>
-              <Button
-                variant={perspective === "dispatch" ? "primary" : "ghost"}
-                onClick={() => setPerspective("dispatch")}
-              >
-                Dispatch
-              </Button>
-            </div>
-            <div
-              className="flex flex-wrap rounded-lg border border-stroke p-1"
-              aria-label="Calendar view"
-            >
-              <Button
-                variant={view === "day" ? "primary" : "ghost"}
-                onClick={() => setView("day")}
-              >
-                Day
-              </Button>
-              <Button
-                variant={view === "week" ? "primary" : "ghost"}
-                onClick={() => setView("week")}
-              >
-                Week
-              </Button>
-              <Button
-                variant={view === "work_week" ? "primary" : "ghost"}
-                onClick={() => setView("work_week")}
-              >
-                Work Week
-              </Button>
-              <Button
-                variant={view === "month" ? "primary" : "ghost"}
-                onClick={() => setView("month")}
-              >
-                Month
-              </Button>
-              <Button
-                variant={view === "unassigned" ? "primary" : "ghost"}
-                onClick={() => setView("unassigned")}
-              >
-                Unassigned
-              </Button>
-            </div>
+            <label className="flex items-center gap-2 text-sm font-medium">
+              View
+              <Select aria-label="Calendar view" value={view} onChange={(event) => setView(event.target.value as View)}>
+                <option value="day">Day</option>
+                <option value="week">Week</option>
+                <option value="work_week">Work Week</option>
+                <option value="month">Month</option>
+                <option value="unassigned">Unassigned queue</option>
+              </Select>
+            </label>
           </div>
         </div>
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
+        <details className="rounded-lg border border-stroke bg-surface-subtle px-3 py-2">
+          <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-semibold">
+            <SlidersHorizontal size={16} /> Filters
+            {(branchId || technician || status || serviceCategory) && <Badge variant="outline">Active</Badge>}
+          </summary>
+          <div className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
           <label className="text-sm font-medium">
             Branch
             <Select
@@ -851,21 +882,16 @@ export function SchedulingRoute({
               ))}
             </Select>
           </label>
-          <label className="text-sm font-medium">
-            Search
-            <span className="relative mt-1 block">
-              <Search
-                className="absolute left-3 top-3 text-content-muted"
-                size={17}
-              />
-              <Input
-                className="pl-9"
-                aria-label="Search schedule"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Job, Customer, Location"
-              />
-            </span>
+          </div>
+        </details>
+        <div className="flex flex-wrap items-center gap-4 text-sm">
+          <label className="inline-flex items-center gap-2">
+            <input type="checkbox" checked={showTechnicianHeadings} onChange={(event) => setShowTechnicianHeadings(event.target.checked)} />
+            Show Technician Headings
+          </label>
+          <label className="inline-flex items-center gap-2">
+            <input type="checkbox" checked={compactAppointmentCards} onChange={(event) => setCompactAppointmentCards(event.target.checked)} />
+            Compact cards
           </label>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1010,7 +1036,7 @@ export function SchedulingRoute({
             onSortChange={setQueueSort}
             onSelect={selectAppointment}
           />
-        ) : view === "day" && perspective === "schedule" ? (
+        ) : view === "day" ? (
           <DayCalendar
             date={date}
             items={visible}
@@ -1021,14 +1047,8 @@ export function SchedulingRoute({
             onSelect={selectAppointment}
             canManage={canManage && canDispatchManage}
             onMove={moveAppointment}
-          />
-        ) : view === "day" ? (
-          <DispatchTimeline
-            date={date}
-            items={visible}
-            dispatchByAppointment={dispatchByAppointment}
-            jobsById={jobsById}
-            onSelect={selectAppointment}
+            showTechnicianHeadings={showTechnicianHeadings}
+            compactAppointmentCards={compactAppointmentCards}
           />
         ) : view === "month" ? (
           <MonthCalendar
@@ -1052,6 +1072,8 @@ export function SchedulingRoute({
             dispatchByAppointment={dispatchByAppointment}
             jobsById={jobsById}
             onSelect={selectAppointment}
+            showTechnicianHeadings={showTechnicianHeadings}
+            compactAppointmentCards={compactAppointmentCards}
           />
         ))}
       <section className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_24rem]">
@@ -1129,6 +1151,8 @@ function DayCalendar({
   onSelect,
   canManage,
   onMove,
+  showTechnicianHeadings,
+  compactAppointmentCards,
 }: {
   readonly date: string;
   readonly items: readonly AppointmentDetail[];
@@ -1139,11 +1163,13 @@ function DayCalendar({
   readonly onSelect: (item: AppointmentDetail) => void;
   readonly canManage: boolean;
   readonly onMove: (item: AppointmentDetail, employeeId: string, startMinute: number) => Promise<void>;
+  readonly showTechnicianHeadings: boolean;
+  readonly compactAppointmentCards: boolean;
 }) {
   const selectedDay = new Date(`${date}T12:00:00`);
   const operating = policyMinutes(policy, selectedDay);
-  const startMinuteOfDay = operating.start;
-  const visibleMinutes = Math.max(60, operating.end - operating.start);
+  const startMinuteOfDay = START_HOUR * 60;
+  const visibleMinutes = MINUTES_VISIBLE;
   const now = new Date();
   const currentMinute =
     zonedDateKey(now, policy.timezone) === date
@@ -1216,7 +1242,7 @@ function DayCalendar({
                 key={lane.id}
               >
                 <UserRound className="mr-2 inline" size={16} />
-                {lane.label}
+                {showTechnicianHeadings ? lane.label : "Technician column"}
                 <span className="mt-1 block text-[11px] font-normal text-content-muted">
                   {lane.readiness === "AVAILABLE" ? "Available roster" : lane.readiness === "UNASSIGNED" ? "Work awaiting assignment" : label(lane.readiness)}
                 </span>
@@ -1224,6 +1250,9 @@ function DayCalendar({
             ))}
           </div>
           <div className="relative" style={{ height: `${visibleMinutes}px` }}>
+            {!operating.closed && operating.start > 0 && <div className="pointer-events-none absolute inset-x-0 top-0 z-0 bg-slate-100/80" style={{ height: `${operating.start}px` }} aria-hidden="true" />}
+            {!operating.closed && operating.end < visibleMinutes && <div className="pointer-events-none absolute inset-x-0 bottom-0 z-0 bg-slate-100/80" style={{ height: `${visibleMinutes - operating.end}px` }} aria-hidden="true" />}
+            {operating.closed && <div className="pointer-events-none absolute inset-0 z-0 bg-slate-100/80" aria-hidden="true" />}
             {canManage && lanes.map((lane, laneIndex) => (
               <div
                 key={`drop-${lane.id}`}
@@ -1314,12 +1343,14 @@ function DayCalendar({
                     event.dataTransfer.effectAllowed = "move";
                   }}
                   key={item.id}
-                  className="absolute z-[2] overflow-hidden rounded-lg border border-action-primary/30 bg-action-primary/10 p-2 text-left shadow-sm hover:bg-action-primary/15 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
+                  className={`${compactAppointmentCards ? "p-1.5" : "p-2"} absolute z-[2] overflow-hidden rounded-lg border-2 text-left shadow-sm hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus`}
                   style={{
                     top: `${Math.max(0, startMinutes)}px`,
                     height: `${Math.max(24, Math.min(duration, visibleMinutes - Math.max(0, startMinutes)))}px`,
                     left: `calc(5rem + ${lane} * ((100% - 5rem) / ${lanes.length}) + .25rem)`,
                     width: `calc((100% - 5rem) / ${lanes.length} - .5rem)`,
+                    borderColor: technicianColor(lanes[lane]?.id ?? "unassigned"),
+                    backgroundColor: `${technicianColor(lanes[lane]?.id ?? "unassigned")}18`,
                   }}
                 >
                   <strong className="block truncate text-sm">
@@ -1330,8 +1361,13 @@ function DayCalendar({
                       "Customer context unavailable"}
                   </span>
                   <span className="block truncate text-xs text-content-muted">
-                    {branchTime(item.arrival_window_start_at, policy.timezone)} ·{" "}
-                    {appointmentState(item, dispatch, job)}
+                    {job?.service_location_label ?? "Service address unavailable"}
+                  </span>
+                  {!compactAppointmentCards && <span className="block truncate text-xs text-content-muted">
+                    {primaryTechnicianName(dispatch) ?? "Unassigned"} · {job?.job_type_code ?? "Service"}
+                  </span>}
+                  <span className="block truncate text-[10px] text-content-muted">
+                    {branchTime(item.arrival_window_start_at, policy.timezone)} · {appointmentState(item, dispatch, job)}
                   </span>
                   {isCapacityUnreconciled(item) && (
                     <span className="block truncate text-[10px] font-semibold text-status-warning">
@@ -1630,6 +1666,8 @@ function WeekCalendar({
   dispatchByAppointment,
   jobsById,
   onSelect,
+  showTechnicianHeadings,
+  compactAppointmentCards,
 }: {
   readonly date: string;
   readonly workWeek: boolean;
@@ -1639,6 +1677,8 @@ function WeekCalendar({
   readonly dispatchByAppointment: Map<string, DispatchBoardItem>;
   readonly jobsById: Map<string, JobListItem>;
   readonly onSelect: (item: AppointmentDetail) => void;
+  readonly showTechnicianHeadings: boolean;
+  readonly compactAppointmentCards: boolean;
 }) {
   const days = Array.from({ length: workWeek ? 5 : 7 }, (_, index) => {
     const selected = new Date(`${date}T12:00:00`);
@@ -1678,7 +1718,7 @@ function WeekCalendar({
         {lanes.map((lane) => (
           <div className="grid border-b border-stroke last:border-b-0" style={{ gridTemplateColumns: `12rem repeat(${days.length}, minmax(9rem, 1fr))` }} key={lane.id}>
             <div className="p-3">
-              <strong className="block text-sm">{lane.label}</strong>
+              <strong className="block text-sm">{showTechnicianHeadings ? lane.label : "Technician column"}</strong>
               <span className="text-[11px] text-content-muted">{lane.readiness === "AVAILABLE" ? "Available roster" : label(lane.readiness)}</span>
             </div>
             {days.map((day) => {
@@ -1692,7 +1732,8 @@ function WeekCalendar({
                 const continuation = Boolean(dispatch?.job_id && (jobVisitCounts.get(dispatch.job_id) ?? 0) > 1);
                 return (
                   <button
-                    className="w-full rounded-lg border border-action-primary/30 bg-action-primary/10 p-2 text-left text-xs hover:border-action-primary"
+                    className={`${compactAppointmentCards ? "p-1.5" : "p-2"} w-full rounded-lg border-2 text-left text-xs hover:brightness-95`}
+                    style={{ borderColor: technicianColor(lane.id), backgroundColor: `${technicianColor(lane.id)}18` }}
                     onClick={() => onSelect(item)}
                     key={item.id}
                     aria-label={`${lane.label}, ${item.appointment_number}, ${branchTime(item.arrival_window_start_at, policy.timezone)}`}
@@ -1704,6 +1745,9 @@ function WeekCalendar({
                     <span className="block truncate text-content-muted">
                       {job?.customer_display_name ?? "Customer unavailable"}
                     </span>
+                  {!compactAppointmentCards && <span className="block truncate text-content-muted">
+                    {job?.service_location_label ?? "Service address unavailable"} · {lane.label} · {job?.job_type_code ?? "Service"}
+                  </span>}
                     {continuation && <Badge>Continuation</Badge>}
                     {isCapacityUnreconciled(item) && <Badge variant="warning">Capacity not reconciled</Badge>}
                   </button>
