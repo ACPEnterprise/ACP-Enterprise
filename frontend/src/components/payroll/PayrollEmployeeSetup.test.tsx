@@ -31,12 +31,12 @@ describe("PayrollEmployeeSetup", () => {
       approveCompensation: { mutate: vi.fn() }, approveInput: { mutate: vi.fn() },
     } as never);
     render(<PayrollEmployeeSetup employeeId="employee-1" payPeriodId="period-1" />);
-    expect(screen.getByText(/BLOCKED_FOR_PAYROLL · selected pay period/)).toBeVisible();
-    expect(screen.getByText(/missing w4 filing status/i)).toBeVisible();
+    expect(screen.getAllByText("Information needed").length).toBeGreaterThan(0);
+    expect(screen.getByText(/w-4 filing status is missing/i)).toBeVisible();
     expect(screen.getByText(/federal withholding election · missing/i)).toBeVisible();
-    expect(screen.getAllByText(/not zero/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/nothing is assumed/i).length).toBeGreaterThan(0);
     expect(screen.queryByText("0.00")).not.toBeInTheDocument();
-    expect(screen.getByText(/encryption keyring/i)).toBeVisible();
+    expect(screen.getByText(/confidential payroll details are temporarily unavailable/i)).toBeVisible();
   });
 
   it("submits governed commission authority without approving the draft", async () => {
@@ -57,13 +57,13 @@ describe("PayrollEmployeeSetup", () => {
     fireEvent.change(screen.getAllByLabelText("Effective date")[0], { target: { value: "2026-12-14" } });
     fireEvent.change(screen.getAllByLabelText("Reason")[0], { target: { value: "Synthetic commission authority" } });
     fireEvent.click(screen.getByRole("checkbox", { name: /commission earning authority/i }));
-    fireEvent.submit(screen.getByRole("button", { name: "Save compensation draft" }).closest("form")!);
+    fireEvent.submit(screen.getByRole("button", { name: "Save pay details" }).closest("form")!);
 
     expect(mutateAsync).toHaveBeenCalledWith(expect.objectContaining({
       compensation_type: "hourly",
       additional_earning_types: ["commission"],
       audit_reason: "Synthetic commission authority",
     }));
-    await waitFor(() => expect(screen.getByText(/different authorized approver must approve/i)).toBeVisible());
+    await waitFor(() => expect(screen.getByText(/separate authorized approver must approve/i)).toBeVisible());
   });
 });

@@ -10,6 +10,7 @@ import { PayrollCutoverReview } from "../components/payroll/PayrollCutoverReview
 import { PayrollPolicySetup } from "../components/payroll/PayrollPolicySetup";
 import { HistoricalPayrollImport } from "../components/payroll/HistoricalPayrollImport";
 import { PayrollWorkflowPanel } from "../components/payroll/PayrollWorkflowPanel";
+import { NativePayrollWorkspace } from "../components/payroll/NativePayrollWorkspace";
 
 const label = (value: string | null | undefined) => (value ?? "Not available").replaceAll("_", " ").replaceAll(":", " · ");
 
@@ -83,6 +84,7 @@ function StateList({ values, empty }: { values: Record<string, number>; empty: s
 
 export function PayrollRoute() {
   const [historyOffset, setHistoryOffset] = useState(0);
+  const [showAdministration, setShowAdministration] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -121,6 +123,7 @@ export function PayrollRoute() {
     const href = event.currentTarget.getAttribute("href");
     if (!href?.startsWith("/payroll#") || location.pathname !== "/payroll") return;
     event.preventDefault();
+    setShowAdministration(true);
     const target = document.getElementById(decodeURIComponent(href.slice("/payroll#".length)));
     navigate(href);
     if (target) {
@@ -134,12 +137,12 @@ export function PayrollRoute() {
     if (!targetId) return;
     return scheduleHashScroll(decodeURIComponent(targetId));
   }, [location.hash]);
-  if (!canRead) return <Alert variant="danger">You are not authorized to view Payroll Administration.</Alert>;
-  if (operations.isPending || reports.isPending || schemas.isPending || registers.isPending) return <Spinner label="Loading Payroll Administration" />;
+  if (!canRead) return <Alert variant="danger">You are not authorized to view Payroll.</Alert>;
+  if (operations.isPending || reports.isPending || schemas.isPending || registers.isPending) return <Spinner label="Loading Payroll" />;
   if (operations.isError || reports.isError || schemas.isError || registers.isError || !operations.data)
     return (
-      <Alert variant="danger" title="Payroll Administration unavailable">
-        Authoritative Payroll readiness could not be loaded. No Payroll action was taken.
+      <Alert variant="danger" title="Payroll unavailable">
+        Payroll readiness could not be loaded. No payroll action was taken.
       </Alert>
     );
   const value = operations.data;
@@ -195,11 +198,22 @@ export function PayrollRoute() {
   return (
     <div className="mx-auto max-w-7xl space-y-6 pb-12">
       <header>
-        <p className="text-sm font-semibold text-action-primary">Financial Operations</p>
-        <h1 className="mt-1 text-2xl font-bold sm:text-3xl">Payroll Administration</h1>
-        <p className="mt-2 text-content-muted">Readiness, reconciliation, reporting, payment, remittance, statements, and correction evidence. Provider execution and filing remain disabled.</p>
+        <h1 className="text-2xl font-bold sm:text-3xl">Payroll</h1>
+        <p className="mt-2 text-content-muted">Prepare this week&apos;s payroll, keep employee pay information current, and review prior payroll when you are ready.</p>
       </header>
-      <Alert variant={nativeReady ? "success" : "warning"} title={nativeReady ? "Native Payroll evidence available" : "NATIVE CALCULATION NOT READY"}>
+      <NativePayrollWorkspace
+        period={periodOperations.data}
+        registers={registers.data ?? []}
+        payPeriods={payPeriods.data ?? []}
+        selectedPayPeriodId={effectivePayPeriodId}
+        onSelectPayPeriod={selectPayPeriod}
+        historyReady={value.history_ready}
+        onOpenAdministration={(id) => { setShowAdministration(true); navigate(`/payroll#${id}`); }}
+      />
+      <details className="mt-6" open={showAdministration || !["", "this-weeks-payroll", "lia-payroll-summary", "payroll-review"].includes(location.hash.slice(1))} onToggle={(event) => setShowAdministration(event.currentTarget.open)}>
+        <summary className="cursor-pointer text-sm font-semibold text-content-muted">Payroll records and administration</summary>
+        <div className="mt-5 space-y-6">
+      <Alert variant={nativeReady ? "success" : "warning"} title={nativeReady ? "Payroll evidence available" : "Payroll setup needed"}>
         {nativeReady ? "Native Payroll results are available for the reported run state." : "Complete the approved policy, employee, time, compensation, and tax evidence before native calculation can proceed."} {canReadCutover && <><Link className="ml-1 font-semibold underline" onClick={handleSectionLinkClick} to="/payroll#manual-bridge-payroll">Record reviewed manual payroll</Link> is available for an owner-reviewed external calculation.</>}
       </Alert>
       <Card id="payroll-first-run-start">
@@ -830,6 +844,8 @@ export function PayrollRoute() {
           )}
         </CardContent>
       </Card>
+        </div>
+      </details>
     </div>
   );
 }
