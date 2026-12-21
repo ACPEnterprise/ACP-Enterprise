@@ -19,6 +19,13 @@ class Settings(BaseSettings):
         "postgresql+asyncpg://acp_enterprise:"
         "acp_development_password@postgres:5432/acp_enterprise"
     )
+    # A page load can authenticate and then issue many company-scoped reads in
+    # parallel.  Authentication and application routes each hold a request
+    # session, so the pool must cover both sides of that burst instead of
+    # turning a valid session into a timeout/logout experience.
+    database_pool_size: int = Field(default=20, ge=1, le=80)
+    database_max_overflow: int = Field(default=30, ge=0, le=80)
+    database_pool_timeout_seconds: float = Field(default=30.0, gt=0, le=120)
     redis_url: str = "redis://redis:6379/0"
     redis_username: str | None = None
     redis_password_file: str | None = None

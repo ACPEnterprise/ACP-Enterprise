@@ -3,6 +3,8 @@
 from app.payroll.cutover_router import (
     ACCOUNTANT_FACTS,
     BRIDGE_FACT_DEFINITIONS,
+    CURRENT_PAYROLL_FACTS,
+    DEFERRED_HISTORICAL_FACTS,
     OWNER_FACTS,
     router,
 )
@@ -78,6 +80,17 @@ def test_owner_and_accountant_fact_authorities_do_not_overlap() -> None:
     assert OWNER_FACTS
     assert ACCOUNTANT_FACTS
     assert OWNER_FACTS.isdisjoint(ACCOUNTANT_FACTS)
+
+
+def test_cutover_gate_inventory_separates_opening_authority_from_history() -> None:
+    assert len(OWNER_FACTS | ACCOUNTANT_FACTS) + 1 == 33
+    assert DEFERRED_HISTORICAL_FACTS == {
+        "final_quickbooks_period",
+        "final_bridge_pay_date",
+    }
+    assert DEFERRED_HISTORICAL_FACTS.isdisjoint(CURRENT_PAYROLL_FACTS)
+    assert CURRENT_PAYROLL_FACTS | DEFERRED_HISTORICAL_FACTS == OWNER_FACTS | ACCOUNTANT_FACTS
+    assert len(CURRENT_PAYROLL_FACTS) + len(DEFERRED_HISTORICAL_FACTS) + 1 == 33
 
 
 def test_bridge_completion_contract_requires_physical_payroll_evidence() -> None:

@@ -62,7 +62,7 @@ const employeeRequirement = (code: string) => {
   if (code.includes("W4") || code.includes("WITHHOLDING")) return { requirement: "W-4 / withholding election", owner: "EMPLOYEE", blocks: "CALCULATE · APPROVE · CLOSE", next: "Provide the employee's withholding election through Payroll setup." };
   if (code.includes("JURISDICTION") || code.includes("TAX")) return { requirement: "Tax jurisdiction", owner: "ACCOUNTANT", blocks: "CALCULATE · APPROVE · CLOSE", next: "Provide and approve the employee's work/residence jurisdiction and tax authority." };
   if (code.includes("DEDUCTION")) return { requirement: "Deductions", owner: "ACCOUNTANT", blocks: "CALCULATE · APPROVE · CLOSE", next: "Enter or approve the applicable deduction authority in Payroll setup." };
-  if (code.includes("YTD") || code.includes("OPENING") || code.includes("HISTORY")) return { requirement: "Opening / YTD evidence", owner: "ACCOUNTANT", blocks: "CALCULATE · APPROVE · CLOSE", next: "Enter or approve opening and year-to-date evidence in Payroll setup." };
+  if (code.includes("YTD") || code.includes("OPENING") || code.includes("HISTORY")) return { requirement: "Verified opening YTD baseline", owner: "ACCOUNTANT", blocks: "CALCULATE · APPROVE · CLOSE", next: "Enter or approve this Employee's opening and year-to-date evidence in Payroll setup. Do not enter zero unless the protected source verifies zero." };
   return { requirement: label(code), owner: "SYSTEM", blocks: "ASSEMBLE · CALCULATE · APPROVE · CLOSE", next: "Review the linked Payroll setup blocker and contact Operations if it cannot be resolved." };
 };
 
@@ -151,7 +151,6 @@ export function PayrollRoute() {
       && periodOperations.data
       && periodOperations.data.policy_readiness === "READY"
       && periodOperations.data.employees.length > 0
-      && value.history_ready
       && !periodOperations.data.employees.some((employee) =>
         employee.exception_codes.some(blocksPayrollAssembly),
       ),
@@ -205,16 +204,16 @@ export function PayrollRoute() {
       </Alert>
       <Card id="payroll-first-run-start">
           <CardHeader>
-            <CardTitle>{effectivePayPeriodId ? "Payroll setup and readiness" : "First Payroll: start here"}</CardTitle>
-            <CardDescription>Complete or review these steps in order. Each step reads the Company’s current authority and updates readiness; no Payroll is calculated or paid from setup.</CardDescription>
+            <CardTitle>{effectivePayPeriodId ? "Prepare the next payroll" : "First Payroll: start here"}</CardTitle>
+            <CardDescription>Follow the next ordinary payroll step. Historical paycheck reconciliation can be completed later and does not prevent preparing this pay period. No Payroll is calculated or paid from setup.</CardDescription>
           </CardHeader>
           <CardContent>
             <ol className="grid gap-3 text-sm md:grid-cols-2">
-              <li className="rounded-lg border border-stroke p-3"><strong>1. Company Payroll policy</strong><p className="mt-1 text-content-muted">Owner drafts it; a separate authorized approver approves it.</p><Link className="mt-2 inline-block font-semibold text-action-primary underline" onClick={handleSectionLinkClick} to="/payroll#payroll-policy-setup">Open Payroll policy setup</Link></li>
-              <li className="rounded-lg border border-stroke p-3"><strong>2. Current pay period</strong><p className="mt-1 text-content-muted">Owner enters the period dates, processing date, and payday after policy approval.</p><Link className="mt-2 inline-block font-semibold text-action-primary underline" onClick={handleSectionLinkClick} to="/payroll#pay-periods">Open pay-period setup</Link></li>
-              <li className="rounded-lg border border-stroke p-3"><strong>3. Lianne and other included Employees</strong><p className="mt-1 text-content-muted">Enter approved compensation, withholding/jurisdiction, deductions or approved N/A, and opening/YTD evidence.</p><Link className="mt-2 inline-block font-semibold text-action-primary underline" onClick={handleSectionLinkClick} to="/payroll#payroll-period-review">Open Employee readiness</Link></li>
-              <li className="rounded-lg border border-stroke p-3"><strong>4. Accepted time</strong><p className="mt-1 text-content-muted">Manager or timekeeper resolves and accepts the selected period’s timecards.</p><Link className="mt-2 inline-block font-semibold text-action-primary underline" to="/employees#timecard-operations">Open Time &amp; Attendance</Link></li>
-              <li className="rounded-lg border border-stroke p-3 md:col-span-2"><strong>5. Assemble → Calculate → Review → Approve → Close</strong><p className="mt-1 text-content-muted">These actions appear only after the preceding readiness gates pass. Paper-check evidence is recorded after Close.</p></li>
+              <li className="rounded-lg border border-stroke p-3"><strong>1. Company payroll policy</strong><p className="mt-1 text-content-muted">Use the approved policy already on file, or open policy setup if an authorized change is needed.</p><Link className="mt-2 inline-block font-semibold text-action-primary underline" onClick={handleSectionLinkClick} to="/payroll#payroll-policy-setup">Open Payroll policy setup</Link></li>
+              <li className="rounded-lg border border-stroke p-3"><strong>2. Pay period</strong><p className="mt-1 text-content-muted">Use the current pay period, or enter the next period dates, processing date, and payday.</p><Link className="mt-2 inline-block font-semibold text-action-primary underline" onClick={handleSectionLinkClick} to="/payroll#pay-periods">Open pay-period setup</Link></li>
+              <li className="rounded-lg border border-stroke p-3"><strong>3. Employee pay and tax setup</strong><p className="mt-1 text-content-muted">For each included Employee, enter approved pay, W-4 and tax jurisdictions, deductions or approved N/A, and a verified opening YTD baseline.</p><Link className="mt-2 inline-block font-semibold text-action-primary underline" onClick={handleSectionLinkClick} to="/payroll#payroll-period-review">Open Employee payroll setup</Link></li>
+              <li className="rounded-lg border border-stroke p-3"><strong>4. Review and accept time</strong><p className="mt-1 text-content-muted">Resolve the selected period’s timecards and accept the final time before calculation.</p><Link className="mt-2 inline-block font-semibold text-action-primary underline" to="/employees#timecard-operations">Open Time &amp; Attendance</Link></li>
+              <li className="rounded-lg border border-stroke p-3 md:col-span-2"><strong>5. Calculate → review → approve → close</strong><p className="mt-1 text-content-muted">Calculation remains fail-closed until every Employee has the required verified information. Review gross pay, taxes, deductions, employer liabilities, net pay, and YTD before any separate owner authorization for final payroll action.</p></li>
             </ol>
           </CardContent>
         </Card>
@@ -307,7 +306,7 @@ export function PayrollRoute() {
       {canReadCutover && <PayrollCutoverReview />}
       {canReadCutover && <HistoricalPayrollImport />}
       <Alert variant={value.blocker_count ? "warning" : "information"} title={value.blocker_count ? "Payroll attention required" : "Payroll evidence reconciled"}>
-        {value.blocker_count ? `${value.blocker_count} Employee disposition blocker(s) remain explicit.` : "No unexplained Employee blocker is present in the admitted run population."} History: {value.history_ready ? "complete authority available" : "incomplete—YTD remains unavailable"}.
+        {value.blocker_count ? `${value.blocker_count} Employee disposition blocker(s) remain explicit.` : "No unexplained Employee blocker is present in the admitted run population."} Historical reconciliation: {value.history_ready ? "complete" : "deferred; current Payroll uses only verified Employee opening baselines"}.
       </Alert>
       <Card id="pay-periods">
         <CardHeader>
@@ -375,33 +374,32 @@ export function PayrollRoute() {
                 const compensationReady = employees.length > 0 && employees.every((employee) => employee.compensation_readiness === "READY");
                 const withholdingReady = employees.length > 0 && employees.every((employee) => employee.withholding_readiness === "READY");
                 const timeReady = employees.length > 0 && employees.every((employee) => !employee.exception_codes.includes("TIME_EVIDENCE_MISSING"));
-                const employeeReady = employees.length > 0 && employees.every((employee) => employee.exception_codes.length === 0);
+                const assemblyReady = employees.length > 0 && employees.every((employee) => employee.exception_codes.every((code) => !blocksPayrollAssembly(code)));
                 const checklist = [
                   { label: "Approved Payroll policy", state: policyReady, owner: "Owner / Payroll admin", blocks: "ASSEMBLE · CALCULATE · APPROVE · CLOSE", detail: policyReady ? "Approved policy governs this period." : `Policy is ${label(periodOperations.data.policy_readiness)}. Configure or approve it in Pay Period administration.`, href: "/payroll#payroll-policy-setup" },
-                  { label: "Canonical Employees", state: employees.length > 0, owner: "Owner / Workforce admin", blocks: "ASSEMBLE · CALCULATE · APPROVE · CLOSE", detail: employees.length > 0 ? `${employees.length} Employee(s) are in the selected period.` : "No canonical Employees are available; do not create a synthetic payroll population.", href: "/payroll#payroll-period-review" },
+                  { label: "Employees in this pay period", state: employees.length > 0, owner: "Workforce admin", blocks: "ASSEMBLE · CALCULATE · APPROVE · CLOSE", detail: employees.length > 0 ? `${employees.length} Employee(s) are in the selected period.` : "No Employees are available; do not create a synthetic payroll population.", href: "/payroll#payroll-period-review" },
                   { label: "Compensation authority", state: compensationReady, owner: "Owner / Payroll admin", blocks: "CALCULATE · APPROVE · CLOSE", detail: compensationReady ? "Every included Employee has effective compensation." : "Open each Employee’s Payroll setup to enter and approve compensation.", href: "/payroll#payroll-period-review" },
-                  { label: "W-4, jurisdiction, and tax inputs", state: withholdingReady, owner: "Employee / Accountant", blocks: "CALCULATE · APPROVE · CLOSE", detail: withholdingReady ? "Required withholding and jurisdiction authority is approved." : "The Employee or accountant must provide W-4, work/residence jurisdiction, and withholding evidence.", href: "/payroll#payroll-period-review" },
-                  { label: "Deductions and opening/YTD evidence", state: value.history_ready && withholdingReady, owner: "Accountant", blocks: "CALCULATE · APPROVE · CLOSE", detail: value.history_ready && withholdingReady ? "Opening/YTD history and deduction authority are available." : "Open each Employee Payroll setup to enter deductions or approved N/A and provide opening/YTD evidence; no value is inferred.", href: "/payroll#payroll-period-review" },
+                  { label: "Employee tax information", state: withholdingReady, owner: "Employee / accountant", blocks: "CALCULATE · APPROVE · CLOSE", detail: withholdingReady ? "Required withholding and jurisdiction authority is approved." : "Provide W-4, work/residence jurisdiction, and withholding information for each included Employee.", href: "/payroll#payroll-period-review" },
+                  { label: "Opening balances and deductions", state: withholdingReady, owner: "Accountant", blocks: "CALCULATE · APPROVE · CLOSE", detail: withholdingReady ? "Current withholding inputs are present. Each Employee's verified opening YTD baseline is checked again before calculation can finalize; historical paycheck reconciliation is separate." : "Enter deductions or approved N/A and provide a verified opening YTD baseline for each Employee; no value is inferred.", href: "/payroll#payroll-period-review" },
                   { label: "Accepted time", state: timeReady, owner: "Manager / Timekeeper", blocks: "ASSEMBLE · CALCULATE · APPROVE · CLOSE", detail: timeReady ? "Accepted time is present for the selected period." : "Resolve missing or unaccepted time in the linked Timecard before assembly.", href: "/payroll#payroll-period-review" },
-                  { label: "Ready to assemble", state: employeeReady && policyReady && value.history_ready, owner: "Payroll operator", blocks: "ASSEMBLE", detail: employeeReady && policyReady && value.history_ready ? "All visible prerequisites are satisfied; Assemble Payroll is available." : "Resolve the rows above before assembling. Payroll will fail closed while any blocker remains.", href: "/payroll#payroll-period-review" },
+                  { label: "Ready to prepare payroll", state: assemblyReady && policyReady, owner: "Payroll operator", blocks: "ASSEMBLE", detail: assemblyReady && policyReady ? "Current-period policy, Employees, compensation, and time steps pass; payroll preparation is available. Calculation still fails closed for any missing Employee opening baseline or other protected input." : "Resolve the current-period rows above before preparing payroll. Payroll will fail closed while any blocker remains.", href: "/payroll#payroll-period-review" },
                 ];
                 return (
                   <Card id="payroll-readiness-checklist">
                     <CardHeader>
-                      <CardTitle>First real Payroll readiness</CardTitle>
-                      <CardDescription>One owner-facing checklist for the selected period. Evidence is read from canonical authority; nothing is inferred or entered by this screen.</CardDescription>
+                      <CardTitle>Next payroll steps</CardTitle>
+                      <CardDescription>These statuses use All County’s existing records. Missing Employee information must be entered from an authoritative source; nothing is inferred.</CardDescription>
                     </CardHeader>
                     <CardContent>
                       <div className="overflow-x-auto">
                         <table className="w-full min-w-[900px] text-left text-sm">
-                          <thead><tr className="text-content-muted"><th className="pb-2">Requirement</th><th>State</th><th>Who provides it</th><th>Blocks</th><th>Next action</th></tr></thead>
+                          <thead><tr className="text-content-muted"><th className="pb-2">Payroll step</th><th>State</th><th>Who provides it</th><th>Next action</th></tr></thead>
                           <tbody>
                             {checklist.map((item) => (
                               <tr className="border-t border-stroke align-top" key={item.label}>
                                 <td className="py-3 font-semibold">{item.label}</td>
                                 <td className="py-3">{item.state ? "READY" : "ACTION REQUIRED"}</td>
                                 <td className="py-3">{item.owner}</td>
-                                <td className="py-3">{item.blocks}</td>
                                 <td className="py-3"><span>{item.detail}</span>{!item.state && <Link className="ml-2 font-semibold text-action-primary underline" to={item.href}>Open setup</Link>}</td>
                               </tr>
                             ))}

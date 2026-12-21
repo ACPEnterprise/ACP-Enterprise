@@ -568,8 +568,7 @@ async def workflow(context: Read, session: Session) -> dict[str, object]:
     blockers: list[str] = []
     if not summary.run_counts:
         blockers.append("NO_PAYROLL_RUN")
-    if not summary.history_ready:
-        blockers.append("MISSING_PRIOR_PAYROLL_COVERAGE")
+    deferred_requirements = [] if summary.history_ready else ["HISTORICAL_RECONCILIATION_PENDING"]
     return {
         "contract_version": "payroll.operator-workflow.v1",
         "run_counts": summary.run_counts,
@@ -577,6 +576,13 @@ async def workflow(context: Read, session: Session) -> dict[str, object]:
         "payment_counts": summary.payment_counts,
         "approved_net": str(summary.aggregate_approved_net),
         "blockers": blockers,
+        "deferred_requirements": deferred_requirements,
+        "historical_reconciliation_state": "complete" if summary.history_ready else "deferred",
+        "prospective_payroll": {
+            "historical_reconciliation_required_to_start": False,
+            "opening_ytd_baseline_required_per_employee": True,
+            "missing_opening_ytd_blocks_calculation_or_finalization": True,
+        },
         "boundaries": [
             "paper_check_evidence_only",
             "no_ach",

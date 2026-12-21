@@ -108,6 +108,20 @@ ACCOUNTANT_FACTS = frozenset(
     }
 )
 
+# These are cutover-review facts, not a substitute for the native Payroll
+# readiness projection.  The two legacy-boundary facts and the manual bridge
+# periods describe historical reconciliation and must not prevent a new ACP
+# pay period from being prepared when each Employee has an approved opening
+# YTD baseline.  The remaining facts are the opening-balance/current authority
+# evidence that native calculation still validates per Employee/company.
+DEFERRED_HISTORICAL_FACTS = frozenset(
+    {"final_quickbooks_period", "final_bridge_pay_date"}
+)
+OPENING_BASELINE_FACTS = frozenset(ACCOUNTANT_FACTS)
+CURRENT_PAYROLL_FACTS = frozenset(
+    (OWNER_FACTS - DEFERRED_HISTORICAL_FACTS) | OPENING_BASELINE_FACTS
+)
+
 BRIDGE_FACT_DEFINITIONS: tuple[dict[str, str], ...] = (
     {"key": "gross_wages", "label": "Gross wages", "owner": "accountant"},
     {"key": "regular_hours", "label": "Regular hours", "owner": "owner"},
@@ -1581,11 +1595,43 @@ async def _gates(
         for value in facts
     ):
         blockers.append("EMPLOYEE_ONBOARDING_REQUIRED")
+    current_missing = [
+        f"FACT_MISSING:{key}"
+        for key in sorted(CURRENT_PAYROLL_FACTS - present)
+    ]
+    deferred_missing = [
+        f"FACT_MISSING:{key}"
+        for key in sorted(DEFERRED_HISTORICAL_FACTS - present)
+    ]
+    if not periods:
+        deferred_missing.append("MANUAL_BRIDGE_HISTORY_NOT_REVIEWED")
+    elif any(
+        not p.coverage_complete or p.certification_state != "certified" for p in periods
+    ):
+        deferred_missing.append("MANUAL_BRIDGE_PERIOD_UNCERTIFIED")
     return {
         "status": "BLOCKED" if blockers else "READY_FOR_CUTOVER_APPROVAL",
         "blockers": blockers,
         "review_id": str(review.id),
         "payroll_execution_enabled": False,
+        "gate_evaluation": {
+            # The inventory has 32 named fact keys plus the manual bridge
+            # history gate, for the 33 cutover gates used by the operator
+            # review.  Keep that historical gate separate from native Payroll.
+            "total_gates": len(OWNER_FACTS | ACCOUNTANT_FACTS) + 1,
+            "current_payroll_prerequisites": {
+                "count": len(CURRENT_PAYROLL_FACTS),
+                "missing": current_missing,
+                "blocks_native_calculation": True,
+                "scope": "approved employee/company opening authority and current payroll inputs",
+            },
+            "deferred_historical_reconciliation": {
+                "count": len(DEFERRED_HISTORICAL_FACTS) + 1,
+                "missing": deferred_missing,
+                "blocks_native_calculation": False,
+                "scope": "QuickBooks boundary and manual bridge history; complete separately without duplicating native payroll",
+            },
+        },
     }
 
 

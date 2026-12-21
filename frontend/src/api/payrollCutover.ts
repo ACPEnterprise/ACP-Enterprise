@@ -53,7 +53,23 @@ export const writeCutoverFact = async (body: Record<string, unknown>, certify: b
 export const createBridgePeriod = async (body: Record<string, unknown>) => (await apiClient.post("/api/v1/payroll/cutover-review/bridge-periods", body)).data;
 export const writeBridgeFact = async (periodId: string, body: Record<string, unknown>) => (await apiClient.post(`/api/v1/payroll/cutover-review/bridge-periods/${periodId}/facts`, body)).data;
 export const certifyBridgePeriod = async (periodId: string, body: { certifier_role: "owner" | "accountant"; expected_version: number; idempotency_key: string }) => (await apiClient.post(`/api/v1/payroll/cutover-review/bridge-periods/${periodId}/certify`, body)).data;
-export const getCutoverGates = async () => (await apiClient.get<{status: string; blockers: string[]}>("/api/v1/payroll/cutover-review/gates")).data;
+export interface CutoverGateEvaluation {
+  total_gates: number;
+  current_payroll_prerequisites: {
+    count: number;
+    missing: string[];
+    blocks_native_calculation: boolean;
+    scope: string;
+  };
+  deferred_historical_reconciliation: {
+    count: number;
+    missing: string[];
+    blocks_native_calculation: boolean;
+    scope: string;
+  };
+}
+
+export const getCutoverGates = async () => (await apiClient.get<{status: string; blockers: string[]; review_id: string; payroll_execution_enabled: boolean; gate_evaluation: CutoverGateEvaluation}>("/api/v1/payroll/cutover-review/gates")).data;
 export const getDirectDepositReadiness = async () => (await apiClient.get<{status: string; blockers: string[]; can_initiate_ach: boolean}>("/api/v1/payroll/cutover-review/direct-deposit-readiness")).data;
 export const getPayrollCompletionReadiness = async () => (await apiClient.get<PayrollCompletionReadiness>("/api/v1/payroll/cutover-review/completion-readiness")).data;
 export const getHistoricalWorkforceSource = async () => (await apiClient.get<HistoricalWorkforceSource>("/api/v1/payroll/cutover-review/historical-workforce?period_start=2026-08-15&period_end=2026-08-21&pay_date=2026-08-28")).data;

@@ -461,10 +461,10 @@ describe("PayrollRoute authorization", () => {
     vi.mocked(usePayrollOperationsSummary).mockReturnValue(query({ blocker_count: 2, history_ready: false, aggregate_approved_gross: "0.00", aggregate_approved_net: "0.00", reconciliation_state: "attention_required", provider_readiness: { filing: "not_configured", payment: "not_configured", remittance: "not_configured" }, run_counts: {}, member_dispositions: {}, payment_counts: {}, remittance_counts: {}, reporting_counts: {}, statement_counts: {}, adjustment_counts: {} }) as never);
     vi.mocked(usePayrollPeriodOperations).mockReturnValue(query({ contract_version: "v1", pay_period_id: "period-1", period_start: "2026-09-01", period_end: "2026-09-07", policy_readiness: "MISSING_CONFIGURATION", employees: [{ employee_id: "employee-1", employee_number: "E-1", display_name: "Real Employee", home_branch_id: null, accepted_minutes: 0, regular_candidate_minutes: null, overtime_candidate_minutes: null, compensation_readiness: "MISSING", withholding_readiness: "MISSING", gross_pay_readiness: "BLOCKED", exception_codes: ["TIME_EVIDENCE_MISSING"], payroll_review_status: "BLOCKED", time_evidence_revision_ids: [] }], limitations: [] }) as never);
     render(<MemoryRouter><PayrollRoute /></MemoryRouter>);
-    expect(screen.getByRole("heading", { name: "First real Payroll readiness" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Next payroll steps" })).toBeVisible();
     expect(screen.getByText("Approved Payroll policy")).toBeVisible();
     expect(screen.getAllByText("Owner / Payroll admin").length).toBeGreaterThan(0);
-    expect(screen.getByText("Employee / Accountant")).toBeVisible();
+    expect(screen.getByText("Employee / accountant")).toBeVisible();
      expect(screen.getByText("Manager / Timekeeper")).toBeVisible();
   });
 
@@ -477,18 +477,42 @@ describe("PayrollRoute authorization", () => {
     render(<MemoryRouter><PayrollRoute /></MemoryRouter>);
 
     expect(screen.getByRole("heading", { name: "First Payroll: start here" })).toBeVisible();
-    expect(screen.getByText("1. Company Payroll policy")).toBeVisible();
-    expect(screen.getByText("2. Current pay period")).toBeVisible();
-    expect(screen.getByText("3. Lianne and other included Employees")).toBeVisible();
-    expect(screen.getByText("4. Accepted time")).toBeVisible();
-    expect(screen.getByText("5. Assemble → Calculate → Review → Approve → Close")).toBeVisible();
+    expect(screen.getByText("1. Company payroll policy")).toBeVisible();
+    expect(screen.getByText("2. Pay period")).toBeVisible();
+    expect(screen.getByText("3. Employee pay and tax setup")).toBeVisible();
+    expect(screen.getByText("4. Review and accept time")).toBeVisible();
+    expect(screen.getByText("5. Calculate → review → approve → close")).toBeVisible();
     expect(screen.getByRole("link", { name: "Open Payroll policy setup" })).toHaveAttribute("href", "/payroll#payroll-policy-setup");
     expect(screen.getByRole("link", { name: "Open pay-period setup" })).toHaveAttribute("href", "/payroll#pay-periods");
-    expect(screen.getByRole("link", { name: "Open Employee readiness" })).toHaveAttribute("href", "/payroll#payroll-period-review");
+    expect(screen.getByRole("link", { name: "Open Employee payroll setup" })).toHaveAttribute("href", "/payroll#payroll-period-review");
     expect(screen.getByRole("link", { name: "Open Time & Attendance" })).toHaveAttribute("href", "/employees#timecard-operations");
     expect(screen.getByText("SETUP REQUIRED")).toBeVisible();
     expect(screen.queryByText("READY TO ASSEMBLE")).not.toBeInTheDocument();
     expect(screen.getByText(/no Payroll is calculated or paid from setup/i)).toBeVisible();
+  });
+
+  it("does not require company-wide historical reconciliation to assemble a current period", () => {
+    permissionState.values = new Set([
+      "COMPANY_PAYROLL_REPORTING_READ",
+      "COMPANY_TIMEKEEPING_ADMIN_READ",
+      "COMPANY_PAYROLL_RUN_ASSEMBLE",
+    ]);
+    vi.mocked(usePayrollOperationsSummary).mockReturnValue(query({ blocker_count: 0, history_ready: false, aggregate_approved_gross: "0.00", aggregate_approved_net: "0.00", reconciliation_state: "attention_required", provider_readiness: { filing: "not_configured", payment: "not_configured", remittance: "not_configured" }, run_counts: {}, member_dispositions: {}, payment_counts: {}, remittance_counts: {}, reporting_counts: {}, statement_counts: {}, adjustment_counts: {} }) as never);
+    vi.mocked(useCurrentPayPeriod).mockReturnValue(query({ id: "period-1" }) as never);
+    vi.mocked(usePayrollPeriodOperations).mockReturnValue(query({
+      contract_version: "v1",
+      pay_period_id: "period-1",
+      period_start: "2026-09-01",
+      period_end: "2026-09-07",
+      policy_readiness: "READY",
+      employees: [{ employee_id: "employee-1", employee_number: "E-1", display_name: "Real Employee", home_branch_id: null, accepted_minutes: 480, regular_candidate_minutes: 480, overtime_candidate_minutes: 0, compensation_readiness: "READY", withholding_readiness: "READY", gross_pay_readiness: "NOT_CALCULATED", exception_codes: [], payroll_review_status: "NOT_STARTED", time_evidence_revision_ids: [] }],
+      limitations: [],
+    }) as never);
+
+    render(<MemoryRouter><PayrollRoute /></MemoryRouter>);
+
+    expect(screen.getByText("READY TO ASSEMBLE")).toBeVisible();
+    expect(screen.getByText(/historical reconciliation: deferred/i)).toBeVisible();
   });
 
   it("activates same-route payroll sections instead of relying on browser hash scrolling", () => {
