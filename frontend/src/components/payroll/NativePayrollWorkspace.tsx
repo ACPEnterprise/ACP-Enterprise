@@ -15,6 +15,13 @@ type Props = {
   onSelectPayPeriod: (id: string) => void;
   historyReady?: boolean;
   issuedPaperChecks?: number;
+  suggestedPeriod?: {
+    period_start: string;
+    period_end: string;
+    processing_date: string;
+    payday: string;
+    pay_frequency: string;
+  } | null;
 };
 
 const money = (value: string | number | null | undefined) => value == null ? "—" : new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(Number(value));
@@ -120,13 +127,22 @@ function RunReview({ register, issuedPaperChecks = 0 }: { register: PayrollOpera
   );
 }
 
-export function NativePayrollWorkspace({ period, registers, payPeriods, selectedPayPeriodId, onSelectPayPeriod, historyReady = false, issuedPaperChecks = 0 }: Props) {
+export function NativePayrollWorkspace({ period, registers, payPeriods, selectedPayPeriodId, onSelectPayPeriod, historyReady = false, issuedPaperChecks = 0, suggestedPeriod = null }: Props) {
   const canAssemble = useHasPermission("COMPANY_PAYROLL_RUN_ASSEMBLE");
   const actions = usePayrollRunActions();
   const employees = period?.employees ?? [];
   const register = registers[0];
+  const populationLoaded = Boolean(period && employees.length > 0);
   const attention = employees.filter((employee) => employee.exception_codes.length > 0 || employee.compensation_readiness !== "READY" || employee.withholding_readiness !== "READY");
-  const liaMessage = `LIA | Beacon: ${attention.length ? `${attention.length} employee${attention.length === 1 ? "" : "s"} need payroll information` : "no missing employee information"} | Luminary: ${historyReady ? "history reconciled" : "historical weeks can be reconciled later"}`;
+  const beaconMessage = !populationLoaded
+    ? "employee payroll population is unavailable"
+    : attention.length
+      ? `${attention.length} employee${attention.length === 1 ? "" : "s"} need payroll information`
+      : "employee payroll information is verified complete";
+  const luminaryMessage = historyReady
+    ? "history reconciled"
+    : "historical payroll is unavailable or still governed for recovery";
+  const liaMessage = `LIA | Beacon: ${beaconMessage} | Luminary: ${luminaryMessage}`;
   const assemble = () => {
     if (!period || !selectedPayPeriodId) return;
     void actions.assemble.mutateAsync({
@@ -141,7 +157,11 @@ export function NativePayrollWorkspace({ period, registers, payPeriods, selected
     <Card className="!border-2 !border-[#C01529]" id="this-weeks-payroll">
       <CardHeader><div className="flex flex-wrap items-center justify-between gap-3"><div><CardTitle>This Week&apos;s Payroll</CardTitle><CardDescription>Use the information already on file, fill only what is missing, then review every paycheck.</CardDescription></div><label className="text-sm font-semibold">Pay period<select aria-label="This week payroll period" className="ml-2 min-h-10 rounded-lg border border-stroke bg-surface px-2 font-normal" value={selectedPayPeriodId ?? ""} onChange={(event) => onSelectPayPeriod(event.target.value)}>{payPeriods.map((payPeriod) => <option key={payPeriod.id} value={payPeriod.id}>{payPeriod.period_start} – {payPeriod.period_end}</option>)}</select></label></div></CardHeader>
       <CardContent className="space-y-4">
-        {!period && <Alert variant="warning">Choose a pay period to prepare payroll.</Alert>}
+        {!period && <Alert variant="warning" title={suggestedPeriod ? "No unpaid pay period is recorded" : "Pay period unavailable"}>
+          {suggestedPeriod
+            ? <>The next unpaid {suggestedPeriod.pay_frequency} period is {suggestedPeriod.period_start} – {suggestedPeriod.period_end}. Create it from the approved schedule before preparing the employee worksheet. <Link className="ml-1 font-semibold text-action-primary underline" to="#pay-periods">Create Pay Period</Link></>
+            : <>An approved policy and pay-period authority are required before an employee worksheet can be populated. <Link className="ml-1 font-semibold text-action-primary underline" to="#pay-periods">Open pay-period setup</Link></>}
+        </Alert>}
         {period && <>
           <div className="overflow-x-auto"><table className="w-full min-w-[1320px] text-left text-sm"><thead><tr className="border-b border-stroke"><th className="py-2">Employee</th><th>Pay</th><th>Regular hours</th><th>Overtime hours</th><th>Salary</th><th>Commission</th><th>Bonus</th><th>Gross pay</th><th>Taxes & deductions</th><th>Employer taxes</th><th>Net pay</th><th>Opening YTD</th><th>Setup</th></tr></thead><tbody>{employees.map((employee) => {
             const member = register?.members.find((item) => item.employee_id === employee.employee_id);

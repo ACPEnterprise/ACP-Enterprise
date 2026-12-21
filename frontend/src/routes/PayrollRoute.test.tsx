@@ -457,7 +457,7 @@ describe("PayrollRoute authorization", () => {
     expect(screen.getByRole("heading", { name: "Company Payroll Policy" })).toBeVisible();
     expect(screen.getAllByRole("heading", { name: "This Week's Payroll" }).length).toBeGreaterThan(0);
     expect(screen.getByRole("heading", { name: "Payroll History" })).toBeVisible();
-    expect(screen.getByText(/historical payroll can be reviewed when ready/i)).toBeVisible();
+    expect(screen.getByText(/historical payroll availability is unknown/i)).toBeVisible();
   });
 
   it("does not require company-wide historical reconciliation to assemble a current period", () => {
@@ -481,7 +481,7 @@ describe("PayrollRoute authorization", () => {
     render(<MemoryRouter initialEntries={["/payroll#this-weeks-payroll"]}><PayrollRoute /></MemoryRouter>);
 
     expect(screen.getByRole("button", { name: "Prepare payroll" })).toBeEnabled();
-    expect(screen.getByText(/Historical weeks can be reconciled later/i)).toBeVisible();
+    expect(screen.getByText(/historical payroll is unavailable or still governed for recovery/i)).toBeVisible();
   });
 
   it("activates same-route payroll sections instead of relying on browser hash scrolling", async () => {

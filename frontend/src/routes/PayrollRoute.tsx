@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent, type MouseEvent } from "react";
 import { useHasPermission } from "../auth";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 
-import { useAdministrativePayStatements, useComplianceSchemas, useHistoricalPayroll, usePayrollOperatingRegisters, usePayrollOperationsSummary, usePayrollPaperChecks, usePayrollPeriodOperations, usePayrollReports, usePayrollRunActions } from "../hooks/usePayroll";
+import { useAdministrativePayStatements, useComplianceSchemas, useHistoricalPayroll, usePayrollOperatingRegisters, usePayrollOperationsSummary, usePayrollPaperChecks, usePayrollPeriodOperations, usePayrollPolicy, usePayrollReports, usePayrollRunActions } from "../hooks/usePayroll";
 import { useCreatePayPeriod, useCurrentPayPeriod, usePayPeriods } from "../hooks/useWorkdayTime";
 import { Alert, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Spinner } from "../ui";
 import { PayrollEmployeeSetup } from "../components/payroll/PayrollEmployeeSetup";
@@ -36,6 +36,26 @@ const PRECALCULATION_STATES = new Set([
 ]);
 
 const blocksPayrollAssembly = (code: string) => !PRECALCULATION_STATES.has(code);
+
+const addDays = (value: string, days: number) => {
+  const result = new Date(`${value}T00:00:00Z`);
+  result.setUTCDate(result.getUTCDate() + days);
+  return result.toISOString().slice(0, 10);
+};
+
+const dayDifference = (later: string, earlier: string) => {
+  const laterDate = new Date(`${later}T00:00:00Z`).getTime();
+  const earlierDate = new Date(`${earlier}T00:00:00Z`).getTime();
+  return Math.round((laterDate - earlierDate) / 86400000);
+};
+
+// The approved All County schedule is weekly/biweekly. Semimonthly and monthly
+// calendars need an explicit calendar anchor and are deliberately not inferred
+// from a prior period here.
+const periodLength = (frequency: string) => ({ weekly: 7, biweekly: 14 }[frequency] ?? 0);
+
+const periodIsUsed = (period: { period_start: string; period_end: string }, registers: Array<{ period_start: string; period_end: string }>) =>
+  registers.some((register) => register.period_start === period.period_start && register.period_end === period.period_end);
 
 type PayrollWorkspace = "home" | "weekly" | "history" | "policy" | "employee" | "administration";
 
@@ -114,6 +134,7 @@ export function PayrollRoute() {
   const canRead = canReadReporting;
   const canReadCutover = useHasPermission("COMPANY_PAYROLL_CUTOVER_READ");
   const operations = usePayrollOperationsSummary(canRead);
+  const policy = usePayrollPolicy(canRead);
   const historicalPayroll = useHistoricalPayroll(canRead, historyOffset);
   const reports = usePayrollReports(canRead);
   const schemas = useComplianceSchemas(canRead);
@@ -133,10 +154,31 @@ export function PayrollRoute() {
   const canReadPayPeriods = canRead && (canReadTime || canManagePayPeriods);
   const currentPeriod = useCurrentPayPeriod(canReadPayPeriods);
   const payPeriods = usePayPeriods(canReadPayPeriods);
-  const [selectedPayPeriodId, setSelectedPayPeriodId] = useState(searchParams.get("period") ?? "");
-  const effectivePayPeriodId = selectedPayPeriodId || currentPeriod.data?.id || payPeriods.data?.[0]?.id || null;
-  const periodOperations = usePayrollPeriodOperations(effectivePayPeriodId, canRead && canReadTime);
   const registers = usePayrollOperatingRegisters(canRead);
+  const [selectedPayPeriodId, setSelectedPayPeriodId] = useState(searchParams.get("period") ?? "");
+  const orderedPayPeriods = [...(payPeriods.data ?? [])].sort((left, right) => left.period_start.localeCompare(right.period_start));
+  const nextUnpaidPeriod = orderedPayPeriods.find((period) => !periodIsUsed(period, registers.data ?? [])) ?? null;
+  const effectivePayPeriodId = selectedPayPeriodId || nextUnpaidPeriod?.id || currentPeriod.data?.id || null;
+  const approvedPolicyDefinition = policy.data?.policy?.definition ?? null;
+  const payFrequency = typeof approvedPolicyDefinition?.pay_frequency === "string" ? approvedPolicyDefinition.pay_frequency : null;
+  const latestPeriod = orderedPayPeriods.at(-1) ?? null;
+  const nextPeriodLength = payFrequency ? periodLength(payFrequency) : 0;
+  const suggestedPeriod = payFrequency && latestPeriod && nextPeriodLength > 0
+    ? (() => {
+        const periodStart = addDays(latestPeriod.period_end, 1);
+        const periodEnd = addDays(periodStart, nextPeriodLength - 1);
+        const processingLag = dayDifference(latestPeriod.processing_date, latestPeriod.period_end);
+        const paydayLag = dayDifference(latestPeriod.payday, latestPeriod.processing_date);
+        return {
+          period_start: periodStart,
+          period_end: periodEnd,
+          processing_date: addDays(periodEnd, processingLag),
+          payday: addDays(addDays(periodEnd, processingLag), paydayLag),
+          pay_frequency: payFrequency,
+        };
+      })()
+    : null;
+  const periodOperations = usePayrollPeriodOperations(effectivePayPeriodId, canRead && canReadTime);
   const persistedPaperChecks = usePayrollPaperChecks(canReadPaperChecks);
   const administrativeStatements = useAdministrativePayStatements(canReadStatements);
   const runActions = usePayrollRunActions();
@@ -224,7 +266,7 @@ export function PayrollRoute() {
         <h1 className="text-2xl font-bold sm:text-3xl">Payroll</h1>
         {workspace !== "home" && <Link className="mt-2 inline-block font-semibold text-action-primary underline" to="/payroll">← Payroll home</Link>}
       </header>
-      {workspace === "home" && <PayrollHomeWorkspace attentionCount={attentionCount} historyReady={value.history_ready} />}
+      {workspace === "home" && <PayrollHomeWorkspace attentionCount={attentionCount} historyReady={value.history_ready} populationLoaded={Boolean(periodOperations.data && periodOperations.data.employees.length > 0)} historyRecordCount={historicalPayroll.data?.total ?? null} />}
       {workspace === "weekly" && <NativePayrollWorkspace
         period={periodOperations.data}
         registers={registers.data ?? []}
@@ -233,6 +275,7 @@ export function PayrollRoute() {
         onSelectPayPeriod={selectPayPeriod}
         historyReady={value.history_ready}
         issuedPaperChecks={(persistedPaperChecks.data ?? []).filter((check) => check.run_id === registers.data?.[0]?.run_id && ["issued", "reissued"].includes(check.lifecycle)).length}
+        suggestedPeriod={suggestedPeriod}
       />}
       {workspace === "history" && <PayrollHistoryWorkspace data={historicalPayroll.data} isPending={historicalPayroll.isPending} isError={historicalPayroll.isError} canRecordPreviouslyPaid={canReadCutover} onPrevious={() => setHistoryOffset(Math.max(0, historyOffset - (historicalPayroll.data?.limit ?? 100)))} onNext={() => setHistoryOffset(historyOffset + (historicalPayroll.data?.limit ?? 100))} />}
       {workspace === "policy" && <PayrollPolicySetup />}
@@ -369,11 +412,11 @@ export function PayrollRoute() {
           {canManagePayPeriods ? (
             <form className="grid gap-3 rounded-lg border border-stroke p-4 md:grid-cols-2" onSubmit={submitPayPeriod}>
               <h3 className="font-semibold md:col-span-2">Create Pay Period</h3>
-              <label>Pay frequency<select className="block w-full" name="pay_frequency" required><option value="weekly">Weekly</option><option value="biweekly">Biweekly</option><option value="semimonthly">Semimonthly</option><option value="monthly">Monthly</option></select></label>
-              <label>Period start<input className="block w-full" name="period_start" type="date" required /></label>
-              <label>Period end<input className="block w-full" name="period_end" type="date" required /></label>
-              <label>Processing date<input className="block w-full" name="processing_date" type="date" required /></label>
-              <label>Pay date<input className="block w-full" name="payday" type="date" required /></label>
+              <label>Pay frequency<select className="block w-full" name="pay_frequency" defaultValue={suggestedPeriod?.pay_frequency ?? "weekly"} required><option value="weekly">Weekly</option><option value="biweekly">Biweekly</option><option value="semimonthly">Semimonthly</option><option value="monthly">Monthly</option></select></label>
+              <label>Period start<input className="block w-full" name="period_start" type="date" defaultValue={suggestedPeriod?.period_start} required /></label>
+              <label>Period end<input className="block w-full" name="period_end" type="date" defaultValue={suggestedPeriod?.period_end} required /></label>
+              <label>Processing date<input className="block w-full" name="processing_date" type="date" defaultValue={suggestedPeriod?.processing_date} required /></label>
+              <label>Pay date<input className="block w-full" name="payday" type="date" defaultValue={suggestedPeriod?.payday} required /></label>
               <Button disabled={createPeriod.isPending} type="submit">{createPeriod.isPending ? "Creating…" : "Create Pay Period"}</Button>
             </form>
           ) : <Alert variant="information">Pay-period administration requires Payroll policy management authority.</Alert>}

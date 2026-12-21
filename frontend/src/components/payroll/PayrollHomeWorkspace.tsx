@@ -4,15 +4,23 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../..
 type Props = {
   attentionCount: number;
   historyReady: boolean;
+  populationLoaded: boolean;
+  historyRecordCount: number | null;
 };
 
-export function PayrollHomeWorkspace({ attentionCount, historyReady }: Props) {
-  const attention = attentionCount === 0
+export function PayrollHomeWorkspace({ attentionCount, historyReady, populationLoaded, historyRecordCount }: Props) {
+  const attention = !populationLoaded
+    ? "Beacon: employee payroll population is unavailable"
+    : attentionCount === 0
     ? "Beacon: payroll information is on file"
     : `Beacon: ${attentionCount} employee${attentionCount === 1 ? " needs" : "s need"} payroll information`;
   const history = historyReady
     ? "Luminary: historical payroll is reconciled"
-    : "Luminary: historical payroll can be reviewed when ready";
+    : historyRecordCount === null
+      ? "Luminary: historical payroll availability is unknown"
+      : historyRecordCount > 0
+        ? "Luminary: historical payroll is preserved for reconciliation"
+        : "Luminary: no historical payroll has been admitted; recovery review is required";
 
   return (
     <div className="space-y-4" aria-label="Payroll home">
@@ -33,7 +41,9 @@ export function PayrollHomeWorkspace({ attentionCount, historyReady }: Props) {
       <Card className="!border-2 !border-[#C01529]" id="lia-payroll-summary">
         <CardContent className="flex flex-wrap items-center justify-between gap-3 py-3">
           <p className="font-semibold">LIA | {attention} | {history}</p>
-          {attentionCount > 0 && <Link className="font-semibold text-action-primary underline" to="/payroll#this-weeks-payroll">Review missing information</Link>}
+          {!populationLoaded || attentionCount > 0
+            ? <Link className="font-semibold text-action-primary underline" to="/payroll#this-weeks-payroll">Review payroll information</Link>
+            : !historyReady && <Link className="font-semibold text-action-primary underline" to="/payroll#historical-payroll">Review historical recovery</Link>}
         </CardContent>
       </Card>
     </div>
