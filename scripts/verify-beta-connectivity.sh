@@ -108,9 +108,23 @@ done
 require_https_redirect preview.allcountyhomeservices.com
 require_https_redirect beta.twelve-hats.com
 
-require_status 404 "$beta_url/mission-control"
+# Beta intentionally serves the normal SPA shell for direct application routes.
+# This must not be confused with exposing Mission Control: the response must be
+# byte-identical to the public root shell, while protected APIs remain closed.
+curl --fail --silent --show-error --max-time 15 "$beta_url/" >"$temporary_body"
+grep -q '<!doctype html>' "$temporary_body"
+root_shell_digest=$(openssl dgst -sha256 "$temporary_body" | awk '{print $NF}')
+require_status 200 "$beta_url/mission-control"
+curl --fail --silent --show-error --max-time 15 "$beta_url/mission-control" >"$temporary_body"
+grep -q '<!doctype html>' "$temporary_body"
+mission_control_shell_digest=$(openssl dgst -sha256 "$temporary_body" | awk '{print $NF}')
+if [ "$mission_control_shell_digest" != "$root_shell_digest" ]; then
+  echo "Beta /mission-control did not serve the expected public SPA shell." >&2
+  exit 1
+fi
 require_status 404 "$beta_url/engineering"
 require_status 404 "$beta_url/api/v1/worker-transport/sessions/challenge"
+require_status 401 "$beta_url/api/v1/payroll/operations/summary"
 
 cors_headers=$(curl --silent --show-error --max-time 15 --request OPTIONS \
   --header 'Origin: https://beta.twelve-hats.com' \

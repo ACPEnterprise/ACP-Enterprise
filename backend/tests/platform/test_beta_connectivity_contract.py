@@ -89,6 +89,12 @@ def test_beta_verifier_covers_independent_health_tls_cors_and_isolation() -> Non
     assert "require_https_redirect beta.twelve-hats.com" in verifier
     assert "REQUIRE_PUBLIC_METADATA" in verifier
     assert "mission-control" in verifier
+    assert 'require_status 200 "$beta_url/mission-control"' in verifier
+    assert "root_shell_digest" in verifier
+    assert "mission_control_shell_digest" in verifier
+    assert "expected public SPA shell" in verifier
+    assert 'require_status 401 "$beta_url/api/v1/payroll/operations/summary"' in verifier
+    assert 'require_status 404 "$beta_url/engineering"' in verifier
     assert "app.twelve-hats.com" not in verifier
     assert "PREVIEW_URL" not in verifier
     assert "BETA_URL" not in verifier
