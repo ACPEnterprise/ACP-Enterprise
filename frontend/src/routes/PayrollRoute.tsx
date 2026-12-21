@@ -11,6 +11,8 @@ import { PayrollPolicySetup } from "../components/payroll/PayrollPolicySetup";
 import { HistoricalPayrollImport } from "../components/payroll/HistoricalPayrollImport";
 import { PayrollWorkflowPanel } from "../components/payroll/PayrollWorkflowPanel";
 import { NativePayrollWorkspace } from "../components/payroll/NativePayrollWorkspace";
+import { PayrollHomeWorkspace } from "../components/payroll/PayrollHomeWorkspace";
+import { PayrollHistoryWorkspace } from "../components/payroll/PayrollHistoryWorkspace";
 
 const label = (value: string | null | undefined) => (value ?? "Not available").replaceAll("_", " ").replaceAll(":", " · ");
 
@@ -35,12 +37,31 @@ const PRECALCULATION_STATES = new Set([
 
 const blocksPayrollAssembly = (code: string) => !PRECALCULATION_STATES.has(code);
 
+type PayrollWorkspace = "home" | "weekly" | "history" | "policy" | "employee" | "administration";
+
+const workspaceFor = (hash: string, employeeId: string | null): PayrollWorkspace => {
+  if (employeeId) return "employee";
+  switch (hash) {
+    case "this-weeks-payroll":
+    case "payroll-review":
+      return "weekly";
+    case "historical-payroll":
+      return "history";
+    case "payroll-policy-setup":
+      return "policy";
+    case "":
+      return "home";
+    default:
+      return "administration";
+  }
+};
+
 const scheduleHashScroll = (targetId: string) => {
   let frame: number | null = null;
   let attempts = 0;
   const attempt = () => {
     const target = document.getElementById(targetId);
-    if (target) {
+    if (target && typeof target.scrollIntoView === "function") {
       target.scrollIntoView({ behavior: "smooth", block: "start" });
       frame = null;
       return;
@@ -195,22 +216,28 @@ export function PayrollRoute() {
       setPeriodMessage("Pay period was not created. Review dates, overlap, authority, and current Company context.");
     }
   };
+  const workspace = workspaceFor(location.hash.slice(1), setupEmployeeId);
+  const attentionCount = periodOperations.data?.employees.filter((employee) => employee.exception_codes.length > 0 || employee.compensation_readiness !== "READY" || employee.withholding_readiness !== "READY").length ?? 0;
   return (
     <div className="mx-auto max-w-7xl space-y-6 pb-12">
       <header>
         <h1 className="text-2xl font-bold sm:text-3xl">Payroll</h1>
-        <p className="mt-2 text-content-muted">Prepare this week&apos;s payroll, keep employee pay information current, and review prior payroll when you are ready.</p>
+        {workspace !== "home" && <Link className="mt-2 inline-block font-semibold text-action-primary underline" to="/payroll">← Payroll home</Link>}
       </header>
-      <NativePayrollWorkspace
+      {workspace === "home" && <PayrollHomeWorkspace attentionCount={attentionCount} historyReady={value.history_ready} />}
+      {workspace === "weekly" && <NativePayrollWorkspace
         period={periodOperations.data}
         registers={registers.data ?? []}
         payPeriods={payPeriods.data ?? []}
         selectedPayPeriodId={effectivePayPeriodId}
         onSelectPayPeriod={selectPayPeriod}
         historyReady={value.history_ready}
-        onOpenAdministration={(id) => { setShowAdministration(true); navigate(`/payroll#${id}`); }}
-      />
-      <details className="mt-6" open={showAdministration || !["", "this-weeks-payroll", "lia-payroll-summary", "payroll-review"].includes(location.hash.slice(1))} onToggle={(event) => setShowAdministration(event.currentTarget.open)}>
+        issuedPaperChecks={(persistedPaperChecks.data ?? []).filter((check) => check.run_id === registers.data?.[0]?.run_id && ["issued", "reissued"].includes(check.lifecycle)).length}
+      />}
+      {workspace === "history" && <PayrollHistoryWorkspace data={historicalPayroll.data} isPending={historicalPayroll.isPending} isError={historicalPayroll.isError} canRecordPreviouslyPaid={canReadCutover} onPrevious={() => setHistoryOffset(Math.max(0, historyOffset - (historicalPayroll.data?.limit ?? 100)))} onNext={() => setHistoryOffset(historyOffset + (historicalPayroll.data?.limit ?? 100))} />}
+      {workspace === "policy" && <PayrollPolicySetup />}
+      {workspace === "employee" && setupEmployeeId && <PayrollEmployeeSetup employeeId={setupEmployeeId} payPeriodId={effectivePayPeriodId} />}
+      {workspace === "administration" && <details className="mt-6" open={showAdministration || workspace === "administration"} onToggle={(event) => setShowAdministration(event.currentTarget.open)}>
         <summary className="cursor-pointer text-sm font-semibold text-content-muted">Payroll records and administration</summary>
         <div className="mt-5 space-y-6">
       <Alert variant={nativeReady ? "success" : "warning"} title={nativeReady ? "Payroll evidence available" : "Payroll setup needed"}>
@@ -845,7 +872,7 @@ export function PayrollRoute() {
         </CardContent>
       </Card>
         </div>
-      </details>
+      </details>}
     </div>
   );
 }

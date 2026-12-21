@@ -98,8 +98,8 @@ class CompensationDraft(BaseModel):
     effective_start: date
     effective_end: date | None = None
     compensation_type: Literal["hourly", "salaried", "commission_only"]
-    additional_earning_types: list[Literal["commission"]] = Field(
-        default_factory=list, max_length=1
+    additional_earning_types: list[Literal["commission", "bonus"]] = Field(
+        default_factory=list, max_length=2
     )
     hourly_rate: Decimal | None = Field(default=None, gt=0)
     salary_amount: Decimal | None = Field(default=None, gt=0)

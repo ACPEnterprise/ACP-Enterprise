@@ -101,10 +101,11 @@ vi.mock("../components/purchasing/ProcurementMatchWorkbench", () => ({
 describe("owner reporting read routes", () => {
   beforeEach(() => { permissions = new Set(); vi.clearAllMocks(); });
 
-  it("renders Payroll Administration with reporting-read alone", () => {
+  it("renders the compact Payroll home with reporting-read alone", () => {
     permissions.add("COMPANY_PAYROLL_REPORTING_READ");
     render(<MemoryRouter><PayrollRoute /></MemoryRouter>);
-    expect(screen.getByRole("heading", { name: "Payroll Administration" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Payroll" })).toBeVisible();
+    expect(screen.getByRole("region", { name: "Payroll primary functions" })).toBeVisible();
   });
 
   it("renders Accounts Payable reporting with report-read alone", () => {

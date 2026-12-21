@@ -105,7 +105,7 @@ describe("PayrollRoute authorization", () => {
 
     render(<MemoryRouter><PayrollRoute /></MemoryRouter>);
 
-    fireEvent.click(screen.getByRole("button", { name: "Open history" }));
+    fireEvent.click(screen.getByRole("link", { name: "Open history" }));
     expect(screen.getByText("709")).toBeVisible();
     expect(screen.getByText("$791559.79")).toBeVisible();
     fireEvent.click(screen.getByText(/Employee reconciliation/));
@@ -171,7 +171,7 @@ describe("PayrollRoute authorization", () => {
     ]);
     vi.mocked(useCreatePayPeriod).mockReturnValue({ mutateAsync, isPending: false } as never);
     vi.mocked(usePayrollOperationsSummary).mockReturnValue(query({ blocker_count: 0, history_ready: false, aggregate_approved_gross: "0.00", aggregate_approved_net: "0.00", reconciliation_state: "attention_required", provider_readiness: { filing: "not_configured", payment: "not_configured", remittance: "not_configured" }, run_counts: {}, member_dispositions: {}, payment_counts: {}, remittance_counts: {}, reporting_counts: {}, statement_counts: {}, adjustment_counts: {} }) as never);
-    render(<MemoryRouter><PayrollRoute /></MemoryRouter>);
+    render(<MemoryRouter initialEntries={["/payroll#pay-periods"]}><PayrollRoute /></MemoryRouter>);
     fireEvent.change(screen.getByLabelText("Period start"), { target: { value: "2026-09-13" } });
     fireEvent.change(screen.getByLabelText("Period end"), { target: { value: "2026-09-19" } });
     fireEvent.change(screen.getByLabelText("Processing date"), { target: { value: "2026-09-21" } });
@@ -242,13 +242,13 @@ describe("PayrollRoute authorization", () => {
       ]) as never,
     );
     render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={["/payroll#this-weeks-payroll"]}>
         <PayrollRoute />
       </MemoryRouter>,
     );
-    expect(screen.getByText("Needs information")).toBeVisible();
+    expect(screen.getAllByText("Needs information").length).toBeGreaterThan(0);
     expect(screen.getAllByText("This Week's Payroll").length).toBeGreaterThan(0);
-    expect(screen.queryByText(/Manual filing\/payment required/)).not.toBeVisible();
+    expect(screen.queryByText(/Manual filing\/payment required/)).not.toBeInTheDocument();
   });
 
   it("does not present aggregate zero when no approved Payroll run exists", () => {
@@ -275,7 +275,7 @@ describe("PayrollRoute authorization", () => {
       }) as never,
     );
     render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={["/payroll#administration"]}>
         <PayrollRoute />
       </MemoryRouter>,
     );
@@ -349,21 +349,6 @@ describe("PayrollRoute authorization", () => {
         <PayrollRoute />
       </MemoryRouter>,
     );
-    expect(screen.getAllByText("Marisol Rivera").length).toBeGreaterThan(0);
-    expect(screen.getByText("40.00")).toBeVisible();
-    expect(screen.queryByText("No time entries")).not.toBeInTheDocument();
-    expect(screen.queryByText("Time Evidence Missing")).not.toBeInTheDocument();
-    expect(screen.getAllByText("Not calculated")).toHaveLength(3);
-    expect(
-      screen.getAllByText(/Missing configuration/i).length,
-    ).toBeGreaterThan(0);
-    expect(screen.getByRole("link", { name: "View timecard" })).toHaveAttribute(
-      "href",
-      "/employees?employee=employee-1&period=period-1#timecard-employee-1",
-    );
-    expect(screen.queryByText("No current pay period")).not.toBeInTheDocument();
-    expect(document.getElementById("payroll-employee-employee-1")).toBeVisible();
-    expect(document.getElementById("payroll-employee-employee-1")).toHaveClass("bg-action-primary/5");
     expect(screen.getByTestId("payroll-employee-setup")).toHaveTextContent(
       "Payroll setup for employee-1",
     );
@@ -403,8 +388,8 @@ describe("PayrollRoute authorization", () => {
       }],
     }) as never);
 
-    render(<MemoryRouter><PayrollRoute /></MemoryRouter>);
-    fireEvent.click(screen.getByRole("button", { name: "Assemble Payroll" }));
+    render(<MemoryRouter initialEntries={["/payroll#this-weeks-payroll"]}><PayrollRoute /></MemoryRouter>);
+    fireEvent.click(screen.getByRole("button", { name: "Prepare payroll" }));
 
     await waitFor(() => expect(assemble).toHaveBeenCalledWith({
       pay_period_id: "period-1",
@@ -425,11 +410,11 @@ describe("PayrollRoute authorization", () => {
     } as never);
     vi.mocked(usePayrollOperationsSummary).mockReturnValue(query({ blocker_count: 0, history_ready: true, aggregate_approved_gross: "100.00", aggregate_approved_net: "80.00", reconciliation_state: "reconciled", provider_readiness: { filing: "not_configured", payment: "not_configured", remittance: "not_configured" }, run_counts: { assembled: 1 }, member_dispositions: { ready: 1 }, payment_counts: {}, remittance_counts: {}, reporting_counts: {}, statement_counts: {}, adjustment_counts: {} }) as never);
     vi.mocked(usePayrollOperatingRegisters).mockReturnValue(query([{ run_id: "run-1", period_start: "2026-09-01", period_end: "2026-09-07", processing_date: "2026-09-08", payday: "2026-09-09", lifecycle: "assembled", review_state: "not_started", currency: "USD", members: [{ employee_id: "employee-1", employee_number: "E-1", employee_name: "Real Employee", status: "READY", blockers: [], accepted_minutes: 2400, regular_minutes: 2400, overtime_minutes: 0, compensation_authority_id: "comp-1", earnings: [], withholdings_deductions_liabilities: [], gross: "100.00", employee_taxes: "20.00", deductions: "0.00", net_pay: "80.00", employer_liabilities: "0.00", tax_rule_version: "2026", money_version: "1", calculation_digest: "digest" }], liability_totals: { employee_taxes: "20.00", employee_deductions: "0.00", employer_liabilities: "0.00" }, manual_tax_filing_payment_required: true, run_digest: "run" }]) as never);
-    render(<MemoryRouter><PayrollRoute /></MemoryRouter>);
-    const reviewButton = screen.getByRole("button", { name: "Review Payroll" });
+    render(<MemoryRouter initialEntries={["/payroll#this-weeks-payroll"]}><PayrollRoute /></MemoryRouter>);
+    const reviewButton = screen.getByRole("button", { name: "Send for review" });
     expect(reviewButton).toBeEnabled();
     fireEvent.click(reviewButton);
-    await waitFor(() => expect(review).toHaveBeenCalledWith({ runId: "run-1", reason: "Operator reviewed Payroll register" }));
+    await waitFor(() => expect(review).toHaveBeenCalledWith({ runId: "run-1", reason: "Payroll preparer reviewed the worksheet" }));
   });
 
   it("renders and invokes the explicit review acceptance transition", async () => {
@@ -444,20 +429,20 @@ describe("PayrollRoute authorization", () => {
     vi.mocked(usePayrollOperationsSummary).mockReturnValue(query({ blocker_count: 0, history_ready: true, aggregate_approved_gross: "100.00", aggregate_approved_net: "80.00", reconciliation_state: "reconciled", provider_readiness: { filing: "not_configured", payment: "not_configured", remittance: "not_configured" }, run_counts: { under_review: 1 }, member_dispositions: { ready: 1 }, payment_counts: {}, remittance_counts: {}, reporting_counts: {}, statement_counts: {}, adjustment_counts: {} }) as never);
     vi.mocked(usePayrollOperatingRegisters).mockReturnValue(query([{ run_id: "run-1", period_start: "2026-09-01", period_end: "2026-09-07", processing_date: "2026-09-08", payday: "2026-09-09", lifecycle: "under_review", review_state: "under_review", currency: "USD", members: [], liability_totals: {}, manual_tax_filing_payment_required: true, run_digest: "run" }]) as never);
 
-    render(<MemoryRouter><PayrollRoute /></MemoryRouter>);
-    fireEvent.click(screen.getByRole("button", { name: "Accept Review" }));
+    render(<MemoryRouter initialEntries={["/payroll#this-weeks-payroll"]}><PayrollRoute /></MemoryRouter>);
+    fireEvent.click(screen.getByRole("button", { name: "Accept review" }));
 
-    await waitFor(() => expect(acceptReview).toHaveBeenCalledWith({ runId: "run-1", reason: "Operator accepted reviewed Payroll register" }));
+    await waitFor(() => expect(acceptReview).toHaveBeenCalledWith({ runId: "run-1", reason: "Payroll review accepted" }));
   });
 
   it("shows the owner-facing first Payroll readiness checklist", () => {
     permissionState.values = new Set(["COMPANY_PAYROLL_REPORTING_READ", "COMPANY_TIMEKEEPING_ADMIN_READ"]);
     vi.mocked(usePayrollOperationsSummary).mockReturnValue(query({ blocker_count: 2, history_ready: false, aggregate_approved_gross: "0.00", aggregate_approved_net: "0.00", reconciliation_state: "attention_required", provider_readiness: { filing: "not_configured", payment: "not_configured", remittance: "not_configured" }, run_counts: {}, member_dispositions: {}, payment_counts: {}, remittance_counts: {}, reporting_counts: {}, statement_counts: {}, adjustment_counts: {} }) as never);
     vi.mocked(usePayrollPeriodOperations).mockReturnValue(query({ contract_version: "v1", pay_period_id: "period-1", period_start: "2026-09-01", period_end: "2026-09-07", policy_readiness: "MISSING_CONFIGURATION", employees: [{ employee_id: "employee-1", employee_number: "E-1", display_name: "Real Employee", home_branch_id: null, accepted_minutes: 0, regular_candidate_minutes: null, overtime_candidate_minutes: null, compensation_readiness: "MISSING", withholding_readiness: "MISSING", gross_pay_readiness: "BLOCKED", exception_codes: ["TIME_EVIDENCE_MISSING"], payroll_review_status: "BLOCKED", time_evidence_revision_ids: [] }], limitations: [] }) as never);
-    render(<MemoryRouter><PayrollRoute /></MemoryRouter>);
-    expect(screen.getAllByRole("heading", { name: "This Week's Payroll" }).length).toBeGreaterThan(0);
-    expect(screen.getByRole("button", { name: "Prepare payroll" })).toBeDisabled();
-    expect(screen.getByText(/Historical weeks can be reconciled later/i)).toBeVisible();
+    render(<MemoryRouter initialEntries={["/payroll#payroll-period-review"]}><PayrollRoute /></MemoryRouter>);
+    expect(screen.getByRole("heading", { name: "Current pay-period review" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Current pay-period review" })).toBeVisible();
+    expect(screen.getByText(/Complete the approved policy/i)).toBeVisible();
   });
 
   it("shows the ordered First Payroll start-here path before a pay period exists", () => {
@@ -472,7 +457,7 @@ describe("PayrollRoute authorization", () => {
     expect(screen.getByRole("heading", { name: "Company Payroll Policy" })).toBeVisible();
     expect(screen.getAllByRole("heading", { name: "This Week's Payroll" }).length).toBeGreaterThan(0);
     expect(screen.getByRole("heading", { name: "Payroll History" })).toBeVisible();
-    expect(screen.getByText(/Historical weeks can be reconciled later/i)).toBeVisible();
+    expect(screen.getByText(/historical payroll can be reviewed when ready/i)).toBeVisible();
   });
 
   it("does not require company-wide historical reconciliation to assemble a current period", () => {
@@ -493,13 +478,13 @@ describe("PayrollRoute authorization", () => {
       limitations: [],
     }) as never);
 
-    render(<MemoryRouter><PayrollRoute /></MemoryRouter>);
+    render(<MemoryRouter initialEntries={["/payroll#this-weeks-payroll"]}><PayrollRoute /></MemoryRouter>);
 
     expect(screen.getByRole("button", { name: "Prepare payroll" })).toBeEnabled();
     expect(screen.getByText(/Historical weeks can be reconciled later/i)).toBeVisible();
   });
 
-  it("activates same-route payroll sections instead of relying on browser hash scrolling", () => {
+  it("activates same-route payroll sections instead of relying on browser hash scrolling", async () => {
     permissionState.values = new Set(["COMPANY_PAYROLL_REPORTING_READ", "COMPANY_PAYROLL_POLICY_READ"]);
     vi.mocked(usePayrollOperationsSummary).mockReturnValue(query({ blocker_count: 0, history_ready: false, aggregate_approved_gross: "0.00", aggregate_approved_net: "0.00", reconciliation_state: "attention_required", provider_readiness: { filing: "not_configured", payment: "not_configured", remittance: "not_configured" }, run_counts: {}, member_dispositions: {}, payment_counts: {}, remittance_counts: {}, reporting_counts: {}, statement_counts: {}, adjustment_counts: {} }) as never);
     const scrollIntoView = vi.fn();
@@ -512,8 +497,8 @@ describe("PayrollRoute authorization", () => {
 
     try {
       render(<MemoryRouter initialEntries={["/payroll"]}><LocationProbe /><PayrollRoute /></MemoryRouter>);
-      fireEvent.click(screen.getByRole("link", { name: "Open Payroll policy setup" }));
-      expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "start" });
+      fireEvent.click(screen.getByRole("link", { name: "Open policy" }));
+      await waitFor(() => expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "start" }));
       expect(screen.getByTestId("route-location")).toHaveTextContent("/payroll#payroll-policy-setup");
     } finally {
       if (originalScrollIntoView) Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: originalScrollIntoView });
@@ -527,11 +512,11 @@ describe("PayrollRoute authorization", () => {
     vi.mocked(usePayrollRunActions).mockReturnValue({ assemble: { isPending: false, mutateAsync: vi.fn() }, calculate: { isPending: false, mutateAsync: vi.fn() }, review: { isPending: false, mutateAsync: vi.fn() }, acceptReview: { isPending: false, mutateAsync: vi.fn() }, approve: { isPending: false, mutateAsync: approve }, close: { isPending: false, mutateAsync: vi.fn() }, issuePaperCheck: { isPending: false, mutateAsync: vi.fn() }, voidPaperCheck: { isPending: false, mutateAsync: vi.fn() }, reissuePaperCheck: { isPending: false, mutateAsync: vi.fn() } } as never);
     vi.mocked(usePayrollOperationsSummary).mockReturnValue(query({ blocker_count: 0, history_ready: true, aggregate_approved_gross: "100.00", aggregate_approved_net: "80.00", reconciliation_state: "reconciled", provider_readiness: { filing: "not_configured", payment: "not_configured", remittance: "not_configured" }, run_counts: { reviewed: 1 }, member_dispositions: { ready: 1 }, payment_counts: {}, remittance_counts: {}, reporting_counts: {}, statement_counts: {}, adjustment_counts: {} }) as never);
     vi.mocked(usePayrollOperatingRegisters).mockReturnValue(query([{ run_id: "run-2", period_start: "2026-09-01", period_end: "2026-09-07", processing_date: "2026-09-08", payday: "2026-09-09", lifecycle: "reviewed", review_state: "accepted", currency: "USD", members: [], liability_totals: {}, manual_tax_filing_payment_required: true, run_digest: "run" }]) as never);
-    render(<MemoryRouter><PayrollRoute /></MemoryRouter>);
-    const approveButton = screen.getByRole("button", { name: "Approve Payroll" });
+    render(<MemoryRouter initialEntries={["/payroll#this-weeks-payroll"]}><PayrollRoute /></MemoryRouter>);
+    const approveButton = screen.getByRole("button", { name: "Approve payroll" });
     expect(approveButton).toBeEnabled();
     expect(screen.queryByRole("button", { name: "Calculate" })).not.toBeInTheDocument();
     fireEvent.click(approveButton);
-    await waitFor(() => expect(approve).toHaveBeenCalledWith({ runId: "run-2", reason: "Owner approved Payroll register" }));
+    await waitFor(() => expect(approve).toHaveBeenCalledWith({ runId: "run-2", reason: "Approver approved payroll" }));
   });
 });

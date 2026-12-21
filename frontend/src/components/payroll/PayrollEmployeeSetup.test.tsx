@@ -53,11 +53,11 @@ describe("PayrollEmployeeSetup", () => {
     } as never);
 
     render(<PayrollEmployeeSetup employeeId="employee-1" payPeriodId={null} />);
-    fireEvent.change(screen.getByRole("spinbutton", { name: "Rate or salary amount" }), { target: { value: "25.00" } });
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Hourly rate or salary amount" }), { target: { value: "25.00" } });
     fireEvent.change(screen.getAllByLabelText("Effective date")[0], { target: { value: "2026-12-14" } });
-    fireEvent.change(screen.getAllByLabelText("Reason")[0], { target: { value: "Synthetic commission authority" } });
-    fireEvent.click(screen.getByRole("checkbox", { name: /commission earning authority/i }));
-    fireEvent.submit(screen.getByRole("button", { name: "Save pay details" }).closest("form")!);
+    fireEvent.change(screen.getAllByLabelText("Why was this added or corrected?")[0], { target: { value: "Synthetic commission authority" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: /commission earnings/i }));
+    fireEvent.submit(screen.getByRole("button", { name: "Save compensation" }).closest("form")!);
 
     expect(mutateAsync).toHaveBeenCalledWith(expect.objectContaining({
       compensation_type: "hourly",

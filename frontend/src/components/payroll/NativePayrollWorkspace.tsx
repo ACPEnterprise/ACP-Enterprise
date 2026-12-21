@@ -13,18 +13,23 @@ type Props = {
   payPeriods: PayPeriod[];
   selectedPayPeriodId: string | null;
   onSelectPayPeriod: (id: string) => void;
-  onOpenAdministration: (id: string) => void;
   historyReady?: boolean;
+  issuedPaperChecks?: number;
 };
 
-const money = (value: string | null | undefined) => value == null ? "—" : `$${value}`;
+const money = (value: string | number | null | undefined) => value == null ? "—" : new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(Number(value));
+const amount = (value: string | null | undefined) => Number(value ?? 0);
 const hours = (minutes: number | null | undefined) => minutes == null ? "—" : (minutes / 60).toFixed(2);
 const earningValue = (employee: PayrollOperatingRegister["members"][number] | undefined, terms: string[]) => {
   const item = employee?.earnings?.find((earning) => {
-    const category = String(earning.category ?? earning.kind ?? earning.component_type ?? "").toLowerCase();
+    const category = [earning.category, earning.kind, earning.component_type].filter(Boolean).join(" ").toLowerCase();
     return terms.some((term) => category.includes(term));
   });
   return item ? money(String(item.amount ?? item.calculated_amount ?? item.total ?? "")) : "—";
+};
+const earningRate = (employee: PayrollOperatingRegister["members"][number] | undefined) => {
+  const item = employee?.earnings?.find((earning) => earning.rate != null && ["regular", "overtime_premium"].includes(String(earning.component_type ?? earning.kind ?? "").toLowerCase()));
+  return item?.rate == null ? "—" : `${money(String(item.rate))} / hour`;
 };
 
 function SetupStatus({ employee }: { employee: PayrollPeriodEmployee }) {
@@ -32,7 +37,7 @@ function SetupStatus({ employee }: { employee: PayrollPeriodEmployee }) {
   return <span className={missing ? "font-semibold text-red-700" : "font-semibold text-emerald-700"}>{missing ? "Needs information" : "Ready"}</span>;
 }
 
-function RunReview({ register }: { register: PayrollOperatingRegister }) {
+function RunReview({ register, issuedPaperChecks = 0 }: { register: PayrollOperatingRegister; issuedPaperChecks?: number }) {
   const actions = usePayrollRunActions();
   const canCalculate = useHasPermission("COMPANY_PAYROLL_CALCULATION_EXECUTE");
   const canReview = useHasPermission("COMPANY_PAYROLL_RUN_REVIEW");
@@ -41,6 +46,15 @@ function RunReview({ register }: { register: PayrollOperatingRegister }) {
   const canManagePaperChecks = useHasPermission("COMPANY_PAYROLL_PAYMENT_INSTRUCTION_MANAGE");
   const [paperCheckMessage, setPaperCheckMessage] = useState("");
   const hasCalculatedMember = register.members.some((member) => member.calculation_digest != null);
+  const totals = register.members.reduce((summary, member) => ({
+    gross: summary.gross + amount(member.gross),
+    taxes: summary.taxes + amount(member.employee_taxes),
+    deductions: summary.deductions + amount(member.deductions),
+    net: summary.net + amount(member.net_pay),
+    employerTaxes: summary.employerTaxes + amount(member.employer_liabilities),
+  }), { gross: 0, taxes: 0, deductions: 0, net: 0, employerTaxes: 0 });
+  const payrollState = register.lifecycle === "closed" ? "COMPLETED" : register.lifecycle === "approved" ? "APPROVED" : register.lifecycle === "reviewed" ? "REVIEWED" : register.lifecycle === "under_review" ? "IN REVIEW" : register.lifecycle === "calculated" ? "CALCULATED" : "PREPARED";
+  const checksRemaining = Math.max(0, register.members.length - issuedPaperChecks);
   const issuePaperCheck = async (event: FormEvent<HTMLFormElement>, employeeId: string) => {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
@@ -62,10 +76,10 @@ function RunReview({ register }: { register: PayrollOperatingRegister }) {
     }
   };
   return (
-    <Card className="border-2 border-[#C01529]" id="payroll-review">
+    <Card className="!border-2 !border-[#C01529]" id="payroll-review">
       <CardHeader>
         <CardTitle>Review this payroll</CardTitle>
-        <CardDescription>{register.period_start} – {register.period_end} · pay date {register.payday}</CardDescription>
+        <CardDescription>{register.period_start} – {register.period_end} · pay date {register.payday} · Status: <strong>{payrollState}</strong></CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="flex flex-wrap gap-2">
@@ -75,18 +89,20 @@ function RunReview({ register }: { register: PayrollOperatingRegister }) {
           {canApprove && <Button size="small" disabled={actions.approve.isPending || register.lifecycle !== "reviewed" || register.review_state !== "accepted"} onClick={() => void actions.approve.mutateAsync({ runId: register.run_id, reason: "Approver approved payroll" })}>Approve payroll</Button>}
           {canClose && <Button size="small" variant="outline" disabled={actions.close.isPending || register.lifecycle !== "approved"} onClick={() => void actions.close.mutateAsync({ runId: register.run_id, reason: "Payroll review completed", idempotencyKey: crypto.randomUUID() })}>Complete payroll</Button>}
         </div>
-        <div className="overflow-x-auto">
-            <table className="w-full min-w-[1120px] text-left text-sm">
-            <thead><tr className="border-b border-stroke"><th className="py-2">Employee</th><th>Regular</th><th>Overtime</th><th>Commission</th><th>Bonus</th><th>Gross pay</th><th>Taxes & deductions</th><th>Employer taxes</th><th>Net pay</th><th>Opening YTD</th><th>Preview</th></tr></thead>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7" aria-label="Payroll totals">
+          {[["Gross wages", totals.gross], ["Employee withholding", totals.taxes], ["Employee deductions", totals.deductions], ["Net pay", totals.net], ["Employer taxes", totals.employerTaxes], ["Total employer payroll cost", totals.gross + totals.employerTaxes], ["Checks remaining to be issued", checksRemaining]].map(([metric, value]) => <div className="rounded-lg border-2 border-[#C01529] p-3" key={String(metric)}><span className="block text-xs text-content-muted">{metric}</span><strong className="text-lg tabular-nums">{metric === "Checks remaining to be issued" ? String(value) : money(Number(value))}</strong></div>)}
+        </div>
+        <div className="overflow-x-auto rounded-lg border border-stroke">
+            <table className="w-full min-w-[1260px] table-auto text-left text-sm">
+            <thead><tr className="border-b border-stroke"><th className="whitespace-nowrap py-2">Employee</th><th className="whitespace-nowrap">Rate / basis</th><th className="whitespace-nowrap">Hours (regular / OT)</th><th className="whitespace-nowrap">Regular earnings</th><th className="whitespace-nowrap">OT earnings</th><th className="whitespace-nowrap">Salary</th><th className="whitespace-nowrap">Commission</th><th className="whitespace-nowrap">Bonus</th><th className="whitespace-nowrap">Gross pay</th><th className="whitespace-nowrap">Withholding</th><th className="whitespace-nowrap">Deductions</th><th className="whitespace-nowrap">Net pay</th><th className="whitespace-nowrap">Employer taxes</th><th className="whitespace-nowrap">Status</th></tr></thead>
             <tbody>{register.members.map((member) => <tr className="border-b border-stroke align-top" key={member.employee_id}>
               <td className="py-3 font-semibold">{member.employee_name}<span className="block text-xs font-normal text-content-muted">{member.employee_number}</span>{member.blockers?.length ? <span className="block text-xs font-semibold text-red-700">Needs information</span> : <span className="block text-xs font-semibold text-emerald-700">Ready</span>}</td>
-              <td>{hours(member.regular_minutes)}</td><td>{hours(member.overtime_minutes)}</td><td>{earningValue(member, ["commission"])}</td><td>{earningValue(member, ["bonus"])}</td>
-              <td>{money(member.gross)}</td><td>{money(member.employee_taxes)}{member.deductions ? ` · ${money(member.deductions)}` : ""}</td><td>{money(member.employer_liabilities)}</td><td className="font-semibold">{money(member.net_pay)}</td>
-              <td><Link className="font-semibold text-action-primary underline" to={`/payroll?employee=${member.employee_id}#payroll-employee-${member.employee_id}`}>Verify in setup</Link></td><td><button type="button" className="font-semibold text-action-primary underline" onClick={() => document.getElementById(`paycheck-preview-${member.employee_id}`)?.scrollIntoView({ behavior: "smooth", block: "center" })}>View preview</button></td>
+              <td>{earningRate(member)}</td><td>{hours(member.regular_minutes)} / {hours(member.overtime_minutes)}</td><td>{earningValue(member, ["regular"])}</td><td>{earningValue(member, ["overtime"])}</td><td>{earningValue(member, ["salary"])}</td><td>{earningValue(member, ["commission"])}</td><td>{earningValue(member, ["bonus"])}</td>
+              <td>{money(member.gross)}</td><td>{money(member.employee_taxes)}</td><td>{money(member.deductions)}</td><td className="font-semibold">{money(member.net_pay)}</td><td>{money(member.employer_liabilities)}</td><td>{member.blockers?.length ? "Needs information" : payrollState}</td>
             </tr>)}</tbody>
           </table>
         </div>
-        <p className="text-sm text-content-muted">Company totals · gross {money(register.members.reduce((sum, member) => sum + Number(member.gross ?? 0), 0).toFixed(2))} · net {money(register.members.reduce((sum, member) => sum + Number(member.net_pay ?? 0), 0).toFixed(2))}</p>
+        <p className="text-sm text-content-muted">The register is {payrollState.toLowerCase()}; totals above reflect the same admitted payroll calculation.</p>
         {paperCheckMessage && <Alert variant="information">{paperCheckMessage}</Alert>}
         <div className="grid gap-3 md:grid-cols-2">
           {register.members.map((member) => <div className="rounded-lg border border-stroke p-3" id={`paycheck-preview-${member.employee_id}`} key={`preview-${member.employee_id}`}>
@@ -104,7 +120,7 @@ function RunReview({ register }: { register: PayrollOperatingRegister }) {
   );
 }
 
-export function NativePayrollWorkspace({ period, registers, payPeriods, selectedPayPeriodId, onSelectPayPeriod, onOpenAdministration, historyReady = false }: Props) {
+export function NativePayrollWorkspace({ period, registers, payPeriods, selectedPayPeriodId, onSelectPayPeriod, historyReady = false, issuedPaperChecks = 0 }: Props) {
   const canAssemble = useHasPermission("COMPANY_PAYROLL_RUN_ASSEMBLE");
   const actions = usePayrollRunActions();
   const employees = period?.employees ?? [];
@@ -120,14 +136,9 @@ export function NativePayrollWorkspace({ period, registers, payPeriods, selected
       currency: "USD",
     });
   };
-  return <div className="space-y-5" aria-label="Native payroll workspace">
-    <section className="grid gap-4 md:grid-cols-3" aria-label="Payroll primary functions">
-      <Card className="border-2 border-[#C01529]"><CardHeader><CardTitle>Company Payroll Policy</CardTitle><CardDescription>Review the rules that pay this company.</CardDescription></CardHeader><CardContent><button type="button" className="font-semibold text-action-primary underline" onClick={() => onOpenAdministration("payroll-policy-setup")}>Open policy</button></CardContent></Card>
-      <Card className="border-2 border-[#C01529]"><CardHeader><CardTitle>This Week&apos;s Payroll</CardTitle><CardDescription>Prepare, review and approve the current pay period.</CardDescription></CardHeader><CardContent><a className="font-semibold text-action-primary underline" href="#this-weeks-payroll">Open worksheet</a></CardContent></Card>
-      <Card className="border-2 border-[#C01529]"><CardHeader><CardTitle>Payroll History</CardTitle><CardDescription>Review prior checks or reconcile manual weeks.</CardDescription></CardHeader><CardContent><button type="button" className="font-semibold text-action-primary underline" onClick={() => onOpenAdministration("historical-payroll")}>Open history</button></CardContent></Card>
-    </section>
-    <Card className="border-2 border-[#C01529]" id="lia-payroll-summary"><CardContent className="flex flex-wrap items-center justify-between gap-3 py-4"><p className="font-semibold">{liaMessage}</p>{attention.length > 0 && <Link className="font-semibold text-action-primary underline" to="#this-weeks-payroll">Review missing information</Link>}</CardContent></Card>
-    <Card className="border-2 border-[#C01529]" id="this-weeks-payroll">
+  return <div className="space-y-5" aria-label="This week's payroll workspace">
+    <Card className="!border-2 !border-[#C01529]" id="lia-payroll-summary"><CardContent className="flex flex-wrap items-center justify-between gap-3 py-3"><p className="font-semibold">{liaMessage}</p>{attention.length > 0 && <Link className="font-semibold text-action-primary underline" to="#this-weeks-payroll">Review missing information</Link>}</CardContent></Card>
+    <Card className="!border-2 !border-[#C01529]" id="this-weeks-payroll">
       <CardHeader><div className="flex flex-wrap items-center justify-between gap-3"><div><CardTitle>This Week&apos;s Payroll</CardTitle><CardDescription>Use the information already on file, fill only what is missing, then review every paycheck.</CardDescription></div><label className="text-sm font-semibold">Pay period<select aria-label="This week payroll period" className="ml-2 min-h-10 rounded-lg border border-stroke bg-surface px-2 font-normal" value={selectedPayPeriodId ?? ""} onChange={(event) => onSelectPayPeriod(event.target.value)}>{payPeriods.map((payPeriod) => <option key={payPeriod.id} value={payPeriod.id}>{payPeriod.period_start} – {payPeriod.period_end}</option>)}</select></label></div></CardHeader>
       <CardContent className="space-y-4">
         {!period && <Alert variant="warning">Choose a pay period to prepare payroll.</Alert>}
@@ -141,6 +152,6 @@ export function NativePayrollWorkspace({ period, registers, payPeriods, selected
         </>}
       </CardContent>
     </Card>
-    {register && <RunReview register={register} />}
+    {register && <RunReview register={register} issuedPaperChecks={issuedPaperChecks} />}
   </div>;
 }

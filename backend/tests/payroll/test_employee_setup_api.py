@@ -1,13 +1,12 @@
 import base64
 import json
+import pytest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
-import pytest
 from app.main import app
 from app.payroll import setup_router
-from pydantic import ValidationError
 
 
 def test_employee_setup_routes_are_bounded_and_separate_approval() -> None:
@@ -42,7 +41,7 @@ def test_protected_values_are_write_only() -> None:
     assert "nonce" not in rendered
 
 
-def test_compensation_draft_allows_only_governed_commission_authority() -> None:
+def test_compensation_draft_allows_governed_commission_and_bonus_authority() -> None:
     body = setup_router.CompensationDraft(
         effective_start="2026-12-14",
         compensation_type="hourly",
@@ -51,14 +50,14 @@ def test_compensation_draft_allows_only_governed_commission_authority() -> None:
         audit_reason="Synthetic commission authority",
     )
     assert body.additional_earning_types == ["commission"]
-    with pytest.raises(ValidationError):
-        setup_router.CompensationDraft(
-            effective_start="2026-12-14",
-            compensation_type="hourly",
-            hourly_rate="25.00",
-            additional_earning_types=["bonus"],
-            audit_reason="Synthetic unsupported authority",
-        )
+    bonus = setup_router.CompensationDraft(
+        effective_start="2026-12-14",
+        compensation_type="hourly",
+        hourly_rate="25.00",
+        additional_earning_types=["commission", "bonus"],
+        audit_reason="Synthetic mixed compensation authority",
+    )
+    assert bonus.additional_earning_types == ["commission", "bonus"]
 
 
 @pytest.mark.asyncio

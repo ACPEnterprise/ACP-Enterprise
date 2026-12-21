@@ -6,23 +6,21 @@ import { Alert, Button, Card, CardContent, CardDescription, CardHeader, CardTitl
 
 const label = (value: string) => value.replaceAll("_", " ").replaceAll(":", " · ");
 const lifecycleLabel = (value: string) => value === "draft" ? "Awaiting approval" : value === "approved" ? "Approved" : label(value);
-const taxKeys = ["w4_filing_status","w4_step_2","w4_step_3","w4_step_4a","w4_step_4b","w4_step_4c","work_jurisdiction","residence_jurisdiction","state_local_withholding_configuration","unemployment_workforce_jurisdiction","social_security_applicability","social_security_wages_ytd","social_security_tax_ytd","medicare_applicability","medicare_wages_ytd","medicare_tax_ytd","additional_medicare_prerequisites","federal_withholding_ytd","prior_payroll_coverage","federal_tax_table","state_local_tax_table","tax_table_source_version","tax_table_effective_date"];
-const deductionKeys = ["deduction_configuration","deduction_tax_treatment","deduction_effective_date","deduction_limits"];
+const taxKeys = ["w4_filing_status", "w4_step_2", "w4_step_3", "w4_step_4a", "w4_step_4b", "w4_step_4c", "work_jurisdiction", "residence_jurisdiction", "state_local_withholding_configuration", "unemployment_workforce_jurisdiction", "social_security_applicability", "social_security_wages_ytd", "social_security_tax_ytd", "medicare_applicability", "medicare_wages_ytd", "medicare_tax_ytd", "additional_medicare_prerequisites", "federal_withholding_ytd", "prior_payroll_coverage", "federal_tax_table", "state_local_tax_table", "tax_table_source_version", "tax_table_effective_date"];
+const deductionKeys = ["deduction_configuration", "deduction_tax_treatment", "deduction_effective_date", "deduction_limits"];
+const openingYtdKeys = ["social_security_wages_ytd", "social_security_tax_ytd", "medicare_wages_ytd", "medicare_tax_ytd", "federal_withholding_ytd"];
 const friendlyInput = (key: string) => ({
   w4_filing_status: "W-4 filing status", w4_step_2: "W-4 multiple jobs or spouse works", w4_step_3: "W-4 dependents and credits", w4_step_4a: "W-4 other income", w4_step_4b: "W-4 deductions", w4_step_4c: "W-4 extra withholding",
   work_jurisdiction: "Work location", residence_jurisdiction: "Home location", state_local_withholding_configuration: "State and local withholding", unemployment_workforce_jurisdiction: "Unemployment work location", social_security_applicability: "Social Security coverage", social_security_wages_ytd: "Social Security wages to date", social_security_tax_ytd: "Social Security tax to date", medicare_applicability: "Medicare coverage", medicare_wages_ytd: "Medicare wages to date", medicare_tax_ytd: "Medicare tax to date", additional_medicare_prerequisites: "Additional Medicare information", federal_withholding_ytd: "Federal withholding to date", prior_payroll_coverage: "Prior payroll coverage", federal_tax_table: "Federal withholding rules", state_local_tax_table: "State and local withholding rules", tax_table_source_version: "Withholding rules version", tax_table_effective_date: "Withholding rules effective date",
   deduction_configuration: "Deductions", deduction_tax_treatment: "Deduction tax treatment", deduction_effective_date: "Deduction effective date", deduction_limits: "Deduction limits",
 }[key] ?? key.replaceAll("_", " "));
-const friendlyBlocker = (key: string) => ({
-  TIME_EVIDENCE_MISSING: "Approved time is missing",
-  MISSING_CONFIGURATION: "Payroll information is missing",
-  MISSING_CONFIGURATION_OR_CALCULATION: "Withholding information is missing",
-  GROSS_PAY_NOT_CALCULATED: "Payroll has not been calculated yet",
-  WITHHOLDING_NOT_READY: "Withholding information needs attention",
-  PAY_RATE_MISSING: "Pay rate is missing",
-  COMPENSATION_MISSING: "Pay details are missing",
-  OPENING_YTD_MISSING: "Verified opening YTD balance is missing",
-}[key] ?? (key.toLowerCase().includes("w4_filing_status") ? "W-4 filing status is missing" : key.replaceAll("_", " ").replaceAll(":", " · ")));
+const friendlyBlocker = (key: string) => ({ TIME_EVIDENCE_MISSING: "Approved time is missing", MISSING_CONFIGURATION: "Payroll information is missing", MISSING_CONFIGURATION_OR_CALCULATION: "Withholding information is missing", GROSS_PAY_NOT_CALCULATED: "Payroll has not been calculated yet", WITHHOLDING_NOT_READY: "Withholding information needs attention", PAY_RATE_MISSING: "Pay rate is missing", COMPENSATION_MISSING: "Pay details are missing", OPENING_YTD_MISSING: "Verified opening YTD balance is missing" }[key] ?? (key.toLowerCase().includes("w4_filing_status") ? "W-4 filing status is missing" : key.replaceAll("_", " ").replaceAll(":", " · ")));
+const formatCompensation = (item: Record<string, unknown>) => { const type = String(item.compensation_type ?? "pay"); if (type === "hourly" && item.hourly_rate != null) return `Hourly · $${String(item.hourly_rate)} per hour`; if (type === "salaried" && item.salary_amount != null) return `Salary · $${String(item.salary_amount)} · ${String(item.salary_frequency ?? "pay period")}`; if (type === "commission_only") return "Commission only"; return label(type); };
+
+function PayrollInputForm({ keys, canManage, title, onSubmit, busy }: { keys: string[]; canManage: boolean; title: string; onSubmit: (event: FormEvent<HTMLFormElement>) => void; busy: boolean }) {
+  if (!canManage || !keys.length) return null;
+  return <form className="grid gap-3 rounded-lg border border-stroke p-4 md:grid-cols-2" onSubmit={onSubmit}><h4 className="font-semibold md:col-span-2">{title}</h4><label>Information to update<select name="authority_key" className="block w-full" required>{keys.map((key) => <option key={key} value={key}>{friendlyInput(key)}</option>)}</select></label><label>Information status<select name="applicability" className="block w-full"><option value="required">Provided</option><option value="not_applicable">Approved not applicable</option></select></label><label>Effective date<input name="effective_start" type="date" className="block w-full" required /></label><label>State or local jurisdiction<input name="jurisdiction_reference" className="block w-full" placeholder="Use the approved jurisdiction on file" /></label><label className="md:col-span-2">Protected value<input name="protected_value" type="password" autoComplete="off" className="block w-full" /><span className="text-xs text-content-muted">This value is protected and is never displayed after saving.</span></label><label>Why was this added or corrected?<input name="audit_reason" className="block w-full" required /></label><Button disabled={busy} type="submit">Save payroll information</Button></form>;
+}
 
 export function PayrollEmployeeSetup({ employeeId, payPeriodId }: { employeeId: string; payPeriodId: string | null }) {
   const canReadCompensation = useHasPermission("COMPANY_PAYROLL_COMPENSATION_READ");
@@ -33,73 +31,34 @@ export function PayrollEmployeeSetup({ employeeId, payPeriodId }: { employeeId: 
   const canTax = useHasPermission("COMPANY_PAYROLL_TAX_AUTHORITY_MANAGE");
   const canDeduction = useHasPermission("COMPANY_PAYROLL_DEDUCTION_AUTHORITY_MANAGE");
   const canApproveCompensation = useHasPermission("COMPANY_PAYROLL_COMPENSATION_APPROVE");
-  const canApproveTax = useHasPermission("COMPANY_PAYROLL_TAX_AUTHORITY_APPROVE");
-  const canApproveDeduction = useHasPermission("COMPANY_PAYROLL_DEDUCTION_AUTHORITY_APPROVE");
-  const canApproveInput = canApproveTax || canApproveDeduction;
+  const canApproveInput = useHasPermission("COMPANY_PAYROLL_TAX_AUTHORITY_APPROVE") || useHasPermission("COMPANY_PAYROLL_DEDUCTION_AUTHORITY_APPROVE");
   const setup = usePayrollEmployeeSetup(employeeId, payPeriodId, canRead);
   const [message, setMessage] = useState("");
-  if (!canRead) return <Alert variant="warning">Employee pay setup is not available for this account.</Alert>;
-  if (setup.query.isPending) return <Spinner label="Loading employee pay setup" />;
-  if (setup.query.isError || !setup.query.data) return <Alert variant="danger">Employee pay setup is unavailable. No value was changed.</Alert>;
+  const [busy, setBusy] = useState(false);
+  if (!canRead) return <Alert variant="warning">Employee payroll setup is not available for this account.</Alert>;
+  if (setup.query.isPending) return <Spinner label="Loading employee payroll setup" />;
+  if (setup.query.isError || !setup.query.data) return <Alert variant="danger">Employee payroll setup is unavailable. No value was changed.</Alert>;
   const value = setup.query.data;
+  const taxInputs = value.inputs.filter((item) => item.domain === "tax" && !openingYtdKeys.includes(item.key));
+  const ytdInputs = value.inputs.filter((item) => openingYtdKeys.includes(item.key));
+  const deductionInputs = value.inputs.filter((item) => item.domain === "deduction");
+  const inputList = (items: typeof value.inputs, empty: string) => items.length ? <ul className="space-y-1">{items.map((item) => <li key={item.id}>{friendlyInput(item.key)} · {lifecycleLabel(item.lifecycle)}{item.lifecycle === "draft" && canApproveInput ? <Button className="ml-2" type="button" onClick={() => setup.approveInput.mutate(item.id)}>Approve information</Button> : null}</li>)}</ul> : <p className="text-content-muted">{empty}</p>;
   const submitCompensation = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault(); setMessage(""); const form = event.currentTarget; const data = new FormData(form);
-    const type = String(data.get("compensation_type")) as "hourly" | "salaried";
-    try {
-      await setup.draftCompensation.mutateAsync({ effective_start: String(data.get("effective_start")), compensation_type: type, additional_earning_types: data.get("commission") === "on" ? ["commission"] : [], hourly_rate: type === "hourly" ? String(data.get("amount")) : null, salary_amount: type === "salaried" ? String(data.get("amount")) : null, salary_frequency: type === "salaried" ? String(data.get("salary_frequency")) : null, worker_class_reference: String(data.get("worker_class_reference") || "") || null, audit_reason: String(data.get("audit_reason")) });
-      setMessage("Pay details saved for approval. A separate authorized approver must approve the change."); form.reset();
-    } catch { setMessage("Pay details were not saved. Check the effective date, amount, permissions, and existing pay history."); }
+    event.preventDefault(); setMessage(""); const form = event.currentTarget; const data = new FormData(form); const type = String(data.get("compensation_type")) as "hourly" | "salaried";
+    try { await setup.draftCompensation.mutateAsync({ effective_start: String(data.get("effective_start")), compensation_type: type, additional_earning_types: [data.get("commission") === "on" ? "commission" : null, data.get("bonus") === "on" ? "bonus" : null].filter((item): item is "commission" | "bonus" => item !== null), hourly_rate: type === "hourly" ? String(data.get("amount")) : null, salary_amount: type === "salaried" ? String(data.get("amount")) : null, salary_frequency: type === "salaried" ? String(data.get("salary_frequency")) : null, worker_class_reference: null, audit_reason: String(data.get("audit_reason")) }); setMessage("Compensation saved for approval. A separate authorized approver must approve the change."); form.reset(); } catch { setMessage("Compensation was not saved. Check the effective date, amount, permissions, and existing pay history."); }
   };
   const submitInput = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault(); setMessage(""); const data = new FormData(event.currentTarget);
-    const key = String(data.get("authority_key")); const domain = deductionKeys.includes(key) ? "deduction" : "tax";
-    const protectedValue = String(data.get("protected_value") || "");
-    try {
-      await draftPayrollInput(employeeId, { domain, authority_key: key, applicability: String(data.get("applicability")) as "required" | "not_applicable", effective_start: String(data.get("effective_start")), jurisdiction_reference: String(data.get("jurisdiction_reference") || "") || null, calculation_basis: String(data.get("calculation_basis") || "") || null, priority: domain === "deduction" ? Number(data.get("priority") || 0) : null, public_parameters: {}, protected_values: protectedValue ? { value: protectedValue } : null, audit_reason: String(data.get("audit_reason")) });
-      await setup.query.refetch();
-      setMessage("Withholding or deduction information saved for approval. A separate authorized approver must approve the change."); event.currentTarget.reset();
-    } catch { setMessage("The information was not saved. Check the value, effective date, permissions, and existing employee records."); }
+    event.preventDefault(); setMessage(""); const data = new FormData(event.currentTarget); const key = String(data.get("authority_key")); const domain = deductionKeys.includes(key) ? "deduction" : "tax"; setBusy(true);
+    try { await draftPayrollInput(employeeId, { domain, authority_key: key, applicability: String(data.get("applicability")) as "required" | "not_applicable", effective_start: String(data.get("effective_start")), jurisdiction_reference: String(data.get("jurisdiction_reference") || "") || null, calculation_basis: null, priority: null, public_parameters: {}, protected_values: data.get("protected_value") ? { value: String(data.get("protected_value")) } : null, audit_reason: String(data.get("audit_reason")) }); await setup.query.refetch(); setMessage("Payroll information saved for approval. A separate authorized approver must approve the change."); event.currentTarget.reset(); } catch { setMessage("The information was not saved. Check the value, effective date, permissions, and existing employee records."); } finally { setBusy(false); }
   };
-  return <Card className="border-2 border-[#C01529]">
-    <CardHeader><CardTitle>Employee pay &amp; tax setup · {value.employee_name}</CardTitle><CardDescription>{value.employee_number} · Enter only information that is missing or needs correction.</CardDescription></CardHeader>
-    <CardContent className="space-y-6">
-      {!payPeriodId && <Alert variant="warning">Select a pay period to check this employee&apos;s payroll readiness.</Alert>}
-      {payPeriodId && setup.readiness.isPending && <Spinner label="Checking employee payroll readiness" />}
-      {payPeriodId && setup.readiness.isError && <Alert variant="danger">Employee readiness is unavailable. No value was inferred or changed.</Alert>}
-      {setup.readiness.data && <Alert variant={setup.readiness.data.status === "READY_FOR_PAYROLL" ? "success" : "warning"} title={setup.readiness.data.status === "READY_FOR_PAYROLL" ? "Ready for payroll" : "Information needed"}>
-        {setup.readiness.data.exact_blockers.length ? <ul className="list-disc pl-5">{setup.readiness.data.exact_blockers.map((item) => <li key={item}>{friendlyBlocker(item)}</li>)}</ul> : "This employee has the information needed for the selected pay period. No payroll was executed."}
-      </Alert>}
-      <Alert variant={value.readiness === "READY_FOR_PAYROLL" ? "success" : "warning"} title={value.readiness === "READY_FOR_PAYROLL" ? "Ready for payroll" : "Information needed"}>
-        {value.blockers.length ? <ul className="list-disc pl-5">{value.blockers.map((item) => <li key={item}>{friendlyBlocker(item)}</li>)}</ul> : "All current employee payroll information is ready."}
-      </Alert>
-      {message && <Alert variant="information">{message}</Alert>}
-      {!value.protected_input_configuration_ready && <Alert variant="warning" title="Confidential payroll details are temporarily unavailable">No confidential value was changed. Try again after payroll setup is available.</Alert>}
-      <section><h3 className="font-semibold">Current pay</h3>{value.compensations.length ? <ul>{value.compensations.map((item) => <li key={item.id}>Pay details · {lifecycleLabel(item.lifecycle)} · effective {String(item.effective_start)} · {label(String(item.compensation_type))}{item.lifecycle === "draft" && canApproveCompensation ? <Button className="ml-2" type="button" onClick={() => setup.approveCompensation.mutate(item.id)}>Approve pay details</Button> : null}</li>)}</ul> : <p className="text-content-muted">Pay details are missing. Enter the employee&apos;s rate or salary; nothing is assumed.</p>}</section>
-      {canComp && <form className="grid gap-3 rounded-lg border border-stroke p-4 md:grid-cols-2" onSubmit={submitCompensation}>
-        <h3 className="md:col-span-2 font-semibold">Enter pay details</h3>
-        <label>Pay basis<select name="compensation_type" className="block w-full" required><option value="hourly">Hourly</option><option value="salaried">Salary</option></select></label>
-        <label>Rate or salary amount<input name="amount" type="number" min="0.0001" step="0.0001" className="block w-full" required /></label>
-        <label className="flex items-center gap-2"><input name="commission" type="checkbox" /> Commission earning authority <span className="text-xs text-content-muted">Uses separately approved commission evidence; it does not calculate or approve a commission.</span></label>
-        <label>Effective date<input name="effective_start" type="date" className="block w-full" required /></label>
-        <label>Salary frequency<select name="salary_frequency" className="block w-full"><option value="weekly">Weekly</option><option value="annual">Annual</option></select></label>
-        <label>Worker classification reference<input name="worker_class_reference" className="block w-full" /></label>
-        <label>Reason<input name="audit_reason" className="block w-full" required /></label>
-        <Button type="submit">Save pay details</Button>
-      </form>}
-      <section><h3 className="font-semibold">Withholding, deductions and benefits</h3>{value.inputs.length ? <ul className="space-y-1">{value.inputs.map((item) => <li key={item.id}>{friendlyInput(item.key)} · {lifecycleLabel(item.lifecycle)}{item.lifecycle === "draft" && canApproveInput ? <Button className="ml-2" type="button" onClick={() => setup.approveInput.mutate(item.id)}>Approve information</Button> : null}</li>)}</ul> : <p className="text-content-muted">No withholding or deduction information is configured yet.</p>}</section>
-      {(canTax || canDeduction) && <form className="grid gap-3 rounded-lg border border-stroke p-4 md:grid-cols-2" onSubmit={submitInput}>
-        <h3 className="md:col-span-2 font-semibold">Enter withholding or deduction information</h3>
-        <label>Information to enter<select name="authority_key" className="block w-full" required>{[...(canTax ? taxKeys : []), ...(canDeduction ? deductionKeys : [])].map((key) => <option key={key} value={key}>{friendlyInput(key)}</option>)}</select></label>
-        <label>Applicability<select name="applicability" className="block w-full"><option value="required">Required / supplied</option><option value="not_applicable">Approved not applicable</option></select></label>
-        <label>Effective date<input name="effective_start" type="date" className="block w-full" required /></label>
-        <label>Jurisdiction reference<input name="jurisdiction_reference" className="block w-full" /></label>
-        <label>Calculation basis<input name="calculation_basis" className="block w-full" placeholder="Existing rule/provider reference" /></label>
-        <label>Deduction priority<input name="priority" type="number" min="0" className="block w-full" /></label>
-        <label className="md:col-span-2">Value<input name="protected_value" type="password" autoComplete="off" className="block w-full" /><span className="text-xs text-content-muted">Enter the selected withholding, deduction, or opening-balance value. The value is write-only.</span></label>
-        <label>Reason<input name="audit_reason" className="block w-full" required /></label>
-        <Button type="submit">Save payroll information</Button>
-      </form>}
-      <p className="text-xs text-content-muted">Saving setup only updates employee payroll information. It does not calculate, pay, file, transfer money, or change a prior period.</p>
-    </CardContent>
-  </Card>;
+  return <Card className="!border-2 !border-[#C01529]" id={`payroll-employee-${employeeId}`}><CardHeader><CardTitle>Employee payroll setup · {value.employee_name}</CardTitle><CardDescription>{value.employee_number} · Update only information that is missing or needs correction.</CardDescription></CardHeader><CardContent className="space-y-6">
+    <section><h3 className="font-semibold">Employee information</h3><p className="text-sm text-content-muted">{value.employee_name} · Employee number {value.employee_number}. Identity and company association remain managed through Employee Administration.</p></section>
+    {!payPeriodId && <Alert variant="warning">Select a pay period to check this employee&apos;s payroll readiness.</Alert>}{payPeriodId && setup.readiness.isPending && <Spinner label="Checking employee payroll readiness" />}{payPeriodId && setup.readiness.isError && <Alert variant="danger">Employee readiness is unavailable. No value was inferred or changed.</Alert>}{setup.readiness.data && <Alert variant={setup.readiness.data.status === "READY_FOR_PAYROLL" ? "success" : "warning"} title={setup.readiness.data.status === "READY_FOR_PAYROLL" ? "Ready for payroll" : "Information needed"}>{setup.readiness.data.exact_blockers.length ? <ul className="list-disc pl-5">{setup.readiness.data.exact_blockers.map((item) => <li key={item}>{friendlyBlocker(item)}</li>)}</ul> : "This employee has the information needed for the selected pay period. No payroll was executed."}</Alert>}<Alert variant={value.readiness === "READY_FOR_PAYROLL" ? "success" : "warning"} title={value.readiness === "READY_FOR_PAYROLL" ? "Ready for payroll" : "Information needed"}>{value.blockers.length ? <ul className="list-disc pl-5">{value.blockers.map((item) => <li key={item}>{friendlyBlocker(item)}</li>)}</ul> : "All current employee payroll information is ready."}</Alert>{!value.protected_input_configuration_ready && <Alert variant="warning" title="Confidential payroll details are temporarily unavailable">No confidential value was changed. Try again after payroll setup is available.</Alert>}{message && <Alert variant="information">{message}</Alert>}
+    <section><h3 className="font-semibold">Compensation</h3>{value.compensations.length ? <ul>{value.compensations.map((item) => <li key={item.id}>{formatCompensation(item)} · {lifecycleLabel(item.lifecycle)} · effective {String(item.effective_start)}{item.lifecycle === "draft" && canApproveCompensation ? <Button className="ml-2" type="button" onClick={() => setup.approveCompensation.mutate(item.id)}>Approve compensation</Button> : null}</li>)}</ul> : <p className="text-content-muted">Compensation is missing. Enter the employee&apos;s hourly rate or salary; nothing is assumed.</p>}</section>
+    {canComp && <form className="grid gap-3 rounded-lg border border-stroke p-4 md:grid-cols-2" onSubmit={submitCompensation}><h4 className="font-semibold md:col-span-2">Add or correct compensation</h4><label>Pay type<select name="compensation_type" className="block w-full" required><option value="hourly">Hourly</option><option value="salaried">Salary</option></select></label><label>Hourly rate or salary amount<input name="amount" type="number" min="0.0001" step="0.0001" className="block w-full" required /></label><label className="flex items-center gap-2"><input name="commission" type="checkbox" /> Commission earnings</label><label className="flex items-center gap-2"><input name="bonus" type="checkbox" /> Bonus earnings</label><label>Effective date<input name="effective_start" type="date" className="block w-full" required /></label><label>Salary frequency<select name="salary_frequency" className="block w-full"><option value="weekly">Weekly</option><option value="annual">Annual</option></select></label><label>Why was this added or corrected?<input name="audit_reason" className="block w-full" required /></label><Button type="submit">Save compensation</Button></form>}
+    <section><h3 className="font-semibold">Federal and state withholding</h3>{inputList(taxInputs, "No federal or state withholding information is configured yet.")}</section><PayrollInputForm keys={taxKeys.filter((key) => !openingYtdKeys.includes(key))} canManage={canTax} title="Add or correct withholding information" onSubmit={submitInput} busy={busy} />
+    <section><h3 className="font-semibold">Deductions and benefits</h3>{inputList(deductionInputs, "No deductions or benefits are configured yet.")}</section><PayrollInputForm keys={deductionKeys} canManage={canDeduction} title="Add or correct deductions or benefits" onSubmit={submitInput} busy={busy} />
+    <section><h3 className="font-semibold">Opening YTD balances</h3><p className="text-sm text-content-muted">Enter only verified employee-level balances from protected payroll records. Missing values remain held; they are never treated as zero.</p>{inputList(ytdInputs, "No opening YTD balances are configured yet.")}</section><PayrollInputForm keys={openingYtdKeys} canManage={canTax} title="Add or correct opening YTD balances" onSubmit={submitInput} busy={busy} />
+    <section><h3 className="font-semibold">Payment method</h3><p className="text-sm text-content-muted">Paper-check payroll is supported after the required payroll approval. Direct deposit enrollment is not required for preparation or paper-check recording.</p></section><p className="text-xs text-content-muted">Saving setup updates employee payroll information only. It does not calculate, pay, file, transfer money, or change a prior period.</p>
+  </CardContent></Card>;
 }

@@ -205,7 +205,7 @@ export interface PayrollEmployeeReadiness {
 
 export type CompensationDraft = {
   effective_start: string; effective_end?: string | null; compensation_type: "hourly" | "salaried";
-  additional_earning_types?: Array<"commission">;
+  additional_earning_types?: Array<"commission" | "bonus">;
   hourly_rate?: string | null; salary_amount?: string | null; salary_frequency?: string | null;
   worker_class_reference?: string | null; supersedes_authority_id?: string | null; audit_reason: string;
 };
