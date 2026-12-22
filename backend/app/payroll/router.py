@@ -13,7 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.database.session import get_database_session
+from app.database.session import apply_database_tenant_context, get_database_session
 from app.platform.employees.models import Employee
 from app.platform.permissions.authorization import AuthorizationContext
 from app.platform.permissions.dependencies import require_permission
@@ -521,6 +521,7 @@ async def list_payroll_reporting(
 async def payroll_operations_summary(
     context: ReportingRead, session: Session
 ) -> dict[str, object]:
+    await apply_database_tenant_context(session)
     value = await PayrollOperationsService().summary(session, context=context)
     return {
         "run_counts": value.run_counts,
@@ -550,6 +551,7 @@ async def payroll_operations_summary(
 async def payroll_period_operations(
     pay_period_id: UUID, context: ReportingRead, session: Session
 ) -> PayrollPeriodOperationsMetadata:
+    await apply_database_tenant_context(session)
     try:
         value = await PayrollOperationsService().period(
             session, context=context, pay_period_id=pay_period_id
