@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.database.session import apply_database_tenant_context, get_database_session
+from app.database.tenant_context import set_database_tenant_context
 from app.platform.employees.models import Employee
 from app.platform.permissions.authorization import AuthorizationContext
 from app.platform.permissions.dependencies import require_permission
@@ -521,6 +522,9 @@ async def list_payroll_reporting(
 async def payroll_operations_summary(
     context: ReportingRead, session: Session
 ) -> dict[str, object]:
+    set_database_tenant_context(
+        context.company.id, tuple(context.authorized_branch_ids)
+    )
     await apply_database_tenant_context(session)
     value = await PayrollOperationsService().summary(session, context=context)
     return {
@@ -551,6 +555,9 @@ async def payroll_operations_summary(
 async def payroll_period_operations(
     pay_period_id: UUID, context: ReportingRead, session: Session
 ) -> PayrollPeriodOperationsMetadata:
+    set_database_tenant_context(
+        context.company.id, tuple(context.authorized_branch_ids)
+    )
     await apply_database_tenant_context(session)
     try:
         value = await PayrollOperationsService().period(

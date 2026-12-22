@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.session import apply_database_tenant_context, get_database_session
+from app.database.tenant_context import set_database_tenant_context
 from app.platform.permissions.authorization import AuthorizationContext
 from app.platform.permissions.dependencies import (
     ResolvedAuthorization,
@@ -403,6 +404,9 @@ async def approve_entry(
 async def current_pay_period(
     context: PayPeriodRead, session: Session
 ) -> PayPeriodView | None:
+    set_database_tenant_context(
+        context.company.id, tuple(context.authorized_branch_ids)
+    )
     await apply_database_tenant_context(session)
     _, timezone_name = _branch_and_timezone(context)
     today = datetime.now(timezone.utc).astimezone(ZoneInfo(timezone_name)).date()
@@ -418,6 +422,9 @@ async def pay_periods(
     session: Session,
     limit: Annotated[int, Query(ge=1, le=52)] = 26,
 ) -> tuple[PayPeriodView, ...]:
+    set_database_tenant_context(
+        context.company.id, tuple(context.authorized_branch_ids)
+    )
     await apply_database_tenant_context(session)
     return await workday_time_queries.admin_pay_periods(
         session, context=context, limit=limit
