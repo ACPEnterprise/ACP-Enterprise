@@ -158,7 +158,8 @@ export function PayrollRoute() {
   const [selectedPayPeriodId, setSelectedPayPeriodId] = useState(searchParams.get("period") ?? "");
   const orderedPayPeriods = [...(payPeriods.data ?? [])].sort((left, right) => left.period_start.localeCompare(right.period_start));
   const nextUnpaidPeriod = orderedPayPeriods.find((period) => !periodIsUsed(period, registers.data ?? [])) ?? null;
-  const effectivePayPeriodId = selectedPayPeriodId || nextUnpaidPeriod?.id || currentPeriod.data?.id || null;
+  const currentPeriodIsUsed = currentPeriod.data ? periodIsUsed(currentPeriod.data, registers.data ?? []) : false;
+  const effectivePayPeriodId = selectedPayPeriodId || nextUnpaidPeriod?.id || (!currentPeriodIsUsed ? currentPeriod.data?.id : null) || null;
   const approvedPolicyDefinition = policy.data?.policy?.definition ?? null;
   const payFrequency = typeof approvedPolicyDefinition?.pay_frequency === "string" ? approvedPolicyDefinition.pay_frequency : null;
   const latestPeriod = orderedPayPeriods.at(-1) ?? null;
