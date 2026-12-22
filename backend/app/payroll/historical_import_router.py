@@ -11,6 +11,7 @@ import json
 from dataclasses import asdict
 from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
+from pathlib import Path
 from typing import Annotated
 from uuid import UUID
 
@@ -19,6 +20,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.database.session import get_database_session
 from app.payroll.contracts import canonical_digest
 from app.payroll.historical_import import (
@@ -27,6 +29,7 @@ from app.payroll.historical_import import (
     HistoricalPayrollPreviewRow,
     preview_historical_payroll,
 )
+from app.payroll.historical_migration import apply_plan, build_plan
 from app.payroll.models import (
     HistoricalPaycheck,
     HistoricalPayrollImportBatch,
@@ -35,6 +38,8 @@ from app.payroll.models import (
 )
 from app.payroll.permissions import PayrollPermission
 from app.platform.employees.models import Employee
+from app.platform.company.membership_models import Membership
+from app.platform.users.models import User
 from app.platform.permissions.authorization import AuthorizationContext
 from app.platform.permissions.dependencies import require_permission
 
@@ -50,6 +55,7 @@ Approve = Annotated[
 ]
 
 COMMIT_CONFIRMATION = "IMPORT_AS_PREVIOUSLY_PAID"
+SEALED_RECOVERY_CONFIRMATION = "ADMIT_SEALED_ALL_COUNTY_HISTORY"
 
 _RECONCILIATION_FIELDS = (
     "gross",
@@ -67,6 +73,10 @@ _TAXABLE_SOURCE_KEYS = {
 
 
 class HistoricalImportCommit(BaseModel):
+    confirmation: str = Field(min_length=1, max_length=80)
+
+
+class SealedRecoveryAdmission(BaseModel):
     confirmation: str = Field(min_length=1, max_length=80)
 
 
@@ -123,6 +133,103 @@ class HistoricalPayrollReconciliationInput(BaseModel):
     )
     accounting_transaction_refs: list[str] = Field(default_factory=list, max_length=100)
     evidence_reference: str = Field(min_length=1, max_length=240)
+
+
+@router.post("/sealed-recovery/admit", status_code=status.HTTP_201_CREATED)
+async def admit_sealed_all_county_history(
+    payload: SealedRecoveryAdmission, authorization: Approve, session: Session
+) -> dict[str, object]:
+    """Admit custody-verified historical evidence; never creates payable truth.
+
+    This route is intentionally separate from manual-check reconciliation. It uses
+    the existing sealed archive planner and deterministic source identities, so a
+    replay updates associations/evidence and creates zero duplicate rows.
+    """
+    if payload.confirmation != SEALED_RECOVERY_CONFIRMATION:
+        raise HTTPException(
+            status_code=400, detail="sealed recovery confirmation is required"
+        )
+    if authorization.company.code != "ALL_COUNTY":
+        raise HTTPException(
+            status_code=403, detail="sealed All County recovery is company-scoped"
+        )
+    if not settings.qbo_manual_archive_root:
+        raise HTTPException(status_code=422, detail="sealed payroll source is unavailable")
+    existing_import = await session.scalar(
+        select(HistoricalPayrollImportRow.id).where(
+            HistoricalPayrollImportRow.company_id == authorization.company.id,
+            HistoricalPayrollImportRow.status == "COMMITTED",
+        ).limit(1)
+    )
+    if existing_import is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="manual historical import evidence already exists; reconcile that batch before sealed recovery",
+        )
+    employees = list(
+        (
+            await session.scalars(
+                select(Employee)
+                .where(Employee.company_id == authorization.company.id)
+                .order_by(Employee.employee_number)
+            )
+        ).all()
+    )
+    native_identifiers: dict[UUID, list[str]] = {}
+    for employee in employees:
+        if employee.membership_id is None:
+            continue
+        membership = await session.scalar(
+            select(Membership).where(
+                Membership.company_id == authorization.company.id,
+                Membership.id == employee.membership_id,
+            )
+        )
+        if membership is None:
+            continue
+        user = await session.scalar(select(User).where(User.id == membership.user_id))
+        if user is not None and user.normalized_email:
+            native_identifiers[employee.id] = [
+                f"email:{user.normalized_email.casefold()}"
+            ]
+    try:
+        plan = build_plan(
+            archive_root=Path(settings.qbo_manual_archive_root),
+            employees=employees,
+            native_identifiers=native_identifiers,
+        )
+    except (OSError, ValueError) as error:
+        raise HTTPException(
+            status_code=422, detail="sealed payroll source failed governed validation"
+        ) from error
+    if (
+        len(plan.paychecks) != 709
+        or plan.aggregate_gross != Decimal("791559.79")
+        or plan.aggregate_net != Decimal("658979.95")
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="sealed payroll control totals do not match owner-authorized recovery",
+        )
+    result = await apply_plan(
+        session=session, company_id=authorization.company.id, plan=plan
+    )
+    await session.commit()
+    return {
+        "contract_version": "all-county-sealed-payroll-recovery/v1",
+        "confirmation": SEALED_RECOVERY_CONFIRMATION,
+        "source": "mounted_custody_verified_qbo_manual_archive",
+        **result,
+        "mutation_boundary": {
+            "historical_evidence_only": True,
+            "payroll_runs_created": 0,
+            "payments_created": 0,
+            "liabilities_created": 0,
+            "accounting_entries_created": 0,
+            "ytd_balances_changed": 0,
+            "external_provider_writes": False,
+        },
+    }
 
 
 def _iso(value: object) -> object:
