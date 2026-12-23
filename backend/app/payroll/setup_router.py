@@ -543,10 +543,14 @@ async def pay_period_employee_selection(
             "employee_name": employee.display_name,
             "included": by_employee.get(employee.id).included
             if employee.id in by_employee
-            else True,
+            else employee.status == "active",
             "reason": by_employee.get(employee.id).reason
             if employee.id in by_employee
-            else "Included by default until a period decision is recorded.",
+            else (
+                "Included by default until a period decision is recorded."
+                if employee.status == "active"
+                else "Excluded by default because this preserved employee record is not active."
+            ),
             "stored": employee.id in by_employee,
         }
         for employee in employees
@@ -608,7 +612,7 @@ async def update_pay_period_employee_selection(
         period_start=period.period_start,
         period_end=period.period_end,
     )[1]
-    if not eligible:
+    if not eligible and payload.included:
         raise HTTPException(422, "This employee is not eligible for the selected pay period.")
     row = await session.scalar(
         select(PayrollPeriodEmployeeSelection).where(
