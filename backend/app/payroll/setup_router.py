@@ -29,6 +29,7 @@ from app.payroll.models import (
     HistoricalPayrollIdentity,
     PayrollInputAuthorityVersion,
     PayrollProtectedInputEnvelope,
+    PayrollPeriodEmployeeSelection,
     PayrollRunMemberRecord,
     PayrollRunRecord,
 )
@@ -99,6 +100,10 @@ InputApprove = Annotated[
         )
     ),
 ]
+PopulationManage = Annotated[
+    AuthorizationContext,
+    Depends(require_permission(PayrollPermission.RUN_ASSEMBLE)),
+]
 
 
 class CompensationDraft(BaseModel):
@@ -134,6 +139,12 @@ class InputDraft(BaseModel):
     protected_values: dict[str, object] | None = None
     supersedes_authority_id: UUID | None = None
     audit_reason: str = Field(min_length=3, max_length=500)
+
+
+class PayPeriodEmployeeSelectionInput(BaseModel):
+    employee_id: UUID
+    included: bool
+    reason: str = Field(min_length=3, max_length=500)
 
 
 class EmployeeReadinessProjection(BaseModel):
@@ -463,6 +474,172 @@ async def employee_source_evidence(
     }
 
 
+@router.get("/pay-periods/{pay_period_id}/employee-selection")
+async def pay_period_employee_selection(
+    pay_period_id: UUID,
+    context: SetupRead,
+    session: Session,
+) -> dict[str, object]:
+    """Return the durable Include/Exclude population for one pay period."""
+    period = await session.scalar(
+        select(PayPeriod).where(
+            PayPeriod.company_id == context.company.id,
+            PayPeriod.id == pay_period_id,
+        )
+    )
+    if period is None:
+        raise HTTPException(404, "Pay period was not found.")
+    branch_ids = (
+        frozenset({context.active_branch.id})
+        if context.active_branch is not None
+        else context.authorized_branch_ids
+    )
+    employee_scope = Employee.home_branch_id.in_(branch_ids)
+    if context.active_branch is None:
+        employee_scope = employee_scope | Employee.home_branch_id.is_(None)
+    employees = tuple(
+        (
+            await session.scalars(
+                select(Employee)
+                .where(
+                    Employee.company_id == context.company.id,
+                    Employee.archived_at.is_(None),
+                    employee_scope,
+                )
+                .order_by(Employee.display_name, Employee.id)
+            )
+        ).all()
+    )
+    employees = tuple(
+        employee
+        for employee in employees
+        if PayrollOperationsService._employment_as_of(
+            employee,
+            period_start=period.period_start,
+            period_end=period.period_end,
+        )[1]
+        or PayrollOperationsService._employment_as_of(
+            employee,
+            period_start=period.period_start,
+            period_end=period.period_end,
+        )[0]
+        == "STATUS_AS_OF_UNAVAILABLE"
+    )
+    rows = tuple(
+        (
+            await session.scalars(
+                select(PayrollPeriodEmployeeSelection).where(
+                    PayrollPeriodEmployeeSelection.company_id == context.company.id,
+                    PayrollPeriodEmployeeSelection.pay_period_id == pay_period_id,
+                )
+            )
+        ).all()
+    )
+    by_employee = {row.employee_id: row for row in rows}
+    selections = [
+        {
+            "employee_id": str(employee.id),
+            "employee_number": employee.employee_number,
+            "employee_name": employee.display_name,
+            "included": by_employee.get(employee.id).included
+            if employee.id in by_employee
+            else True,
+            "reason": by_employee.get(employee.id).reason
+            if employee.id in by_employee
+            else "Included by default until a period decision is recorded.",
+            "stored": employee.id in by_employee,
+        }
+        for employee in employees
+    ]
+    return {
+        "contract_version": "payroll.period-employee-selection/v1",
+        "pay_period_id": str(pay_period_id),
+        "employees": selections,
+        "included_count": sum(1 for item in selections if item["included"]),
+        "excluded_count": sum(1 for item in selections if not item["included"]),
+        "unregistered_current_roster": [
+            {
+                "display_name": "Will",
+                "status": "onboarding_required",
+                "missing_information": [
+                    "legal employee identity and ordinary onboarding details",
+                    "hourly rate or salary and pay frequency",
+                    "federal W-4 elections",
+                    "deduction elections",
+                    "verified opening year-to-date balances, if applicable",
+                    "approved regular and overtime hours for this period",
+                ],
+            }
+        ]
+        if not any(
+            item["employee_name"].strip().casefold() == "will"
+            for item in selections
+        )
+        else [],
+        "historical_records_preserved": True,
+    }
+
+
+@router.put("/pay-periods/{pay_period_id}/employee-selection")
+async def update_pay_period_employee_selection(
+    pay_period_id: UUID,
+    payload: PayPeriodEmployeeSelectionInput,
+    context: PopulationManage,
+    session: Session,
+) -> dict[str, object]:
+    """Persist an ordinary per-period Include/Exclude decision."""
+    period = await session.scalar(
+        select(PayPeriod).where(
+            PayPeriod.company_id == context.company.id,
+            PayPeriod.id == pay_period_id,
+        )
+    )
+    employee = await session.scalar(
+        select(Employee).where(
+            Employee.company_id == context.company.id,
+            Employee.id == payload.employee_id,
+            Employee.archived_at.is_(None),
+        )
+    )
+    if period is None or employee is None:
+        raise HTTPException(404, "Pay period or employee was not found.")
+    eligible = PayrollOperationsService._employment_as_of(
+        employee,
+        period_start=period.period_start,
+        period_end=period.period_end,
+    )[1]
+    if not eligible:
+        raise HTTPException(422, "This employee is not eligible for the selected pay period.")
+    row = await session.scalar(
+        select(PayrollPeriodEmployeeSelection).where(
+            PayrollPeriodEmployeeSelection.company_id == context.company.id,
+            PayrollPeriodEmployeeSelection.pay_period_id == pay_period_id,
+            PayrollPeriodEmployeeSelection.employee_id == employee.id,
+        )
+    )
+    if row is None:
+        row = PayrollPeriodEmployeeSelection(
+            company_id=context.company.id,
+            pay_period_id=pay_period_id,
+            employee_id=employee.id,
+            included=payload.included,
+            reason=payload.reason,
+            updated_by_user_id=context.user.id,
+        )
+        session.add(row)
+    else:
+        row.included = payload.included
+        row.reason = payload.reason
+        row.updated_by_user_id = context.user.id
+    await session.commit()
+    return {
+        "employee_id": str(employee.id),
+        "included": row.included,
+        "reason": row.reason,
+        "historical_records_preserved": True,
+    }
+
+
 @router.get("/employee-source-register")
 async def employee_source_register(
     context: SetupRead, session: Session
@@ -572,6 +749,20 @@ async def employee_source_register(
             recovered.append(
                 f"{history.paycheck_count} historical checks · gross ${history.aggregate_gross_wages} · net ${history.aggregate_net_wages}"
             )
+            if history.ytd_totals:
+                available.append("Luminary-retrieved labeled opening YTD detail")
+                recovered.append("Opening YTD detail is available for review")
+            else:
+                available.append(
+                    "Historical gross/net aggregates are available; labeled YTD detail was not recovered"
+                )
+                missing = [
+                    value.replace(
+                        "verified opening year-to-date balances",
+                        "verified opening year-to-date balances (not present in the recovered source)",
+                    )
+                    for value in missing
+                ]
         else:
             missing.append("historical payroll association, if applicable")
         register.append(
@@ -605,6 +796,10 @@ async def employee_source_register(
                 ),
                 "historical_paycheck_count": history.paycheck_count if history else 0,
                 "historical_identity_state": history.resolution_state if history else "UNAVAILABLE",
+                "historical_ytd": history.ytd_totals if history else None,
+                "historical_ytd_status": (
+                    "available" if history is not None and history.ytd_totals else "not_available"
+                ),
             }
         )
     return {

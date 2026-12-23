@@ -125,6 +125,29 @@ export interface PayrollPeriodOperations {
   limitations: string[];
 }
 
+export interface PayrollPeriodEmployeeSelection {
+  employee_id: string;
+  employee_number: string;
+  employee_name: string;
+  included: boolean;
+  reason: string;
+  stored: boolean;
+}
+
+export interface PayrollPeriodEmployeeSelectionResponse {
+  contract_version: string;
+  pay_period_id: string;
+  employees: PayrollPeriodEmployeeSelection[];
+  included_count: number;
+  excluded_count: number;
+  unregistered_current_roster: Array<{
+    display_name: string;
+    status: "onboarding_required";
+    missing_information: string[];
+  }>;
+  historical_records_preserved: boolean;
+}
+
 export interface PayrollRegisterMember {
   employee_id: string;
   employee_number: string;
@@ -254,6 +277,8 @@ export interface PayrollEmployeeSourceRegister {
     } | null;
     historical_paycheck_count: number;
     historical_identity_state: string;
+    historical_ytd: Record<string, unknown> | null;
+    historical_ytd_status: "available" | "not_available";
   }>;
 }
 
@@ -324,6 +349,22 @@ export async function getPayrollPeriodOperations(payPeriodId: string): Promise<P
       `/api/v1/payroll/operations/pay-periods/${payPeriodId}`,
     )
   ).data;
+}
+
+export async function getPayrollPeriodEmployeeSelection(payPeriodId: string): Promise<PayrollPeriodEmployeeSelectionResponse> {
+  return (await apiClient.get<PayrollPeriodEmployeeSelectionResponse>(
+    `/api/v1/payroll/setup/pay-periods/${payPeriodId}/employee-selection`,
+  )).data;
+}
+
+export async function updatePayrollPeriodEmployeeSelection(
+  payPeriodId: string,
+  body: { employee_id: string; included: boolean; reason: string },
+): Promise<Record<string, unknown>> {
+  return (await apiClient.put(
+    `/api/v1/payroll/setup/pay-periods/${payPeriodId}/employee-selection`,
+    body,
+  )).data;
 }
 
 export async function listPayrollOperatingRegisters(): Promise<PayrollOperatingRegister[]> {

@@ -16,6 +16,8 @@ import {
   listAdministrativePayStatements, listPayrollPaperChecks,
   listOwnPayStatements,
   listHistoricalPayroll,
+  getPayrollPeriodEmployeeSelection,
+  updatePayrollPeriodEmployeeSelection,
 } from "../api/payroll";
 
 export const usePayrollOperationsSummary = (enabled = true) =>
@@ -41,6 +43,24 @@ export const usePayrollPeriodOperations = (payPeriodId: string | null, enabled =
     queryFn: () => getPayrollPeriodOperations(payPeriodId!),
     enabled: enabled && Boolean(payPeriodId),
   });
+export const usePayrollPeriodEmployeeSelection = (payPeriodId: string | null, enabled = true) => {
+  const client = useQueryClient();
+  const query = useQuery({
+    queryKey: ["payroll", "period-employee-selection", payPeriodId],
+    queryFn: () => getPayrollPeriodEmployeeSelection(payPeriodId!),
+    enabled: enabled && Boolean(payPeriodId),
+  });
+  const update = useMutation({
+    mutationFn: (body: { employee_id: string; included: boolean; reason: string }) =>
+      updatePayrollPeriodEmployeeSelection(payPeriodId!, body),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["payroll", "period-employee-selection", payPeriodId] });
+      void client.invalidateQueries({ queryKey: ["payroll", "period-operations", payPeriodId] });
+      void client.invalidateQueries({ queryKey: ["payroll", "employee-source-register"] });
+    },
+  });
+  return { query, update };
+};
 export const usePayrollOperatingRegisters = (enabled = true) =>
   useQuery({ queryKey: ["payroll", "operating-registers"], queryFn: listPayrollOperatingRegisters, enabled });
 export const usePayrollPaperChecks = (enabled = true) =>

@@ -29,6 +29,7 @@ from .models import (
     PayrollPaymentExecutionRecord,
     PayrollPaymentReleaseRecord,
     PayrollPayStatementArtifactRecord,
+    PayrollPeriodEmployeeSelection,
     PayrollPayStatementRecord,
     PayrollRemittanceInstructionRecord,
     PayrollRemittanceObligationRecord,
@@ -167,6 +168,23 @@ class PayrollOperationsService:
             )[0]
             == "STATUS_AS_OF_UNAVAILABLE"
         )
+        selections = tuple(
+            (
+                await session.scalars(
+                    select(PayrollPeriodEmployeeSelection).where(
+                        PayrollPeriodEmployeeSelection.company_id == company_id,
+                        PayrollPeriodEmployeeSelection.pay_period_id == pay_period_id,
+                    )
+                )
+            ).all()
+        )
+        if selections:
+            included_ids = {
+                item.employee_id for item in selections if item.included
+            }
+            period_employees = tuple(
+                item for item in period_employees if item.id in included_ids
+            )
         employee_ids = tuple(item.id for item in period_employees)
         revisions = await self._current_revisions(
             session, company_id, employee_ids, period.period_start, period.period_end

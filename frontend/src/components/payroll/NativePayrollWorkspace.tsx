@@ -3,7 +3,7 @@ import { useState, type FormEvent } from "react";
 
 import { useHasPermission } from "../../auth";
 import { usePayrollRunActions } from "../../hooks/usePayroll";
-import type { PayrollOperatingRegister, PayrollPeriodEmployee, PayrollPeriodOperations } from "../../api/payroll";
+import type { PayrollOperatingRegister, PayrollPeriodEmployee, PayrollPeriodEmployeeSelectionResponse, PayrollPeriodOperations } from "../../api/payroll";
 import type { PayrollEmployeeSourceRegister } from "../../api/payroll";
 import { PayrollEmployeeRegister } from "./PayrollEmployeeRegister";
 import type { PayPeriod } from "../../api/timekeeping";
@@ -25,6 +25,8 @@ type Props = {
     pay_frequency: string;
   } | null;
   sourceRegister?: PayrollEmployeeSourceRegister;
+  employeeSelection?: PayrollPeriodEmployeeSelectionResponse;
+  onEmployeeSelectionChange?: (body: { employee_id: string; included: boolean; reason: string }) => void;
 };
 
 const money = (value: string | number | null | undefined) => value == null ? "—" : new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(Number(value));
@@ -130,10 +132,11 @@ function RunReview({ register, issuedPaperChecks = 0 }: { register: PayrollOpera
   );
 }
 
-export function NativePayrollWorkspace({ period, registers, payPeriods, selectedPayPeriodId, onSelectPayPeriod, historyReady = false, issuedPaperChecks = 0, suggestedPeriod = null, sourceRegister }: Props) {
+export function NativePayrollWorkspace({ period, registers, payPeriods, selectedPayPeriodId, onSelectPayPeriod, historyReady = false, issuedPaperChecks = 0, suggestedPeriod = null, sourceRegister, employeeSelection, onEmployeeSelectionChange }: Props) {
   const canAssemble = useHasPermission("COMPANY_PAYROLL_RUN_ASSEMBLE");
   const actions = usePayrollRunActions();
   const employees = (period?.employees ?? []).filter((employee) => employee.employment_eligible_as_of);
+  const includedEmployeeIds = employeeSelection?.employees.filter((employee) => employee.included).map((employee) => employee.employee_id) ?? undefined;
   const register = registers[0];
   const populationLoaded = Boolean(period && employees.length > 0);
   const attention = employees.filter((employee) => employee.exception_codes.length > 0 || employee.compensation_readiness !== "READY" || employee.withholding_readiness !== "READY");
@@ -156,11 +159,13 @@ export function NativePayrollWorkspace({ period, registers, payPeriods, selected
     });
   };
   return <div className="space-y-5" aria-label="This week's payroll workspace">
-    <PayrollEmployeeRegister register={sourceRegister} />
+    <PayrollEmployeeRegister register={sourceRegister} includedEmployeeIds={includedEmployeeIds} />
     <Card className="!border-2 !border-[#C01529]" id="lia-payroll-summary"><CardContent className="flex flex-wrap items-center justify-between gap-3 py-3"><p className="font-semibold">{liaMessage}</p>{attention.length > 0 && <Link className="font-semibold text-action-primary underline" to="#this-weeks-payroll">Review missing information</Link>}</CardContent></Card>
     <Card className="!border-2 !border-[#C01529]" id="this-weeks-payroll">
       <CardHeader><div className="flex flex-wrap items-center justify-between gap-3"><div><CardTitle>This Week&apos;s Payroll</CardTitle><CardDescription>Use the information already on file, fill only what is missing, then review every paycheck.</CardDescription></div><label className="text-sm font-semibold">Pay period<select aria-label="This week payroll period" className="ml-2 min-h-10 rounded-lg border border-stroke bg-surface px-2 font-normal" value={selectedPayPeriodId ?? ""} onChange={(event) => onSelectPayPeriod(event.target.value)}>{payPeriods.map((payPeriod) => <option key={payPeriod.id} value={payPeriod.id}>{payPeriod.period_start} – {payPeriod.period_end}</option>)}</select></label></div></CardHeader>
       <CardContent className="space-y-4">
+        {employeeSelection && <Card className="!border border-stroke"><CardHeader><CardTitle>Employees for this payroll</CardTitle><CardDescription>Choose Include or Exclude for this pay period. Excluding an employee changes this payroll only and preserves historical records and year-end reporting.</CardDescription></CardHeader><CardContent className="space-y-2"><div className="grid gap-2 sm:grid-cols-2">{employeeSelection.employees.map((employee) => <div className="flex items-center justify-between gap-3 rounded-lg border border-stroke px-3 py-2" key={employee.employee_id}><div><span className="font-semibold">{employee.employee_name}</span><span className="block text-xs text-content-muted">{employee.employee_number}</span></div><Button size="small" variant={employee.included ? "primary" : "outline"} disabled={!canAssemble} onClick={() => onEmployeeSelectionChange?.({ employee_id: employee.employee_id, included: !employee.included, reason: !employee.included ? "Included in current payroll cycle by payroll preparer." : "Excluded from current payroll cycle; preserve historical and year-end records." })}>{employee.included ? "Included" : "Excluded"}</Button></div>)}</div><p className="text-sm text-content-muted">Current cycle: {employeeSelection.included_count} registered employee{employeeSelection.included_count === 1 ? "" : "s"} included{employeeSelection.unregistered_current_roster.length ? ` plus ${employeeSelection.unregistered_current_roster.map((employee) => employee.display_name).join(", ")} awaiting onboarding` : ""}.</p></CardContent></Card>}
+        {(employeeSelection?.unregistered_current_roster ?? []).map((employee) => <Card className="!border border-stroke" key={employee.display_name}><CardHeader><CardTitle>{employee.display_name} needs employee setup</CardTitle><CardDescription>No existing employee record matched “{employee.display_name}”. No duplicate was created.</CardDescription></CardHeader><CardContent className="space-y-2"><p className="text-sm">Lianne must first add {employee.display_name} through the ordinary Employee onboarding form, then enter only the missing payroll information below.</p><ul className="list-disc pl-5 text-sm">{employee.missing_information.map((item) => <li key={item}>{item}</li>)}</ul><Link className="font-semibold text-action-primary underline" to={`/administration/identity-onboarding?name=${encodeURIComponent(employee.display_name)}`}>Open employee onboarding</Link></CardContent></Card>)}
         {!period && <Alert variant="warning" title={suggestedPeriod ? "No unpaid pay period is recorded" : "Pay period unavailable"}>
           {suggestedPeriod
             ? <>The next unpaid {suggestedPeriod.pay_frequency} period is {suggestedPeriod.period_start} – {suggestedPeriod.period_end}. Create it from the approved schedule before preparing the employee worksheet. <Link className="ml-1 font-semibold text-action-primary underline" to="#pay-periods">Create Pay Period</Link></>

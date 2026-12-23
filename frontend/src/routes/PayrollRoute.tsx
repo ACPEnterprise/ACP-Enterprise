@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent, type MouseEvent } from "react";
 import { useHasPermission } from "../auth";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 
-import { useAdministrativePayStatements, useComplianceSchemas, useHistoricalPayroll, usePayrollEmployeeSourceRegister, usePayrollOperatingRegisters, usePayrollOperationsSummary, usePayrollPaperChecks, usePayrollPeriodOperations, usePayrollPolicy, usePayrollReports, usePayrollRunActions } from "../hooks/usePayroll";
+import { useAdministrativePayStatements, useComplianceSchemas, useHistoricalPayroll, usePayrollEmployeeSourceRegister, usePayrollOperatingRegisters, usePayrollOperationsSummary, usePayrollPaperChecks, usePayrollPeriodEmployeeSelection, usePayrollPeriodOperations, usePayrollPolicy, usePayrollReports, usePayrollRunActions } from "../hooks/usePayroll";
 import { useCreatePayPeriod, useCurrentPayPeriod, usePayPeriods } from "../hooks/useWorkdayTime";
 import { Alert, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Spinner } from "../ui";
 import { PayrollEmployeeSetup } from "../components/payroll/PayrollEmployeeSetup";
@@ -176,6 +176,7 @@ export function PayrollRoute() {
       })()
     : null;
   const periodOperations = usePayrollPeriodOperations(effectivePayPeriodId, canRead && canReadTime);
+  const periodSelection = usePayrollPeriodEmployeeSelection(effectivePayPeriodId, canRead && canReadTime);
   const persistedPaperChecks = usePayrollPaperChecks(canReadPaperChecks);
   const administrativeStatements = useAdministrativePayStatements(canReadStatements);
   const runActions = usePayrollRunActions();
@@ -274,6 +275,8 @@ export function PayrollRoute() {
         issuedPaperChecks={(persistedPaperChecks.data ?? []).filter((check) => check.run_id === registers.data?.[0]?.run_id && ["issued", "reissued"].includes(check.lifecycle)).length}
         suggestedPeriod={suggestedPeriod}
         sourceRegister={sourceRegister.data}
+        employeeSelection={periodSelection.query.data}
+        onEmployeeSelectionChange={(body) => periodSelection.update.mutate(body)}
       />}
       {workspace === "employee" && setupEmployeeId && <PayrollEmployeeSetup employeeId={setupEmployeeId} payPeriodId={effectivePayPeriodId} />}
       {workspace === "administration" && <details className="mt-6" open={showAdministration || workspace === "administration"} onToggle={(event) => setShowAdministration(event.currentTarget.open)}>

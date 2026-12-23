@@ -31,6 +31,60 @@ def utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+class PayrollPeriodEmployeeSelection(Base):
+    """Explicit per-period Include/Exclude decisions.
+
+    This is population evidence only. It does not change Employee employment
+    status and therefore cannot erase historical or year-end obligations.
+    """
+
+    __tablename__ = "payroll_period_employee_selections"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "pay_period_id"],
+            ["timekeeping_pay_periods.company_id", "timekeeping_pay_periods.id"],
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "employee_id"],
+            ["employees.company_id", "employees.id"],
+            ondelete="RESTRICT",
+        ),
+        UniqueConstraint(
+            "company_id",
+            "pay_period_id",
+            "employee_id",
+            name="uq_payroll_period_employee_selection",
+        ),
+        Index(
+            "ix_payroll_period_employee_selection_period",
+            "company_id",
+            "pay_period_id",
+            "included",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), primary_key=True, default=uuid4
+    )
+    company_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    pay_period_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    employee_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    included: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    updated_by_user_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now
+    )
+
+
 class HistoricalPayrollIdentity(Base):
     """A source payroll identity that never grants operational access."""
 
