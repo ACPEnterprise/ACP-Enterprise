@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent, type MouseEvent } from "react";
 import { useHasPermission } from "../auth";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 
-import { useAdministrativePayStatements, useComplianceSchemas, useHistoricalPayroll, usePayrollOperatingRegisters, usePayrollOperationsSummary, usePayrollPaperChecks, usePayrollPeriodOperations, usePayrollPolicy, usePayrollReports, usePayrollRunActions } from "../hooks/usePayroll";
+import { useAdministrativePayStatements, useComplianceSchemas, useHistoricalPayroll, usePayrollEmployeeSourceRegister, usePayrollOperatingRegisters, usePayrollOperationsSummary, usePayrollPaperChecks, usePayrollPeriodOperations, usePayrollPolicy, usePayrollReports, usePayrollRunActions } from "../hooks/usePayroll";
 import { useCreatePayPeriod, useCurrentPayPeriod, usePayPeriods } from "../hooks/useWorkdayTime";
 import { Alert, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Spinner } from "../ui";
 import { PayrollEmployeeSetup } from "../components/payroll/PayrollEmployeeSetup";
@@ -130,6 +130,7 @@ export function PayrollRoute() {
   const canReadCutover = useHasPermission("COMPANY_PAYROLL_CUTOVER_READ");
   const operations = usePayrollOperationsSummary(canRead);
   const policy = usePayrollPolicy(canRead);
+  const sourceRegister = usePayrollEmployeeSourceRegister(canRead);
   const historicalPayroll = useHistoricalPayroll(canRead, historyOffset);
   const reports = usePayrollReports(canRead);
   const schemas = useComplianceSchemas(canRead);
@@ -272,6 +273,7 @@ export function PayrollRoute() {
         historyReady={value.history_ready}
         issuedPaperChecks={(persistedPaperChecks.data ?? []).filter((check) => check.run_id === registers.data?.[0]?.run_id && ["issued", "reissued"].includes(check.lifecycle)).length}
         suggestedPeriod={suggestedPeriod}
+        sourceRegister={sourceRegister.data}
       />}
       {workspace === "employee" && setupEmployeeId && <PayrollEmployeeSetup employeeId={setupEmployeeId} payPeriodId={effectivePayPeriodId} />}
       {workspace === "administration" && <details className="mt-6" open={showAdministration || workspace === "administration"} onToggle={(event) => setShowAdministration(event.currentTarget.open)}>
