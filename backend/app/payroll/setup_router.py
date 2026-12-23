@@ -642,7 +642,9 @@ async def update_pay_period_employee_selection(
 
 @router.get("/employee-source-register")
 async def employee_source_register(
-    context: SetupRead, session: Session
+    context: SetupRead,
+    session: Session,
+    pay_period_id: UUID | None = None,
 ) -> dict[str, object]:
     """Return a plain-language setup register for active Company employees."""
     employees = tuple(
@@ -658,6 +660,24 @@ async def employee_source_register(
             )
         ).all()
     )
+    if pay_period_id is not None:
+        period_selections = tuple(
+            (
+                await session.scalars(
+                    select(PayrollPeriodEmployeeSelection).where(
+                        PayrollPeriodEmployeeSelection.company_id == context.company.id,
+                        PayrollPeriodEmployeeSelection.pay_period_id == pay_period_id,
+                    )
+                )
+            ).all()
+        )
+        if period_selections:
+            included_ids = {
+                row.employee_id for row in period_selections if row.included
+            }
+            employees = tuple(
+                employee for employee in employees if employee.id in included_ids
+            )
     history_rows = tuple(
         (
             await session.scalars(

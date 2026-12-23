@@ -130,7 +130,6 @@ export function PayrollRoute() {
   const canReadCutover = useHasPermission("COMPANY_PAYROLL_CUTOVER_READ");
   const operations = usePayrollOperationsSummary(canRead);
   const policy = usePayrollPolicy(canRead);
-  const sourceRegister = usePayrollEmployeeSourceRegister(canRead);
   const historicalPayroll = useHistoricalPayroll(canRead, historyOffset);
   const reports = usePayrollReports(canRead);
   const schemas = useComplianceSchemas(canRead);
@@ -156,6 +155,7 @@ export function PayrollRoute() {
   const nextUnpaidPeriod = orderedPayPeriods.find((period) => !periodIsUsed(period, registers.data ?? [])) ?? null;
   const currentPeriodIsUsed = currentPeriod.data ? periodIsUsed(currentPeriod.data, registers.data ?? []) : false;
   const effectivePayPeriodId = selectedPayPeriodId || nextUnpaidPeriod?.id || (!currentPeriodIsUsed ? currentPeriod.data?.id : null) || null;
+  const sourceRegister = usePayrollEmployeeSourceRegister(canRead, effectivePayPeriodId);
   const approvedPolicyDefinition = policy.data?.policy?.definition ?? null;
   const payFrequency = typeof approvedPolicyDefinition?.pay_frequency === "string" ? approvedPolicyDefinition.pay_frequency : null;
   const latestPeriod = orderedPayPeriods.at(-1) ?? null;

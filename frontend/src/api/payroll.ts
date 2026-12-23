@@ -499,8 +499,10 @@ export async function getPayrollEmployeeSetup(employeeId: string): Promise<Payro
 export async function getPayrollEmployeeSourceEvidence(employeeId: string): Promise<PayrollEmployeeSourceEvidence> {
   return (await apiClient.get<PayrollEmployeeSourceEvidence>(`/api/v1/payroll/setup/employees/${employeeId}/source-evidence`)).data;
 }
-export async function getPayrollEmployeeSourceRegister(): Promise<PayrollEmployeeSourceRegister> {
-  return (await apiClient.get<PayrollEmployeeSourceRegister>("/api/v1/payroll/setup/employee-source-register")).data;
+export async function getPayrollEmployeeSourceRegister(payPeriodId?: string | null): Promise<PayrollEmployeeSourceRegister> {
+  return (await apiClient.get<PayrollEmployeeSourceRegister>("/api/v1/payroll/setup/employee-source-register", {
+    params: payPeriodId ? { pay_period_id: payPeriodId } : undefined,
+  })).data;
 }
 export async function getPayrollEmployeeReadiness(employeeId: string, payPeriodId: string): Promise<PayrollEmployeeReadiness> {
   return (

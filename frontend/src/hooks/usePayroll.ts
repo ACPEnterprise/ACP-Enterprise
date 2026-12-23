@@ -110,9 +110,9 @@ export function usePayrollEmployeeSetup(employeeId: string | null, payPeriodId: 
   };
 }
 
-export const usePayrollEmployeeSourceRegister = (enabled = true) =>
+export const usePayrollEmployeeSourceRegister = (enabled = true, payPeriodId: string | null = null) =>
   useQuery({
-    queryKey: ["payroll", "employee-source-register"],
-    queryFn: getPayrollEmployeeSourceRegister,
+    queryKey: ["payroll", "employee-source-register", payPeriodId],
+    queryFn: () => getPayrollEmployeeSourceRegister(payPeriodId),
     enabled,
   });
