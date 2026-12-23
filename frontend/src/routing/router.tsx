@@ -305,6 +305,20 @@ export const appRoutes: RouteObject[] = [
             }),
           },
           {
+            path: "payroll/history",
+            handle: payrollHandle,
+            lazy: async () => ({
+              Component: (await import("../routes/PayrollHistoryRoute")).PayrollHistoryRoute,
+            }),
+          },
+          {
+            path: "payroll/policy",
+            handle: payrollHandle,
+            lazy: async () => ({
+              Component: (await import("../routes/PayrollPolicyRoute")).PayrollPolicyRoute,
+            }),
+          },
+          {
             path: "payroll",
             handle: payrollHandle,
             lazy: async () => ({

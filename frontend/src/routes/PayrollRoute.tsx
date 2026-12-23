@@ -12,7 +12,6 @@ import { HistoricalPayrollImport } from "../components/payroll/HistoricalPayroll
 import { PayrollWorkflowPanel } from "../components/payroll/PayrollWorkflowPanel";
 import { NativePayrollWorkspace } from "../components/payroll/NativePayrollWorkspace";
 import { PayrollHomeWorkspace } from "../components/payroll/PayrollHomeWorkspace";
-import { PayrollHistoryWorkspace } from "../components/payroll/PayrollHistoryWorkspace";
 
 const label = (value: string | null | undefined) => (value ?? "Not available").replaceAll("_", " ").replaceAll(":", " · ");
 
@@ -57,7 +56,7 @@ const periodLength = (frequency: string) => ({ weekly: 7, biweekly: 14 }[frequen
 const periodIsUsed = (period: { period_start: string; period_end: string }, registers: Array<{ period_start: string; period_end: string }>) =>
   registers.some((register) => register.period_start === period.period_start && register.period_end === period.period_end);
 
-type PayrollWorkspace = "home" | "weekly" | "history" | "policy" | "employee" | "administration";
+type PayrollWorkspace = "home" | "weekly" | "employee" | "administration";
 
 const workspaceFor = (hash: string, employeeId: string | null): PayrollWorkspace => {
   if (employeeId) return "employee";
@@ -65,10 +64,6 @@ const workspaceFor = (hash: string, employeeId: string | null): PayrollWorkspace
     case "this-weeks-payroll":
     case "payroll-review":
       return "weekly";
-    case "historical-payroll":
-      return "history";
-    case "payroll-policy-setup":
-      return "policy";
     case "":
       return "home";
     default:
@@ -267,7 +262,7 @@ export function PayrollRoute() {
         <h1 className="text-2xl font-bold sm:text-3xl">Payroll</h1>
         {workspace !== "home" && <Link className="mt-2 inline-block font-semibold text-action-primary underline" to="/payroll">← Payroll home</Link>}
       </header>
-      {workspace === "home" && <PayrollHomeWorkspace attentionCount={attentionCount} historyReady={value.history_ready} populationLoaded={Boolean(periodOperations.data && periodOperations.data.employees.length > 0)} historyRecordCount={historicalPayroll.data?.total ?? null} />}
+      {workspace === "home" && <PayrollHomeWorkspace attentionCount={attentionCount} historyReady={value.history_ready} populationLoaded={Boolean(periodOperations.data && periodOperations.data.employees.length > 0)} />}
       {workspace === "weekly" && <NativePayrollWorkspace
         period={periodOperations.data}
         registers={registers.data ?? []}
@@ -278,8 +273,6 @@ export function PayrollRoute() {
         issuedPaperChecks={(persistedPaperChecks.data ?? []).filter((check) => check.run_id === registers.data?.[0]?.run_id && ["issued", "reissued"].includes(check.lifecycle)).length}
         suggestedPeriod={suggestedPeriod}
       />}
-      {workspace === "history" && <PayrollHistoryWorkspace data={historicalPayroll.data} isPending={historicalPayroll.isPending} isError={historicalPayroll.isError} canRecordPreviouslyPaid={canReadCutover} onPrevious={() => setHistoryOffset(Math.max(0, historyOffset - (historicalPayroll.data?.limit ?? 100)))} onNext={() => setHistoryOffset(historyOffset + (historicalPayroll.data?.limit ?? 100))} />}
-      {workspace === "policy" && <PayrollPolicySetup />}
       {workspace === "employee" && setupEmployeeId && <PayrollEmployeeSetup employeeId={setupEmployeeId} payPeriodId={effectivePayPeriodId} />}
       {workspace === "administration" && <details className="mt-6" open={showAdministration || workspace === "administration"} onToggle={(event) => setShowAdministration(event.currentTarget.open)}>
         <summary className="cursor-pointer text-sm font-semibold text-content-muted">Payroll records and administration</summary>

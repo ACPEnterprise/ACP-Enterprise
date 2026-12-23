@@ -13,6 +13,9 @@ def test_name_normalization_equates_source_and_native_formats() -> None:
     assert historical_migration.normalized_employee_name("  Hernández, Lianne ") == (
         "lianne hernandez"
     )
+    assert historical_migration._name_without_middle_initials("Donahue, Alex G") == (
+        "alex donahue"
+    )
 
 
 def _records() -> list[dict[str, object]]:

@@ -32,6 +32,10 @@ from app.payroll.models import (
 )
 from app.payroll.operations import PayrollOperationsService
 from app.payroll.permissions import PayrollPermission
+from app.payroll.historical_migration import (
+    _name_without_middle_initials,
+    normalized_employee_name,
+)
 from app.payroll.real_employee_readiness_wiring import (
     REFERENCE_VERSION,
     AssemblyEvidence,
@@ -53,6 +57,7 @@ from app.platform.permissions.dependencies import (
     require_permission,
 )
 from app.timekeeping.models import PayPeriod, PayrollTimeInputRecord
+from app.qbo_source.historical_archive import historical_employee_setup_evidence
 
 router = APIRouter(prefix="/api/v1/payroll/setup", tags=["Payroll Setup"])
 Session = Annotated[AsyncSession, Depends(get_database_session)]
@@ -359,6 +364,100 @@ async def employee_setup(
                 or settings.payroll_input_encryption_key_file
             )
         ),
+    }
+
+
+@router.get("/employees/{employee_id}/source-evidence")
+async def employee_source_evidence(
+    employee_id: UUID, context: SetupRead, session: Session
+) -> dict[str, object]:
+    """Show safe QBO setup values for review; never creates payroll authority."""
+    employee = await session.scalar(
+        select(Employee).where(
+            Employee.company_id == context.company.id, Employee.id == employee_id
+        )
+    )
+    if employee is None:
+        raise HTTPException(404, "Employee Payroll setup was not found.")
+    if not settings.qbo_manual_archive_root:
+        return {
+            "contract_version": "payroll.employee-source-evidence/v1",
+            "employee_id": str(employee.id),
+            "source_status": "unavailable",
+            "source_as_of": None,
+            "evidence": None,
+            "missing_fields": ["QuickBooks employee setup export"],
+            "approval_state": "not_approved",
+        }
+    try:
+        rows = historical_employee_setup_evidence(
+            root=Path(settings.qbo_manual_archive_root)
+        )
+    except Exception as error:
+        raise HTTPException(
+            503, "QuickBooks employee setup evidence is temporarily unavailable."
+        ) from error
+    exact_key = normalized_employee_name(employee.display_name)
+    short_key = _name_without_middle_initials(exact_key)
+    matches = [
+        row
+        for row in rows
+        if normalized_employee_name(row.get("source_name")) == exact_key
+        or _name_without_middle_initials(row.get("source_name")) == short_key
+    ]
+    if len(matches) != 1:
+        return {
+            "contract_version": "payroll.employee-source-evidence/v1",
+            "employee_id": str(employee.id),
+            "source_status": "unavailable",
+            "source_as_of": "2026-11-19",
+            "evidence": None,
+            "missing_fields": [
+                "unique QuickBooks employee match"
+                if not matches
+                else "unique QuickBooks employee match (duplicate source names)"
+            ],
+            "approval_state": "not_approved",
+        }
+    evidence = matches[0]
+    missing_fields: list[str] = []
+    if not evidence.get("compensation_type"):
+        missing_fields.append("compensation type and rate")
+    if not evidence.get("hire_date"):
+        missing_fields.append("hire date")
+    filing_status = str(evidence.get("w4_filing_status") or "")
+    if not filing_status or " or " in filing_status.casefold():
+        missing_fields.append("exact federal filing status")
+    missing_fields.extend(
+        (
+            "W-4 step 2, 3, and 4 elections",
+            "work and residence jurisdictions",
+            "approved hours and overtime for the selected period",
+            "verified opening year-to-date balances",
+            "effective date for the imported setup values",
+        )
+    )
+    return {
+        "contract_version": "payroll.employee-source-evidence/v1",
+        "employee_id": str(employee.id),
+        "source_status": "matched",
+        "source_as_of": evidence.get("source_as_of"),
+        "evidence": {
+            key: value
+            for key, value in evidence.items()
+            if key
+            not in {
+                "normalized_name",
+                "source_file_sha256",
+                "row_sha256",
+            }
+        },
+        "missing_fields": missing_fields,
+        "approval_state": "not_approved",
+        "limitations": [
+            "Source values are reviewable only until separately saved and approved.",
+            "The export does not establish current-period time, tax jurisdiction, or opening YTD authority.",
+        ],
     }
 
 

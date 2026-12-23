@@ -7,6 +7,7 @@ import {
   listPayrollReports,
   getPayrollPeriodOperations,
   getPayrollEmployeeReadiness, getPayrollEmployeeSetup, draftPayrollCompensation,
+  getPayrollEmployeeSourceEvidence,
   approvePayrollCompensation, approvePayrollInput,
   getPayrollPolicy, draftPayrollPolicy, approvePayrollPolicy,
   type CompensationDraft,
@@ -80,6 +81,7 @@ export function usePayrollEmployeeSetup(employeeId: string | null, payPeriodId: 
   const refresh = () => { void client.invalidateQueries({ queryKey: key }); void client.invalidateQueries({ queryKey: readinessKey }); void client.invalidateQueries({ queryKey: ["payroll"] }); };
   return {
     query: useQuery({ queryKey: key, queryFn: () => getPayrollEmployeeSetup(employeeId!), enabled: enabled && Boolean(employeeId) }),
+    sourceEvidence: useQuery({ queryKey: ["payroll", "employee-source-evidence", employeeId], queryFn: () => getPayrollEmployeeSourceEvidence(employeeId!), enabled: enabled && Boolean(employeeId) }),
     readiness: useQuery({ queryKey: readinessKey, queryFn: () => getPayrollEmployeeReadiness(employeeId!, payPeriodId!), enabled: enabled && Boolean(employeeId) && Boolean(payPeriodId) }),
     draftCompensation: useMutation({ mutationFn: (body: CompensationDraft) => draftPayrollCompensation(employeeId!, body), onSuccess: refresh }),
     approveCompensation: useMutation({ mutationFn: approvePayrollCompensation, onSuccess: refresh }),

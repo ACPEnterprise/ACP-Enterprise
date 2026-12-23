@@ -484,6 +484,105 @@ def historical_employee_evidence(*, root: Path) -> list[dict[str, object]]:
     return evidence
 
 
+def historical_employee_setup_evidence(*, root: Path) -> list[dict[str, object]]:
+    """Return safe, reviewable payroll setup evidence from the sealed QBO export.
+
+    This projection is intentionally not an authority.  It contains the
+    compensation and W-4 values that QBO reported, plus explicit limits for
+    values the export does not establish.  Sensitive identifiers, addresses,
+    payment account details, and SSNs are never returned.
+    """
+    root, _, _, inventory = _verified(root)
+    dataset = next(item for item in _DATASETS if item.key == "employees")
+    entry = next(item for item in inventory if item.get("name") == dataset.filename)
+
+    def value(values: Mapping[str, object], *aliases: str) -> object | None:
+        normalized = {
+            re.sub(r"[^a-z0-9]+", " ", str(key).casefold()).strip(): item
+            for key, item in values.items()
+        }
+        for alias in aliases:
+            candidate = normalized.get(alias)
+            if candidate not in {None, ""}:
+                return candidate
+        return None
+
+    def first_line(value: object | None) -> str | None:
+        text = str(value or "").strip()
+        if not text:
+            return None
+        return text.splitlines()[0].strip() or None
+
+    def section_value(text: object | None, label: str) -> str | None:
+        match = re.search(
+            rf"(?:^|\n)\s*{re.escape(label)}\s*:\s*(.+?)(?=\n\s*[^:\n]+\s*:|$)",
+            str(text or ""),
+            flags=re.IGNORECASE | re.DOTALL,
+        )
+        return re.sub(r"\s+", " ", match.group(1)).strip() if match else None
+
+    def money(text: str | None) -> str | None:
+        if not text:
+            return None
+        match = re.search(r"\$\s*([0-9,]+(?:\.[0-9]{1,2})?)", text)
+        if not match:
+            return None
+        return format(_decimal(match.group(1)), "f")
+
+    evidence: list[dict[str, object]] = []
+    for row_number, values in _xls_data_rows(root / "raw" / dataset.filename):
+        personal_info = value(values, "personal info")
+        raw_name = first_line(personal_info)
+        if raw_name is None:
+            continue
+        name = raw_name.lstrip("*").strip()
+        pay_info = str(value(values, "pay info") or "")
+        tax_info = str(value(values, "tax info") or "")
+        pay_type = section_value(pay_info, "pay type")
+        hourly_text = section_value(pay_info, "hourly rate")
+        salary_text = section_value(pay_info, "salary")
+        compensation_type = (
+            "commission_only"
+            if pay_type and "commission" in pay_type.casefold()
+            else "salaried"
+            if salary_text
+            else "hourly"
+            if hourly_text
+            else None
+        )
+        filing_status = section_value(tax_info, "fed")
+        dependent_amount = money(section_value(tax_info, "claim dependents amount"))
+        extra_withholding = money(section_value(tax_info, "extra withholding"))
+        deductions = section_value(pay_info, "deductions")
+        if deductions and deductions.casefold() == "none":
+            deductions = None
+        encoded = json.dumps(
+            values, sort_keys=True, separators=(",", ":"), default=str
+        ).encode()
+        normalized_name = re.sub(r"[^a-z0-9]+", " ", name.casefold()).strip()
+        evidence.append(
+            {
+                "source_name": name,
+                "normalized_name": normalized_name,
+                "hire_date": _source_date(value(values, "hire date", "hired date")),
+                "source_status": "inactive_marker" if raw_name.startswith("*") else "reported",
+                "compensation_type": compensation_type,
+                "hourly_rate": money(hourly_text),
+                "salary_amount": money(salary_text),
+                "salary_frequency": "annual" if salary_text and "/yr" in salary_text else None,
+                "w4_filing_status": filing_status,
+                "w4_dependents_amount": dependent_amount,
+                "w4_extra_withholding": extra_withholding,
+                "reported_deduction": deductions,
+                "source_file_sha256": str(entry["sha256"]),
+                "source_row_number": row_number,
+                "row_sha256": hashlib.sha256(encoded).hexdigest(),
+                "source_as_of": "2026-11-19",
+            }
+        )
+    return evidence
+
+
 def historical_2026_wage_control(*, root: Path) -> dict[str, object]:
     """Locate the reported 2026 wage control in the sealed P&L source.
 

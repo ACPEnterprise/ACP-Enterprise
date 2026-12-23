@@ -30,13 +30,17 @@ from app.payroll.accounting_posting import (
     PayrollAccountingPostingService,
     PayrollRecognitionEvent,
 )
-from app.payroll.calculation import PayrollGrossCalculationEngine
+from app.payroll.calculation import (
+    ApprovedAdditionalEarning,
+    PayrollGrossCalculationEngine,
+)
 from app.payroll.calculation_authority import (
     build_federal_authority_inputs,
     configured_input_cipher,
 )
 from app.payroll.calculation_inputs import resolve_tax_deduction_requirements
 from app.payroll.commands import DraftPayrollPolicy
+from app.payroll.commission_models import CommissionEarningAuthority
 from app.payroll.contracts import (
     CompanyPayrollPolicyDefinition,
     OvertimePolicy,
@@ -1253,6 +1257,29 @@ async def calculate_run(
             )
             from app.payroll.calculation_adapter import build_gross_inputs
 
+            commission_rows = tuple(
+                (
+                    await session.scalars(
+                        select(CommissionEarningAuthority).where(
+                            CommissionEarningAuthority.company_id == context.company.id,
+                            CommissionEarningAuthority.employee_id == member.employee_id,
+                            CommissionEarningAuthority.pay_period_id == period.id,
+                            CommissionEarningAuthority.status == "approved",
+                        )
+                    )
+                ).all()
+            )
+            additional_earnings = tuple(
+                ApprovedAdditionalEarning(
+                    earning_id=str(item.id),
+                    category="commission",
+                    amount=item.amount,
+                    currency=item.currency,
+                    evidence_digest=item.evidence_digest,
+                )
+                for item in commission_rows
+            )
+
             inputs = build_gross_inputs(
                 company_id=context.company.id,
                 employee_id=member.employee_id,
@@ -1276,6 +1303,7 @@ async def calculate_run(
                 time_input=time_input,
                 currency=run.currency,
                 calculated_at=datetime.now(timezone.utc),
+                additional_earnings=additional_earnings,
             )
             persisted_gross = await gross_service.persist_candidate(
                 session, context=context, candidate=candidate, commit=False
@@ -2091,6 +2119,18 @@ async def issue_paper_check(
     )
     if tax is None:
         raise HTTPException(409, "approved net-pay evidence is unavailable")
+    # Serialize issuance for this Company/run/Employee.  The idempotency key
+    # protects retries, while this lock also prevents two different requests
+    # from recording the same payable employee twice.
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:lock_key, 0))"),
+        {
+            "lock_key": (
+                f"payroll-paper-check:{context.company.id}:{run_id}:"
+                f"{payload.employee_id}"
+            )
+        },
+    )
     digest = canonical_digest(
         {
             "run_id": str(run_id),
@@ -2118,6 +2158,19 @@ async def issue_paper_check(
             "amount": str(existing.amount),
             "execution": "not_performed",
         }
+    active_check = await session.scalar(
+        select(PayrollPaperCheckEvidenceRecord).where(
+            PayrollPaperCheckEvidenceRecord.company_id == context.company.id,
+            PayrollPaperCheckEvidenceRecord.run_id == run_id,
+            PayrollPaperCheckEvidenceRecord.employee_id == payload.employee_id,
+            PayrollPaperCheckEvidenceRecord.lifecycle.in_(("issued", "reissued")),
+        )
+    )
+    if active_check is not None:
+        raise HTTPException(
+            409,
+            "A paper check is already recorded for this employee and pay period; void it before reissuing.",
+        )
     value = PayrollPaperCheckEvidenceRecord(
         company_id=context.company.id,
         run_id=run_id,

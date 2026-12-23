@@ -78,6 +78,24 @@ def normalized_employee_name(value: object) -> str:
     return _normalized_name(value)
 
 
+def _name_without_middle_initials(value: object) -> str:
+    """Return a conservative first/last-name key for unique middle initials.
+
+    QBO employee reports often include a middle initial while the native
+    Employee record does not. The key is used only alongside uniqueness and
+    employment checks; it never resolves two same-name Employees implicitly.
+    """
+    parts = _normalized_name(value).split()
+    if len(parts) < 3:
+        return " ".join(parts)
+    first = parts[0]
+    last = parts[-1]
+    middle = parts[1:-1]
+    if all(len(item) == 1 for item in middle):
+        return f"{first} {last}"
+    return " ".join(parts)
+
+
 def _digest(value: object) -> str:
     return hashlib.sha256(
         json.dumps(value, sort_keys=True, separators=(",", ":"), default=str).encode()
@@ -218,11 +236,16 @@ def build_plan(
         source_by_name.setdefault(source_name, set()).update(identifiers)
 
     by_name: dict[str, list[Employee]] = {}
+    by_name_without_middle_initials: dict[str, list[Employee]] = {}
     by_identifier: dict[str, list[Employee]] = {}
     for employee in employees:
         if _is_synthetic_employee(employee):
             continue
-        by_name.setdefault(_normalized_name(employee.display_name), []).append(employee)
+        normalized_employee = _normalized_name(employee.display_name)
+        by_name.setdefault(normalized_employee, []).append(employee)
+        by_name_without_middle_initials.setdefault(
+            _name_without_middle_initials(normalized_employee), []
+        ).append(employee)
         identifiers = {
             item
             for item in (
@@ -254,6 +277,10 @@ def build_plan(
     identity_by_name: dict[str, IdentityPlan] = {}
     for normalized, rows in sorted(grouped.items()):
         candidates = by_name.get(normalized, [])
+        if not candidates:
+            candidates = by_name_without_middle_initials.get(
+                _name_without_middle_initials(normalized), []
+            )
         identifier_candidates = {
             candidate.id: candidate
             for identifier in source_by_name.get(normalized, set())
