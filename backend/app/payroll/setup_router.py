@@ -539,6 +539,11 @@ async def employee_source_register(
             if source.get("compensation_type"):
                 available.append("QuickBooks compensation type and reported rate")
                 recovered.append("Compensation source value is ready to review")
+                if (
+                    source.get("compensation_type") == "salaried"
+                    and source.get("salary_frequency") != "weekly"
+                ):
+                    missing.append("weekly salary amount or approved annual-salary proration")
             else:
                 missing.append("hourly rate or salary and pay frequency")
             if source.get("w4_filing_status"):
@@ -556,6 +561,7 @@ async def employee_source_register(
                     "work and home tax locations",
                     "deduction and benefit elections",
                     "verified opening year-to-date balances",
+                    "effective date for imported setup values",
                     "approved regular and overtime hours for this period",
                     "commission and bonus amounts for this period, if earned",
                 )
