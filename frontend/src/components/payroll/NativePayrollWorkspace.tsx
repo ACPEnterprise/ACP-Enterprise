@@ -130,19 +130,19 @@ function RunReview({ register, issuedPaperChecks = 0 }: { register: PayrollOpera
 export function NativePayrollWorkspace({ period, registers, payPeriods, selectedPayPeriodId, onSelectPayPeriod, historyReady = false, issuedPaperChecks = 0, suggestedPeriod = null }: Props) {
   const canAssemble = useHasPermission("COMPANY_PAYROLL_RUN_ASSEMBLE");
   const actions = usePayrollRunActions();
-  const employees = period?.employees ?? [];
+  const employees = (period?.employees ?? []).filter((employee) => employee.employment_eligible_as_of);
   const register = registers[0];
   const populationLoaded = Boolean(period && employees.length > 0);
   const attention = employees.filter((employee) => employee.exception_codes.length > 0 || employee.compensation_readiness !== "READY" || employee.withholding_readiness !== "READY");
   const beaconMessage = !populationLoaded
-    ? "employee payroll population is unavailable"
+    ? "employee payroll information has not been loaded"
     : attention.length
       ? `${attention.length} employee${attention.length === 1 ? "" : "s"} need payroll information`
-      : "employee payroll information is verified complete";
+      : "employee payroll information is ready for review";
   const luminaryMessage = historyReady
     ? "history reconciled"
-    : "historical payroll is unavailable or still governed for recovery";
-  const liaMessage = `LIA | Beacon: ${beaconMessage} | Luminary: ${luminaryMessage}`;
+    : "historical payroll remains available for separate reconciliation";
+  const liaMessage = `Payroll assistant · ${beaconMessage} · ${luminaryMessage}`;
   const assemble = () => {
     if (!period || !selectedPayPeriodId) return;
     void actions.assemble.mutateAsync({
