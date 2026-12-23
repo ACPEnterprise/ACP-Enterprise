@@ -24,7 +24,9 @@ from app.payroll.contracts import (
     canonical_digest,
 )
 from app.payroll.models import (
+    CompanyPayrollPolicyVersion,
     EmployeeCompensationAuthorityVersion,
+    HistoricalPayrollIdentity,
     PayrollInputAuthorityVersion,
     PayrollProtectedInputEnvelope,
     PayrollRunMemberRecord,
@@ -458,6 +460,153 @@ async def employee_source_evidence(
             "Source values are reviewable only until separately saved and approved.",
             "The export does not establish current-period time, tax jurisdiction, or opening YTD authority.",
         ],
+    }
+
+
+@router.get("/employee-source-register")
+async def employee_source_register(
+    context: SetupRead, session: Session
+) -> dict[str, object]:
+    """Return a plain-language setup register for active Company employees."""
+    employees = tuple(
+        (
+            await session.scalars(
+                select(Employee)
+                .where(
+                    Employee.company_id == context.company.id,
+                    Employee.status == "active",
+                    Employee.archived_at.is_(None),
+                )
+                .order_by(Employee.display_name, Employee.employee_number)
+            )
+        ).all()
+    )
+    history_rows = tuple(
+        (
+            await session.scalars(
+                select(HistoricalPayrollIdentity).where(
+                    HistoricalPayrollIdentity.company_id == context.company.id,
+                    HistoricalPayrollIdentity.native_employee_id.in_(
+                        [employee.id for employee in employees]
+                    ),
+                )
+            )
+        ).all()
+        if employees
+        else ()
+    )
+    history_by_employee = {row.native_employee_id: row for row in history_rows}
+    approved_policy = await session.scalar(
+        select(CompanyPayrollPolicyVersion.id).where(
+            CompanyPayrollPolicyVersion.company_id == context.company.id,
+            CompanyPayrollPolicyVersion.lifecycle == "approved",
+        )
+    )
+    source_rows = (
+        historical_employee_setup_evidence(
+            root=Path(settings.qbo_manual_archive_root)
+        )
+        if settings.qbo_manual_archive_root
+        else []
+    )
+    register: list[dict[str, object]] = []
+    for employee in employees:
+        exact_key = normalized_employee_name(employee.display_name)
+        short_key = _name_without_middle_initials(exact_key)
+        matches = [
+            row
+            for row in source_rows
+            if normalized_employee_name(row.get("source_name")) == exact_key
+            or _name_without_middle_initials(row.get("source_name")) == short_key
+        ]
+        source = matches[0] if len(matches) == 1 else None
+        missing: list[str] = []
+        available: list[str] = []
+        recovered: list[str] = []
+        if source is None:
+            missing.extend(
+                (
+                    "hourly rate or salary and pay frequency",
+                    "federal W-4 filing status and elections",
+                    "work and home tax locations",
+                    "deduction and benefit elections",
+                    "verified opening year-to-date balances",
+                    "approved regular and overtime hours for this period",
+                    "commission and bonus amounts for this period, if earned",
+                )
+            )
+        else:
+            if source.get("compensation_type"):
+                available.append("QuickBooks compensation type and reported rate")
+                recovered.append("Compensation source value is ready to review")
+            else:
+                missing.append("hourly rate or salary and pay frequency")
+            if source.get("w4_filing_status"):
+                available.append("reported federal filing status")
+                recovered.append("Reported W-4 filing status is visible for review")
+                if " or " in str(source["w4_filing_status"]).casefold():
+                    missing.append("exact federal W-4 filing status")
+            else:
+                missing.append("federal W-4 filing status")
+            if source.get("w4_dependents_amount"):
+                available.append("reported dependents or credits amount")
+            missing.extend(
+                (
+                    "W-4 steps 2–4 elections",
+                    "work and home tax locations",
+                    "deduction and benefit elections",
+                    "verified opening year-to-date balances",
+                    "approved regular and overtime hours for this period",
+                    "commission and bonus amounts for this period, if earned",
+                )
+            )
+        history = history_by_employee.get(employee.id)
+        if history is not None:
+            available.append("709-check historical payroll association")
+            recovered.append(
+                f"{history.paycheck_count} historical checks · gross ${history.aggregate_gross_wages} · net ${history.aggregate_net_wages}"
+            )
+        else:
+            missing.append("historical payroll association, if applicable")
+        register.append(
+            {
+                "employee_id": str(employee.id),
+                "employee_number": employee.employee_number,
+                "employee_name": employee.display_name,
+                "source_status": "matched" if source is not None else "unavailable",
+                "source_as_of": source.get("source_as_of") if source else None,
+                "available_information": available,
+                "recovered_information": recovered,
+                "missing_information": list(dict.fromkeys(missing)),
+                "source_compensation": (
+                    {
+                        "type": source.get("compensation_type"),
+                        "hourly_rate": source.get("hourly_rate"),
+                        "salary_amount": source.get("salary_amount"),
+                        "salary_frequency": source.get("salary_frequency"),
+                    }
+                    if source
+                    else None
+                ),
+                "source_w4": (
+                    {
+                        "filing_status": source.get("w4_filing_status"),
+                        "dependents_amount": source.get("w4_dependents_amount"),
+                        "extra_withholding": source.get("w4_extra_withholding"),
+                    }
+                    if source
+                    else None
+                ),
+                "historical_paycheck_count": history.paycheck_count if history else 0,
+                "historical_identity_state": history.resolution_state if history else "UNAVAILABLE",
+            }
+        )
+    return {
+        "contract_version": "payroll.employee-setup-register/v1",
+        "employee_count": len(register),
+        "employees": register,
+        "policy_status": "approved" if approved_policy is not None else "missing",
+        "mutation_authority": "none",
     }
 
 

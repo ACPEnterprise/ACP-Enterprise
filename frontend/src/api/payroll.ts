@@ -227,6 +227,36 @@ export interface PayrollEmployeeSourceEvidence {
   limitations?: string[];
 }
 
+export interface PayrollEmployeeSourceRegister {
+  contract_version: string;
+  employee_count: number;
+  policy_status: "approved" | "missing";
+  mutation_authority: "none";
+  employees: Array<{
+    employee_id: string;
+    employee_number: string;
+    employee_name: string;
+    source_status: "matched" | "unavailable";
+    source_as_of: string | null;
+    available_information: string[];
+    recovered_information: string[];
+    missing_information: string[];
+    source_compensation: {
+      type: string | null;
+      hourly_rate: string | null;
+      salary_amount: string | null;
+      salary_frequency: string | null;
+    } | null;
+    source_w4: {
+      filing_status: string | null;
+      dependents_amount: string | null;
+      extra_withholding: string | null;
+    } | null;
+    historical_paycheck_count: number;
+    historical_identity_state: string;
+  }>;
+}
+
 export type CompensationDraft = {
   effective_start: string; effective_end?: string | null; compensation_type: "hourly" | "salaried";
   additional_earning_types?: Array<"commission" | "bonus">;
@@ -427,6 +457,9 @@ export async function getPayrollEmployeeSetup(employeeId: string): Promise<Payro
 }
 export async function getPayrollEmployeeSourceEvidence(employeeId: string): Promise<PayrollEmployeeSourceEvidence> {
   return (await apiClient.get<PayrollEmployeeSourceEvidence>(`/api/v1/payroll/setup/employees/${employeeId}/source-evidence`)).data;
+}
+export async function getPayrollEmployeeSourceRegister(): Promise<PayrollEmployeeSourceRegister> {
+  return (await apiClient.get<PayrollEmployeeSourceRegister>("/api/v1/payroll/setup/employee-source-register")).data;
 }
 export async function getPayrollEmployeeReadiness(employeeId: string, payPeriodId: string): Promise<PayrollEmployeeReadiness> {
   return (

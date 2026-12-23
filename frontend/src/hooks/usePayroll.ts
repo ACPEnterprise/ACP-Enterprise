@@ -8,6 +8,7 @@ import {
   getPayrollPeriodOperations,
   getPayrollEmployeeReadiness, getPayrollEmployeeSetup, draftPayrollCompensation,
   getPayrollEmployeeSourceEvidence,
+  getPayrollEmployeeSourceRegister,
   approvePayrollCompensation, approvePayrollInput,
   getPayrollPolicy, draftPayrollPolicy, approvePayrollPolicy,
   type CompensationDraft,
@@ -88,3 +89,10 @@ export function usePayrollEmployeeSetup(employeeId: string | null, payPeriodId: 
     approveInput: useMutation({ mutationFn: approvePayrollInput, onSuccess: refresh }),
   };
 }
+
+export const usePayrollEmployeeSourceRegister = (enabled = true) =>
+  useQuery({
+    queryKey: ["payroll", "employee-source-register"],
+    queryFn: getPayrollEmployeeSourceRegister,
+    enabled,
+  });

@@ -4,6 +4,8 @@ import { useState, type FormEvent } from "react";
 import { useHasPermission } from "../../auth";
 import { usePayrollRunActions } from "../../hooks/usePayroll";
 import type { PayrollOperatingRegister, PayrollPeriodEmployee, PayrollPeriodOperations } from "../../api/payroll";
+import type { PayrollEmployeeSourceRegister } from "../../api/payroll";
+import { PayrollEmployeeRegister } from "./PayrollEmployeeRegister";
 import type { PayPeriod } from "../../api/timekeeping";
 import { Alert, Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../ui";
 
@@ -22,6 +24,7 @@ type Props = {
     payday: string;
     pay_frequency: string;
   } | null;
+  sourceRegister?: PayrollEmployeeSourceRegister;
 };
 
 const money = (value: string | number | null | undefined) => value == null ? "—" : new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(Number(value));
@@ -127,7 +130,7 @@ function RunReview({ register, issuedPaperChecks = 0 }: { register: PayrollOpera
   );
 }
 
-export function NativePayrollWorkspace({ period, registers, payPeriods, selectedPayPeriodId, onSelectPayPeriod, historyReady = false, issuedPaperChecks = 0, suggestedPeriod = null }: Props) {
+export function NativePayrollWorkspace({ period, registers, payPeriods, selectedPayPeriodId, onSelectPayPeriod, historyReady = false, issuedPaperChecks = 0, suggestedPeriod = null, sourceRegister }: Props) {
   const canAssemble = useHasPermission("COMPANY_PAYROLL_RUN_ASSEMBLE");
   const actions = usePayrollRunActions();
   const employees = (period?.employees ?? []).filter((employee) => employee.employment_eligible_as_of);
@@ -153,6 +156,7 @@ export function NativePayrollWorkspace({ period, registers, payPeriods, selected
     });
   };
   return <div className="space-y-5" aria-label="This week's payroll workspace">
+    <PayrollEmployeeRegister register={sourceRegister} />
     <Card className="!border-2 !border-[#C01529]" id="lia-payroll-summary"><CardContent className="flex flex-wrap items-center justify-between gap-3 py-3"><p className="font-semibold">{liaMessage}</p>{attention.length > 0 && <Link className="font-semibold text-action-primary underline" to="#this-weeks-payroll">Review missing information</Link>}</CardContent></Card>
     <Card className="!border-2 !border-[#C01529]" id="this-weeks-payroll">
       <CardHeader><div className="flex flex-wrap items-center justify-between gap-3"><div><CardTitle>This Week&apos;s Payroll</CardTitle><CardDescription>Use the information already on file, fill only what is missing, then review every paycheck.</CardDescription></div><label className="text-sm font-semibold">Pay period<select aria-label="This week payroll period" className="ml-2 min-h-10 rounded-lg border border-stroke bg-surface px-2 font-normal" value={selectedPayPeriodId ?? ""} onChange={(event) => onSelectPayPeriod(event.target.value)}>{payPeriods.map((payPeriod) => <option key={payPeriod.id} value={payPeriod.id}>{payPeriod.period_start} – {payPeriod.period_end}</option>)}</select></label></div></CardHeader>
