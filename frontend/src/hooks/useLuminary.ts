@@ -3,6 +3,10 @@ import {
   analyzeLuminary,
   getLuminaryBriefing,
   getLuminaryOwnerEconomics,
+  approveLuminaryPlanning,
+  getLuminaryPlanning,
+  saveLuminaryPlanning,
+  type LuminaryPlanningRequest,
   getLuminarySourceReadiness,
 } from "../api/luminary";
 
@@ -53,5 +57,30 @@ export function useAnalyzeLuminary(start: string, end: string) {
     mutationFn: () => analyzeLuminary(start, end),
     onSuccess: (value) =>
       client.setQueryData(["luminary", "briefing", start, end], value),
+  });
+}
+
+export function useLuminaryPlanning(enabled = true) {
+  return useQuery({
+    queryKey: ["luminary", "planning", "current"],
+    queryFn: getLuminaryPlanning,
+    enabled,
+    retry: false,
+  });
+}
+
+export function useSaveLuminaryPlanning() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (request: LuminaryPlanningRequest) => saveLuminaryPlanning(request),
+    onSuccess: (value) => client.setQueryData(["luminary", "planning", "current"], value),
+  });
+}
+
+export function useApproveLuminaryPlanning() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (assessmentId: string) => approveLuminaryPlanning(assessmentId),
+    onSuccess: (value) => client.setQueryData(["luminary", "planning", "current"], value),
   });
 }

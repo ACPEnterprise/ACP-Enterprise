@@ -54,6 +54,7 @@ from .historical_archive import (
 )
 from .intuit import IntuitAuthenticationError, IntuitError, IntuitProtocolError
 from .manual_archive import (
+    manual_archive_authorized_for_company,
     manual_archive_available,
     manual_archive_readiness,
     project_manual_aged_receivables,
@@ -150,16 +151,12 @@ _SAFE_HEADERS = {
 
 
 def _manual_archive_authorized(authorization: AuthorizationContext) -> bool:
-    if not settings.qbo_manual_archive_root:
-        return False
-    if (
-        settings.qbo_production_acp_company_id
-        and settings.qbo_production_acp_company_id == authorization.company.id
-    ):
-        return True
-    return bool(
-        settings.qbo_manual_archive_company_code
-        and authorization.company.code == settings.qbo_manual_archive_company_code
+    return manual_archive_authorized_for_company(
+        company_id=authorization.company.id,
+        company_code=authorization.company.code,
+        manual_archive_root=settings.qbo_manual_archive_root,
+        production_company_id=settings.qbo_production_acp_company_id,
+        manual_archive_company_code=settings.qbo_manual_archive_company_code,
     )
 
 

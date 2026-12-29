@@ -446,3 +446,71 @@ export async function getLuminaryOwnerEconomics(
     })
   ).data;
 }
+
+export interface LuminaryPlanningAssessment {
+  assessment_id: string | null;
+  status: "candidate" | "draft" | "approved" | "superseded";
+  inputs: Record<string, string | null>;
+  results: Record<string, string | null>;
+  sensitivity: Array<{
+    efficiency_percent: number;
+    productive_hours: string;
+    required_revenue: string;
+    required_recovery_per_productive_hour: string;
+  }>;
+  source_candidate: {
+    available: boolean;
+    classification: string;
+    source?: string;
+    period?: { start: string; end: string };
+    basis?: string;
+    as_of?: string;
+    source_digest?: string;
+    reconciled_to_acp_accounting?: boolean;
+    message?: string;
+  };
+  source_basis: {
+    reporting_period: { start: string; end: string };
+    annualization_factor: string;
+    classification: string;
+    explanation: string;
+  };
+  recommendations: string[];
+  limitations: string[];
+  missing_owner_inputs: string[];
+  approved_policy?: {
+    assessment_id: string;
+    status: "approved";
+    inputs: Record<string, string | null>;
+  };
+}
+
+export interface LuminaryPlanningRequest {
+  desired_annual_owner_compensation: string;
+  desired_annual_net_profit: string;
+  technician_count: string;
+  paid_hours_per_technician: string;
+  efficiency_percent: string;
+  labor_recovery_rate?: string | null;
+  material_markup_percent?: string | null;
+}
+
+export async function getLuminaryPlanning() {
+  return (
+    await apiClient.get<LuminaryPlanningAssessment>("/api/v1/luminary/planning/current")
+  ).data;
+}
+
+export async function saveLuminaryPlanning(request: LuminaryPlanningRequest) {
+  return (
+    await apiClient.post<LuminaryPlanningAssessment>("/api/v1/luminary/planning", request)
+  ).data;
+}
+
+export async function approveLuminaryPlanning(assessmentId: string) {
+  return (
+    await apiClient.post<LuminaryPlanningAssessment>(
+      `/api/v1/luminary/planning/${assessmentId}/approve`,
+    )
+  ).data;
+}

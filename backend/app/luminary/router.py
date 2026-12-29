@@ -18,6 +18,12 @@ from app.platform.reliability.correlation import current_correlation_id
 from app.platform.reliability.failures import ClientRecovery, FailureCode, SafeFailure
 
 from .owner_economics import ScenarioAssumption, ScenarioKind
+from .planning import (
+    PlanningAssessmentRequest,
+    approve_assessment,
+    current_assessment,
+    save_assessment,
+)
 from .service import LuminaryNotFoundError, luminary_service
 
 router = APIRouter(prefix="/api/v1/luminary", tags=["Luminary"])
@@ -215,3 +221,46 @@ async def lia_briefing(
 ) -> dict[str, object]:
     """Stable, permission-aware evidence contract; LIA remains a separate product."""
     return await briefing(session, context, start, end)
+
+
+@router.get("/planning/current", response_model=dict[str, object])
+async def planning_current(
+    session: Session, context: Reader
+) -> dict[str, object]:
+    """Return the best available planning assessment before limitations."""
+    try:
+        return await current_assessment(session, context)
+    except Exception as error:
+        raise _luminary_http_error(error) from error
+
+
+@router.post("/planning", response_model=dict[str, object])
+async def planning_save(
+    request: PlanningAssessmentRequest,
+    session: Session,
+    context: Analyst,
+) -> dict[str, object]:
+    """Persist a preliminary assessment for owner review; no financial posting."""
+    try:
+        value = await save_assessment(session, context, request)
+        await session.commit()
+        return value
+    except Exception as error:
+        await session.rollback()
+        raise _luminary_http_error(error) from error
+
+
+@router.post("/planning/{assessment_id}/approve", response_model=dict[str, object])
+async def planning_approve(
+    assessment_id: UUID,
+    session: Session,
+    context: Analyst,
+) -> dict[str, object]:
+    """Approve advisory planning inputs for downstream estimates."""
+    try:
+        value = await approve_assessment(session, context, assessment_id)
+        await session.commit()
+        return value
+    except Exception as error:
+        await session.rollback()
+        raise _luminary_http_error(error) from error

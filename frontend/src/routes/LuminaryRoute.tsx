@@ -1,10 +1,12 @@
-import { useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { isAxiosError } from "axios";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { useHasPermission } from "../auth";
 import type {
   LuminaryFinding,
   LuminaryObservation,
+  LuminaryPlanningRequest,
+  LuminaryPlanningAssessment,
   SourceCompletenessEntry,
 } from "../api/luminary";
 import {
@@ -13,6 +15,7 @@ import {
   useLuminaryOwnerEconomics,
   useLuminarySourceReadiness,
 } from "../hooks/useLuminary";
+import * as luminaryHooks from "../hooks/useLuminary";
 import {
   Alert,
   Button,
@@ -21,6 +24,7 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
+  Field,
   Input,
   Spinner,
 } from "../ui";
@@ -215,6 +219,151 @@ function SourceMatrix({ sources }: { sources: SourceCompletenessEntry[] }) {
   );
 }
 
+const planningMoney = (value: string | null | undefined) =>
+  value == null
+    ? "Not available"
+    : new Intl.NumberFormat(undefined, { style: "currency", currency: "USD" }).format(Number(value));
+
+const optionalLuminaryHook = (name: string): unknown => {
+  try {
+    return (luminaryHooks as unknown as Record<string, unknown>)[name];
+  } catch {
+    return undefined;
+  }
+};
+
+function PlanningDashboard({ canRead, canAnalyze }: { canRead: boolean; canAnalyze: boolean }) {
+  // Older isolated route tests and embedded shells may intentionally mock only
+  // the read-only Luminary contract. Keep the advisory dashboard additive in
+  // those contexts rather than making the whole route fail to render.
+  const planningHook = optionalLuminaryHook("useLuminaryPlanning") as ((enabled: boolean) => { data?: LuminaryPlanningAssessment; isPending: boolean }) | undefined;
+  const saveHook = optionalLuminaryHook("useSaveLuminaryPlanning") as (() => { isPending: boolean; mutateAsync: (request: LuminaryPlanningRequest) => Promise<LuminaryPlanningAssessment> }) | undefined;
+  const approveHook = optionalLuminaryHook("useApproveLuminaryPlanning") as (() => { isPending: boolean; mutateAsync: (assessmentId: string) => Promise<LuminaryPlanningAssessment> }) | undefined;
+  const planning = planningHook
+    ? planningHook(canRead)
+    : { data: undefined, isPending: false };
+  const save = saveHook
+    ? saveHook()
+    : { isPending: false, mutateAsync: async () => { throw new Error("Planning save is unavailable"); } };
+  const approve = approveHook
+    ? approveHook()
+    : { isPending: false, mutateAsync: async (): Promise<LuminaryPlanningAssessment> => { throw new Error("Planning approval is unavailable"); } };
+  const [form, setForm] = useState<LuminaryPlanningRequest>({
+    desired_annual_owner_compensation: "0",
+    desired_annual_net_profit: "0",
+    technician_count: "1",
+    paid_hours_per_technician: "2080",
+    efficiency_percent: "70",
+    labor_recovery_rate: "",
+    material_markup_percent: "",
+  });
+  const [assessment, setAssessment] = useState<LuminaryPlanningAssessment | null>(null);
+  useEffect(() => {
+    if (!planning.data || assessment) return;
+    // The query is external state; initialize the editable form once it arrives.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setAssessment(planning.data);
+    const inputs = planning.data.inputs;
+    setForm((current) => ({
+      ...current,
+      desired_annual_owner_compensation: inputs.desired_annual_owner_compensation ?? current.desired_annual_owner_compensation,
+      desired_annual_net_profit: inputs.desired_annual_net_profit ?? current.desired_annual_net_profit,
+      technician_count: inputs.technician_count ?? current.technician_count,
+      paid_hours_per_technician: inputs.paid_hours_per_technician ?? current.paid_hours_per_technician,
+      efficiency_percent: inputs.efficiency_percent ?? current.efficiency_percent,
+      labor_recovery_rate: inputs.labor_recovery_rate ?? "",
+      material_markup_percent: inputs.material_markup_percent ?? "",
+    }));
+  }, [planning.data, assessment]);
+  const update = (key: keyof LuminaryPlanningRequest, value: string) =>
+    setForm((current) => ({ ...current, [key]: value }));
+  const runAssessment = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!canAnalyze) return;
+    const value = await save.mutateAsync({
+      ...form,
+      labor_recovery_rate: form.labor_recovery_rate || null,
+      material_markup_percent: form.material_markup_percent || null,
+    });
+    setAssessment(value);
+  };
+  const current = assessment ?? planning.data;
+  if (planning.isPending && !current) return <Spinner label="Preparing the financial assessment" />;
+  if (!current) return <Alert variant="warning">The financial assessment could not be prepared.</Alert>;
+  const results = current.results;
+  return (
+    <Card className="primary-work-panel">
+      <CardHeader>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <CardTitle>Financial assessment</CardTitle>
+            <CardDescription>
+              Best available planning view first. QuickBooks evidence is annualized for planning; owner decisions remain separate from accounting records.
+            </CardDescription>
+          </div>
+          <BadgeLike value={current.status === "approved" ? "Approved planning inputs" : "Preliminary planning view"} />
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-5">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {[
+            ["Annual revenue", results.revenue_annualized],
+            ["Annual operating cost", results.operating_cost_annualized],
+            ["Break-even revenue", results.break_even_revenue_annual],
+            ["Recovery per productive hour", results.required_recovery_per_productive_hour],
+            ["Material cost", results.material_cogs_annualized],
+            ["Labor cost", results.direct_labor_annualized],
+            ["Employer burden", results.employer_burden_annualized],
+            ["Current annual profitability", results.current_net_income_annualized],
+          ].map(([label, value]) => (
+            <div className="rounded-lg bg-surface-muted p-3" key={label}>
+              <p className="text-xs font-semibold uppercase tracking-wide text-content-muted">{label}</p>
+              <p className="mt-1 text-xl font-semibold">{planningMoney(value)}</p>
+            </div>
+          ))}
+        </div>
+        <form className="grid gap-4 md:grid-cols-2" onSubmit={runAssessment}>
+          <Field label="Desired annual owner compensation">
+            <Input type="number" min="0" step="0.01" value={form.desired_annual_owner_compensation} onChange={(event) => update("desired_annual_owner_compensation", event.target.value)} />
+          </Field>
+          <Field label="Desired annual net profit after compensation">
+            <Input type="number" min="0" step="0.01" value={form.desired_annual_net_profit} onChange={(event) => update("desired_annual_net_profit", event.target.value)} />
+          </Field>
+          <Field label="Technicians included in planning">
+            <Input type="number" min="0.1" step="0.1" value={form.technician_count} onChange={(event) => update("technician_count", event.target.value)} />
+          </Field>
+          <Field label="Paid hours per technician per year">
+            <Input type="number" min="1" step="1" value={form.paid_hours_per_technician} onChange={(event) => update("paid_hours_per_technician", event.target.value)} />
+          </Field>
+          <Field label="Billable efficiency planning assumption (%)">
+            <Input type="number" min="30" max="90" step="1" value={form.efficiency_percent} onChange={(event) => update("efficiency_percent", event.target.value)} />
+          </Field>
+          <Field label="Labor recovery rate (optional policy input)">
+            <Input type="number" min="0" step="0.01" placeholder="Review before approving" value={form.labor_recovery_rate ?? ""} onChange={(event) => update("labor_recovery_rate", event.target.value)} />
+          </Field>
+          <Field label="Material markup (%) (optional policy input)">
+            <Input type="number" min="0" step="0.01" placeholder="Review before approving" value={form.material_markup_percent ?? ""} onChange={(event) => update("material_markup_percent", event.target.value)} />
+          </Field>
+          <div className="flex items-end gap-3">
+            <Button type="submit" disabled={!canAnalyze || save.isPending} loading={save.isPending}>Save assessment</Button>
+            {current.assessment_id && current.status === "draft" ? <Button type="button" variant="secondary" disabled={!canAnalyze || approve.isPending} loading={approve.isPending} onClick={async () => setAssessment(await approve.mutateAsync(current.assessment_id!))}>Approve planning inputs</Button> : null}
+          </div>
+        </form>
+        <div>
+          <h3 className="font-semibold">Efficiency sensitivity</h3>
+          <p className="text-sm text-content-muted">Required revenue stays fixed; the recovery required from each productive hour changes with capacity.</p>
+          <div className="mt-2 overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr><th className="p-2">Efficiency</th><th className="p-2">Productive hours</th><th className="p-2">Required recovery/hour</th></tr></thead><tbody>{current.sensitivity.map((row) => <tr className="border-t border-stroke" key={row.efficiency_percent}><td className="p-2">{row.efficiency_percent}%</td><td className="p-2">{Number(row.productive_hours).toLocaleString()}</td><td className="p-2">{planningMoney(row.required_recovery_per_productive_hour)}</td></tr>)}</tbody></table></div>
+        </div>
+        <details className="text-sm text-content-muted"><summary className="cursor-pointer font-semibold">How this assessment can improve</summary><p className="mt-2">{current.source_basis.explanation}</p><ul className="mt-2 list-disc space-y-1 pl-5">{current.limitations.map((item) => <li key={item}>{item}</li>)}</ul><h4 className="mt-3 font-semibold text-content">Recommended next steps</h4><ul className="mt-2 list-disc space-y-1 pl-5">{current.recommendations.map((item) => <li key={item}>{item}</li>)}</ul></details>
+      </CardContent>
+    </Card>
+  );
+}
+
+function BadgeLike({ value }: { value: string }) {
+  return <span className="rounded-full bg-surface-muted px-2 py-1 text-xs font-semibold">{value}</span>;
+}
+
 export function LuminaryRoute() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -276,6 +425,7 @@ export function LuminaryRoute() {
           Ask LIA about this evidence
         </Button>
       </header>
+      <PlanningDashboard canRead={canRead} canAnalyze={canAnalyze} />
       <Card>
         <CardContent className="pt-6">
           <div

@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, cast
+from uuid import UUID
 from xml.etree import ElementTree
 from zipfile import ZipFile
 
@@ -29,6 +30,25 @@ def manual_archive_available(root: Path) -> bool:
     return (root / "custody-manifest.json").is_file() and (
         root / "raw" / "All County Plumbing and Leak_Account List.xlsx"
     ).is_file()
+
+
+def manual_archive_authorized_for_company(
+    *,
+    company_id: UUID,
+    company_code: str | None,
+    manual_archive_root: str | None,
+    production_company_id: UUID | None,
+    manual_archive_company_code: str | None,
+) -> bool:
+    """Apply the same company-bound custody gate used by QBO routes."""
+    if not manual_archive_root:
+        return False
+    if production_company_id and production_company_id == company_id:
+        return True
+    return bool(
+        manual_archive_company_code
+        and company_code == manual_archive_company_code
+    )
 
 
 def manual_archive_readiness(*, root: Path) -> dict[str, object]:

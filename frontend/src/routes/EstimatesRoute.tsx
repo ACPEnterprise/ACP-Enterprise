@@ -4,6 +4,7 @@ import { Link, useSearchParams } from "react-router";
 
 import { useAuth, useHasPermission } from "../auth";
 import { useEstimateLia } from "../hooks/useLia";
+import { useLuminaryPlanning } from "../hooks/useLuminary";
 import { useCustomerDetail, useCustomerSearch } from "../hooks/useCustomers";
 import { useEstimate, useEstimateMutations } from "../hooks/useEstimates";
 import { usePriceBook, usePriceBookMutations } from "../hooks/usePriceBook";
@@ -83,11 +84,34 @@ function customerName(customer: { display_name?: string; business_name?: string 
 
 type SearchItem = { id: string; name: string; description: string; unitPrice: string; unit: string; pricingMethod: "flat_rate" | "custom" };
 
+function proposalDraftLine(proposalLine: EstimateLiaProposal["lines"][number], policy?: { assessment_id: string | null; inputs: Record<string, string | null> }): DraftLine {
+  return {
+    key: crypto.randomUUID(),
+    title: proposalLine.title,
+    description: proposalLine.customer_description,
+    quantity: proposalLine.quantity,
+    unitPrice: "",
+    unit: "each",
+    pricingMethod: "custom",
+    pricingMode: "calculate",
+    materialCostTotal: proposalLine.material_cost_total ?? "",
+    materialMarkupPercent: policy?.inputs.material_markup_percent ?? "",
+    estimatedLaborHours: proposalLine.estimated_labor_hours ?? "",
+    laborRecoveryRate: policy?.inputs.labor_recovery_rate ?? "",
+    otherDirectCost: "",
+    pricingPolicyReference: policy?.assessment_id ?? "",
+    pricingStatus: "PENDING_PRICING",
+    proposalLineId: proposalLine.proposal_line_id,
+    source: "custom",
+  };
+}
+
 function EstimateHome({
   canReadCustomers,
   canReadPriceBook,
   branchId,
   onBuild,
+  onBuildWithLia,
   onChooseCustomer,
   onChoosePriceBook,
 }: {
@@ -95,6 +119,7 @@ function EstimateHome({
   canReadPriceBook: boolean;
   branchId: string;
   onBuild: () => void;
+  onBuildWithLia: (proposal: EstimateLiaProposal) => void;
   onChooseCustomer: (id: string) => void;
   onChoosePriceBook: (item: SearchItem) => void;
 }) {
@@ -132,7 +157,7 @@ function EstimateHome({
         </CardContent></Card>
         <Card className="primary-work-panel"><CardHeader><CardTitle>ASK LIA</CardTitle><CardDescription>Describe requested work in ordinary language. LIA helps clarify scope, materials, labor, and pricing evidence.</CardDescription></CardHeader><CardContent>
           <form className="space-y-3" onSubmit={ask}><Textarea aria-label="Ask LIA about requested work" value={liaQuestion} onChange={(event) => setLiaQuestion(event.target.value)} placeholder="Supply and replace a utility sink, faucet, and hot water line" /><Button type="submit" disabled={lia.isPending || !liaQuestion.trim()} loading={lia.isPending}>Ask LIA</Button></form>
-          {lia.data ? <div className="mt-4 space-y-2"><Alert variant="success" title="LIA estimate plan">{lia.data.interpretation}</Alert>{lia.data.lines.map((line) => <div className="rounded-lg border border-stroke p-3" key={line.proposal_line_id}><strong>{line.title}</strong><p className="text-sm text-content-muted">{line.customer_description}</p><Badge variant={line.pricing_status === "READY" ? "success" : "warning"}>{line.pricing_status === "READY" ? "Ready for pricing" : "Needs pricing inputs"}</Badge></div>)}</div> : null}
+          {lia.data ? <div className="mt-4 space-y-2"><Alert variant="success" title="LIA estimate plan">{lia.data.interpretation}</Alert>{lia.data.lines.map((line) => <div className="rounded-lg border border-stroke p-3" key={line.proposal_line_id}><strong>{line.title}</strong><p className="text-sm text-content-muted">{line.customer_description}</p><Badge variant={line.pricing_status === "READY" ? "success" : "warning"}>{line.pricing_status === "READY" ? "Ready for pricing" : "Needs pricing inputs"}</Badge></div>)}<Button type="button" variant="outline" onClick={() => onBuildWithLia(lia.data!)}>Build Estimate with these services</Button></div> : null}
         </CardContent></Card>
         <Card className="primary-work-panel"><CardHeader><CardTitle>Build Estimate</CardTitle><CardDescription>Start with a customer, a Price Book item, LIA guidance, or your own line items.</CardDescription></CardHeader><CardContent><Button fullWidth onClick={onBuild}>Build Estimate</Button><p className="mt-3 text-sm text-content-muted">Add, edit, and remove lines before saving the draft.</p></CardContent></Card>
       </div>
@@ -143,11 +168,13 @@ function EstimateHome({
 function EstimateWorkspace({
   initialCustomerId,
   initialLine,
+  initialLiaProposal,
   onBack,
   onSaved,
 }: {
   initialCustomerId: string;
   initialLine?: DraftLine;
+  initialLiaProposal?: EstimateLiaProposal;
   onBack: () => void;
   onSaved: (id: string) => void;
 }) {
@@ -155,6 +182,7 @@ function EstimateWorkspace({
   const canManage = useHasPermission("COMPANY_ESTIMATE_MANAGE");
   const canReadCustomers = useHasPermission("COMPANY_CUSTOMER_READ");
   const canReadPriceBook = useHasPermission("COMPANY_PRICE_BOOK_READ");
+  const canReadLuminary = useHasPermission("COMPANY_LUMINARY_READ");
   const branches = activeCompany?.branches ?? [];
   const automaticBranch = activeCompany?.default_branch_id ?? (branches.length === 1 ? branches[0].id : "");
   const [branchId, setBranchId] = useState(automaticBranch);
@@ -163,7 +191,10 @@ function EstimateWorkspace({
   const [customerQuery, setCustomerQuery] = useState("");
   const [priceBookInput, setPriceBookInput] = useState("");
   const [priceBookQuery, setPriceBookQuery] = useState("");
-  const [lines, setLines] = useState<DraftLine[]>(initialLine ? [initialLine] : []);
+  const [lines, setLines] = useState<DraftLine[]>(() => [
+    ...(initialLine ? [initialLine] : []),
+    ...(initialLiaProposal ? initialLiaProposal.lines.map((line) => proposalDraftLine(line)) : []),
+  ]);
   const [title, setTitle] = useState("");
   const [notes, setNotes] = useState("");
   const [terms, setTerms] = useState("");
@@ -171,7 +202,7 @@ function EstimateWorkspace({
   const [discountValue, setDiscountValue] = useState("");
   const [preview, setPreview] = useState(false);
   const [liaQuestion, setLiaQuestion] = useState("");
-  const [liaProposal, setLiaProposal] = useState<EstimateLiaProposal | null>(null);
+  const [liaProposal, setLiaProposal] = useState<EstimateLiaProposal | null>(initialLiaProposal ?? null);
   const [saveError, setSaveError] = useState("");
   const customers = useCustomerSearch({ query: customerQuery || undefined, sort_by: "display_name", sort_direction: "asc", record_state: "current", page: 1, page_size: 8 }, canReadCustomers && Boolean(customerQuery));
   const selectedCustomer = useCustomerDetail(customerId || null, canReadCustomers);
@@ -179,6 +210,13 @@ function EstimateWorkspace({
   const mutations = useEstimateMutations();
   const snapshots = usePriceBookMutations();
   const lia = useEstimateLia();
+  const planning = useLuminaryPlanning(canReadLuminary);
+  const approvedPlanningInputs = planning.data?.status === "approved"
+    ? planning.data.inputs
+    : planning.data?.approved_policy?.inputs;
+  const approvedPlanningId = planning.data?.status === "approved"
+    ? planning.data.assessment_id
+    : planning.data?.approved_policy?.assessment_id;
   const currentPriceFor = (itemId: string) => {
     const item = priceBook.data?.service_items.find((candidate) => candidate.id === itemId);
     return priceBook.data?.versions.find((version) => version.id === item?.current_version_id)?.unit_price ?? "0";
@@ -207,11 +245,11 @@ function EstimateWorkspace({
       pricingMethod: "custom",
       pricingMode: "calculate",
       materialCostTotal: proposalLine.material_cost_total ?? "",
-      materialMarkupPercent: "",
+      materialMarkupPercent: approvedPlanningInputs?.material_markup_percent ?? "",
       estimatedLaborHours: proposalLine.estimated_labor_hours ?? "",
-      laborRecoveryRate: "",
+      laborRecoveryRate: approvedPlanningInputs?.labor_recovery_rate ?? "",
       otherDirectCost: "",
-      pricingPolicyReference: "",
+      pricingPolicyReference: approvedPlanningId ?? "",
       pricingStatus: "PENDING_PRICING",
       proposalLineId: proposalLine.proposal_line_id,
       source: "custom",
@@ -305,9 +343,10 @@ export function EstimatesRoute() {
   const initialCustomerId = params.get("customerId") ?? "";
   const branchId = activeCompany?.default_branch_id ?? (activeCompany?.branches.length === 1 ? activeCompany.branches[0].id : "");
   const [initialLine, setInitialLine] = useState<DraftLine>();
+  const [initialLiaProposal, setInitialLiaProposal] = useState<EstimateLiaProposal>();
   const openHome = () => { setWorkspace(false); setParams({}); };
-  const openWorkspace = (line?: DraftLine, customerId = "") => { setInitialLine(line); setWorkspace(true); setParams({ workspace: "1", ...(customerId ? { customerId } : {}) }); };
+  const openWorkspace = (line?: DraftLine, customerId = "", proposal?: EstimateLiaProposal) => { setInitialLine(line); setInitialLiaProposal(proposal); setWorkspace(true); setParams({ workspace: "1", ...(customerId ? { customerId } : {}) }); };
   if (id) return <EstimateDetail id={id} onBack={openHome} />;
-  if (workspace) return <EstimateWorkspace initialCustomerId={initialCustomerId} initialLine={initialLine} onBack={openHome} onSaved={(estimateId) => setParams({ id: estimateId })} />;
-  return <EstimateHome canReadCustomers={canReadCustomers} canReadPriceBook={canReadPriceBook} branchId={branchId} onBuild={() => openWorkspace()} onChooseCustomer={(customerId) => openWorkspace(undefined, customerId)} onChoosePriceBook={(item) => openWorkspace({ key: crypto.randomUUID(), itemId: item.id, title: item.name, description: item.description, quantity: "1", unitPrice: item.unitPrice, unit: item.unit, pricingMethod: item.pricingMethod, source: "price_book" })} />;
+  if (workspace) return <EstimateWorkspace initialCustomerId={initialCustomerId} initialLine={initialLine} initialLiaProposal={initialLiaProposal} onBack={openHome} onSaved={(estimateId) => setParams({ id: estimateId })} />;
+  return <EstimateHome canReadCustomers={canReadCustomers} canReadPriceBook={canReadPriceBook} branchId={branchId} onBuild={() => openWorkspace()} onBuildWithLia={(proposal) => openWorkspace(undefined, "", proposal)} onChooseCustomer={(customerId) => openWorkspace(undefined, customerId)} onChoosePriceBook={(item) => openWorkspace({ key: crypto.randomUUID(), itemId: item.id, title: item.name, description: item.description, quantity: "1", unitPrice: item.unitPrice, unit: item.unit, pricingMethod: item.pricingMethod, source: "price_book" })} />;
 }
