@@ -140,10 +140,39 @@ export async function createCustomEstimateSnapshot(data: {
   currency: string;
   effective_at: string;
   idempotency_key: string;
+  pricing_method?: "enter" | "calculate";
+  material_cost_total?: string;
+  material_markup_percent?: string;
+  estimated_labor_hours?: string;
+  labor_recovery_rate?: string;
+  other_direct_cost?: string;
+  pricing_policy_reference?: string;
 }): Promise<PriceBookSnapshot> {
   return (
     await apiClient.post<PriceBookSnapshot>(`${path}/custom-estimate-snapshots`, data)
   ).data;
+}
+export async function calculateEstimatePricing(data: {
+  pricing_method: "enter" | "calculate";
+  selling_price?: string;
+  material_cost_total?: string;
+  material_markup_percent?: string;
+  estimated_labor_hours?: string;
+  labor_recovery_rate?: string;
+  other_direct_cost?: string;
+}) {
+  return (await apiClient.post(`${path}/pricing/calculate`, data)).data as {
+    pricing_method: "enter" | "calculate";
+    material_selling_price: string;
+    labor_recovery: string;
+    recommended_selling_price: string;
+    estimated_direct_cost: string;
+    gross_profit_before_unentered_labor_burden: string;
+    contribution_toward_overhead: string;
+    net_profit: string | null;
+    pricing_status: string;
+    limitations: string[];
+  };
 }
 export async function createCategory(data: {
   code: string;

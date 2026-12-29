@@ -1,0 +1,48 @@
+from decimal import Decimal
+
+import pytest
+
+from app.price_book.pricing import PricingCalculationRequest, calculate_pricing
+
+
+def test_calculate_pricing_matches_controlled_water_heater_inputs() -> None:
+    result = calculate_pricing(
+        PricingCalculationRequest(
+            pricing_method="calculate",
+            material_cost_total=Decimal(130),
+            material_markup_percent=Decimal(50),
+            estimated_labor_hours=Decimal(2),
+            labor_recovery_rate=Decimal(333),
+            other_direct_cost=Decimal(89),
+        )
+    )
+
+    assert result.material_selling_price == Decimal("195.00")
+    assert result.labor_recovery == Decimal("666.00")
+    assert result.recommended_selling_price == Decimal("950.00")
+    assert result.estimated_direct_cost == Decimal("219.00")
+    assert result.gross_profit_before_unentered_labor_burden == Decimal("731.00")
+    assert result.net_profit is None
+
+
+def test_entered_price_is_preserved_without_inventing_policy() -> None:
+    result = calculate_pricing(
+        PricingCalculationRequest(
+            pricing_method="enter",
+            selling_price=Decimal(425),
+            material_cost_total=Decimal(100),
+        )
+    )
+
+    assert result.recommended_selling_price == Decimal("425.00")
+    assert result.pricing_status == "ENTERED"
+
+
+def test_entered_price_requires_a_value() -> None:
+    with pytest.raises(ValueError, match="Enter a selling price"):
+        calculate_pricing(PricingCalculationRequest(pricing_method="enter"))
+
+
+def test_calculated_price_rejects_absent_cost_inputs() -> None:
+    with pytest.raises(ValueError, match="verified material, labor"):
+        calculate_pricing(PricingCalculationRequest(pricing_method="calculate"))

@@ -18,6 +18,10 @@ export function useAskLia() {
   return useMutation({ mutationFn: liaApi.askLia });
 }
 
+export function useEstimateLia() {
+  return useMutation({ mutationFn: liaApi.askEstimateLia });
+}
+
 export function useLiaFeedback() {
   return useMutation({ mutationFn: liaApi.submitLiaFeedback });
 }

@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database.session import get_database_session
 from app.employee_operations.permissions import EmployeeOperationsPermission
 from app.platform.permissions.authorization import AuthorizationContext
+from app.platform.permissions.codes import EstimatePermission
 from app.platform.permissions.dependencies import (
     ResolvedAuthorization,
     require_permission,
@@ -25,6 +26,11 @@ from .contracts import (
     LiaResponse,
 )
 from .employee_safe import employee_safe_lia_service
+from .estimating import (
+    EstimateAssistantRequest,
+    EstimateAssistantResponse,
+    build_estimate_assistance,
+)
 from .foundation import FoundationReadiness, foundation_readiness
 from .service import POLICY_VERSION, lia_service
 
@@ -37,6 +43,10 @@ EmployeeSafeLiaRead = Annotated[
 LiaReadContext = Annotated[
     AuthorizationContext,
     Depends(require_permission(EmployeeOperationsPermission.OWN_LIA_READ)),
+]
+EstimateManageContext = Annotated[
+    AuthorizationContext,
+    Depends(require_permission(EstimatePermission.MANAGE)),
 ]
 
 
@@ -130,6 +140,15 @@ async def ask(
     session: Session,
 ) -> LiaResponse:
     return await lia_service.ask(session, context=context, request=payload)
+
+
+@router.post("/estimate", response_model=EstimateAssistantResponse)
+async def estimate_assistance(
+    payload: EstimateAssistantRequest,
+    context: EstimateManageContext,
+    session: Session,
+) -> EstimateAssistantResponse:
+    return await build_estimate_assistance(session, context=context, request=payload)
 
 
 @router.post("/employee/ask", response_model=LiaResponse)

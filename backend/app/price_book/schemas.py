@@ -178,6 +178,13 @@ class CustomEstimateSnapshotRequest(PriceBookSchema):
     currency: str = Field(pattern=r"^[A-Z]{3}$")
     effective_at: datetime
     idempotency_key: str = Field(pattern=r"^[A-Za-z0-9._:-]{8,128}$")
+    pricing_method: str = Field(default="enter", pattern=r"^(enter|calculate)$")
+    material_cost_total: Decimal = Field(default=Decimal(0), ge=0)
+    material_markup_percent: Decimal = Field(default=Decimal(0), ge=0)
+    estimated_labor_hours: Decimal = Field(default=Decimal(0), ge=0)
+    labor_recovery_rate: Decimal = Field(default=Decimal(0), ge=0)
+    other_direct_cost: Decimal = Field(default=Decimal(0), ge=0)
+    pricing_policy_reference: str | None = Field(default=None, max_length=160)
 
 
 class OptionGroupCreate(PriceBookSchema):

@@ -153,6 +153,9 @@ export function usePriceBookMutations() {
     customSnapshot: useMutation({
       mutationFn: api.createCustomEstimateSnapshot,
     }),
+    pricing: useMutation({
+      mutationFn: api.calculateEstimatePricing,
+    }),
     adjustmentProposal: useMutation({
       mutationFn: api.createAdjustmentProposal,
       onSuccess: refresh,

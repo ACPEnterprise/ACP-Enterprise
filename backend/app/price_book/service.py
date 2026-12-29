@@ -1929,6 +1929,35 @@ class PriceBookService:
                     == payload.title.strip()
                     and existing.extended_amount == extended
                 )
+                existing_pricing = existing.snapshot_data.get("pricing")
+                requested_pricing = {
+                    "pricing_method": payload.pricing_method,
+                    "material_cost_total": str(payload.material_cost_total),
+                    "material_markup_percent": str(payload.material_markup_percent),
+                    "estimated_labor_hours": str(payload.estimated_labor_hours),
+                    "labor_recovery_rate": str(payload.labor_recovery_rate),
+                    "other_direct_cost": str(payload.other_direct_cost),
+                    "pricing_policy_reference": payload.pricing_policy_reference,
+                }
+                pricing_matches_existing = (
+                    existing_pricing == requested_pricing
+                    or (
+                        existing_pricing is None
+                        and requested_pricing
+                        == {
+                            "pricing_method": "enter",
+                            "material_cost_total": "0",
+                            "material_markup_percent": "0",
+                            "estimated_labor_hours": "0",
+                            "labor_recovery_rate": "0",
+                            "other_direct_cost": "0",
+                            "pricing_policy_reference": None,
+                        }
+                    )
+                )
+                request_matches_existing = (
+                    request_matches_existing and pricing_matches_existing
+                )
                 if not request_matches_existing:
                     raise PriceBookConflict(
                         "Idempotency key was already used for a different custom estimate request."
@@ -2010,6 +2039,15 @@ class PriceBookService:
                 "effective_at": payload.effective_at.isoformat(),
                 "custom_estimate": True,
                 "reusable_price_book_entry": False,
+                "pricing": {
+                    "pricing_method": payload.pricing_method,
+                    "material_cost_total": str(payload.material_cost_total),
+                    "material_markup_percent": str(payload.material_markup_percent),
+                    "estimated_labor_hours": str(payload.estimated_labor_hours),
+                    "labor_recovery_rate": str(payload.labor_recovery_rate),
+                    "other_direct_cost": str(payload.other_direct_cost),
+                    "pricing_policy_reference": payload.pricing_policy_reference,
+                },
             }
             digest = hashlib.sha256(
                 json.dumps(data, sort_keys=True, separators=(",", ":")).encode()

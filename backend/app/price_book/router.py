@@ -24,6 +24,11 @@ from .errors import (
     PriceBookNotFound,
     PriceBookValidation,
 )
+from .pricing import (
+    PricingCalculationRequest,
+    PricingCalculationResult,
+    calculate_pricing,
+)
 from .schemas import (
     ActivationReadinessItem,
     ActivationRequest,
@@ -83,6 +88,21 @@ FinanceApproveContext = Annotated[
     AuthorizationContext,
     Depends(require_permission(AccountingPermission.FINANCE_APPROVE)),
 ]
+
+
+@router.post("/pricing/calculate", response_model=PricingCalculationResult)
+async def calculate_estimate_pricing(
+    payload: PricingCalculationRequest,
+    context: EstimateManageContext,
+) -> PricingCalculationResult:
+    _ = context
+    try:
+        return calculate_pricing(payload)
+    except ValueError as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(error),
+        ) from error
 
 
 @router.get("/candidate-review", response_model=CandidateReviewPage)

@@ -55,6 +55,33 @@ export async function askLia(input: {
   return (await apiClient.post<LiaResponse>("/api/v1/lia/ask", input)).data;
 }
 
+export async function askEstimateLia(input: {
+  branch_id: string;
+  job_description: string;
+  conversation_id?: string;
+}): Promise<{
+  conversation_id: string;
+  interpretation: string;
+  lines: Array<{
+    proposal_line_id: string;
+    title: string;
+    customer_description: string;
+    quantity: string;
+    unit: string;
+    material_cost_total: string | null;
+    estimated_labor_hours: string | null;
+    missing_inputs: string[];
+    pricing_status: "READY" | "PENDING_PRICING";
+    matched_price_book_item_id: string | null;
+  }>;
+  questions: string[];
+  matched_price_book_items: Array<{ id: string; name: string; description: string }>;
+  provider: string;
+  limitations: string[];
+}> {
+  return (await apiClient.post("/api/v1/lia/estimate", input)).data;
+}
+
 export async function submitLiaFeedback(input: {
   request_id: string;
   rating: LiaFeedbackRating;
