@@ -275,6 +275,20 @@ export async function correctTimeEntry(revisionId: string, input: TimeCorrection
   )).data;
 }
 
+export async function recordManualTime(input: {
+  employee_id: string;
+  work_date: string;
+  timezone: string;
+  approved_duration_minutes: number;
+  reason: string;
+}): Promise<TimeEntry> {
+  return (await apiClient.post<TimeEntry>(
+    "/api/v1/timekeeping/entries/manual",
+    input,
+    { headers: { "Idempotency-Key": crypto.randomUUID() } },
+  )).data;
+}
+
 export async function submitTimeEntry(revisionId: string): Promise<TimeEntry> {
   return (await apiClient.post<TimeEntry>(
     `/api/v1/timekeeping/entries/${revisionId}/submit`,

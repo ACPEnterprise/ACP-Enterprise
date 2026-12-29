@@ -6,6 +6,7 @@ import {
   getAdminTimecardReview,
   approveTimeEntry,
   correctTimeEntry,
+  recordManualTime,
   getAdminTimecardOperations,
   getCurrentPayPeriod,
   getPayPeriods,
@@ -53,6 +54,14 @@ export function useTimeCorrection() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ revisionId, input }: { revisionId: string; input: TimeCorrectionInput }) => correctTimeEntry(revisionId, input),
+    onSettled: async () => refreshSupervisorTimeAuthority(client),
+  });
+}
+
+export function useManualTimeEntry() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: recordManualTime,
     onSettled: async () => refreshSupervisorTimeAuthority(client),
   });
 }
