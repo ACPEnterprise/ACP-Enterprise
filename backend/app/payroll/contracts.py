@@ -19,6 +19,8 @@ from app.timekeeping.contracts import (
 PAYROLL_POLICY_DEFINITION_VERSION = "payroll.company-policy.v1"
 COMPENSATION_AUTHORITY_DEFINITION_VERSION = "payroll.compensation-authority.v1"
 PAYROLL_ADMISSION_DEFINITION_VERSION = "payroll.calculation-admission.v1"
+PAYROLL_RUN_APPROVAL_MODE_SEPARATE = "separate_authorized_approver"
+PAYROLL_RUN_APPROVAL_MODE_SINGLE = "single_authorized_user"
 
 
 def _fixed_decimal(value: Decimal, places: str) -> str:
@@ -363,9 +365,10 @@ class CompanyPayrollPolicyDefinition:
     cutoff_rule: str
     required_time_approvals: int
     compensation_authority_required: bool
+    payroll_run_approval_mode: str = PAYROLL_RUN_APPROVAL_MODE_SEPARATE
 
     def canonical_content(self) -> dict[str, object]:
-        return {
+        content = {
             "definition_version": PAYROLL_POLICY_DEFINITION_VERSION,
             "pay_frequency": self.pay_frequency,
             "schedule_definition_id": self.schedule_definition_id,
@@ -386,6 +389,11 @@ class CompanyPayrollPolicyDefinition:
             "required_time_approvals": self.required_time_approvals,
             "compensation_authority_required": self.compensation_authority_required,
         }
+        # Existing approved policies predate this setting. Keep their signed
+        # digests stable while signing an explicit single-user choice.
+        if self.payroll_run_approval_mode != PAYROLL_RUN_APPROVAL_MODE_SEPARATE:
+            content["payroll_run_approval_mode"] = self.payroll_run_approval_mode
+        return content
 
     def validate(self) -> None:
         if not self.pay_frequency or not self.schedule_definition_id:
@@ -405,6 +413,11 @@ class CompanyPayrollPolicyDefinition:
             raise PayrollAuthorityError(
                 "rounding increment and rule must be configured together"
             )
+        if self.payroll_run_approval_mode not in {
+            PAYROLL_RUN_APPROVAL_MODE_SEPARATE,
+            PAYROLL_RUN_APPROVAL_MODE_SINGLE,
+        }:
+            raise PayrollAuthorityError("payroll run approval mode is not supported")
         if self.overtime is not None:
             self.overtime.validate()
 

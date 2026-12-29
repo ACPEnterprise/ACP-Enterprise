@@ -500,6 +500,10 @@ class PayrollPolicyInput(BaseModel):
     cutoff_rule: str = Field(min_length=1)
     required_time_approvals: int = Field(ge=1)
     compensation_authority_required: bool = True
+    payroll_run_approval_mode: str = Field(
+        default="separate_authorized_approver",
+        pattern="^(single_authorized_user|separate_authorized_approver)$",
+    )
     decision_evidence_digest: str | None = None
     audit_reason: str = Field(min_length=1, max_length=500)
     supersedes_policy_id: UUID | None = None
@@ -546,6 +550,7 @@ def _policy_definition(payload: PayrollPolicyInput) -> CompanyPayrollPolicyDefin
         cutoff_rule=payload.cutoff_rule,
         required_time_approvals=payload.required_time_approvals,
         compensation_authority_required=payload.compensation_authority_required,
+        payroll_run_approval_mode=payload.payroll_run_approval_mode,
     )
 
 

@@ -756,6 +756,9 @@ class PayrollAuthorityService:
             compensation_authority_required=bool(
                 value["compensation_authority_required"]
             ),
+            payroll_run_approval_mode=str(
+                value.get("payroll_run_approval_mode", "separate_authorized_approver")
+            ),
         )
         result.validate()
         return result

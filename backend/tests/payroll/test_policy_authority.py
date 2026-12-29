@@ -13,11 +13,14 @@ from app.customers.models import Customer, ServiceLocation  # noqa: F401
 from app.events.models import BusinessEvent
 from app.payroll.commands import DraftCompensationAuthority, DraftPayrollPolicy
 from app.payroll.contracts import (
+    PAYROLL_RUN_APPROVAL_MODE_SEPARATE,
+    PAYROLL_RUN_APPROVAL_MODE_SINGLE,
     ApprovedCompensationAuthority,
     CompanyPayrollPolicyDefinition,
     CompensationType,
     OvertimePolicy,
     PayrollAdmissionState,
+    PayrollAuthorityError,
     PayrollAuthorizationError,
     PayrollConflictError,
     SalariedTimeRequirement,
@@ -142,7 +145,11 @@ async def payroll_database() -> AsyncIterator[
         await engine.dispose()
 
 
-def policy_definition(*, schedule_version: int = 1) -> CompanyPayrollPolicyDefinition:
+def policy_definition(
+    *,
+    schedule_version: int = 1,
+    payroll_run_approval_mode: str = PAYROLL_RUN_APPROVAL_MODE_SEPARATE,
+) -> CompanyPayrollPolicyDefinition:
     return CompanyPayrollPolicyDefinition(
         pay_frequency="synthetic_weekly",
         schedule_definition_id="synthetic.weekly-held-back",
@@ -172,7 +179,30 @@ def policy_definition(*, schedule_version: int = 1) -> CompanyPayrollPolicyDefin
         cutoff_rule="explicit_period_finalization_required",
         required_time_approvals=1,
         compensation_authority_required=True,
+        payroll_run_approval_mode=payroll_run_approval_mode,
     )
+
+
+def test_payroll_approval_mode_is_backward_compatible_and_signed_when_changed():
+    legacy = policy_definition()
+    assert "payroll_run_approval_mode" not in legacy.canonical_content()
+
+    single_user = policy_definition(
+        payroll_run_approval_mode=PAYROLL_RUN_APPROVAL_MODE_SINGLE
+    )
+    assert (
+        single_user.canonical_content()["payroll_run_approval_mode"]
+        == PAYROLL_RUN_APPROVAL_MODE_SINGLE
+    )
+    assert canonical_digest(single_user.canonical_content()) != canonical_digest(
+        legacy.canonical_content()
+    )
+
+    with pytest.raises(PayrollAuthorityError, match="approval mode is not supported"):
+        replace(
+            legacy,
+            payroll_run_approval_mode="unsupported",
+        ).validate()
 
 
 def approved_time_snapshot(*, company_id: UUID, employee_id: UUID, minutes: int):

@@ -20,7 +20,12 @@ from app.platform.audit.service import AuditEntry, AuditService, audit_service
 from app.platform.permissions.authorization import AuthorizationContext
 from app.timekeeping.models import PayPeriod
 
-from .contracts import PayrollAuthorizationError, PayrollConflictError, canonical_digest
+from .contracts import (
+    PAYROLL_RUN_APPROVAL_MODE_SINGLE,
+    PayrollAuthorizationError,
+    PayrollConflictError,
+    canonical_digest,
+)
 from .models import (
     PayrollGrossCalculationResultRecord,
     PayrollRunMemberRecord,
@@ -29,6 +34,7 @@ from .models import (
     PayrollTaxDeductionResultRecord,
 )
 from .permissions import PayrollPermission
+from .service import PayrollAuthorityService
 from .tax_authority import TaxDeductionAdmissionResult, TaxDeductionAdmissionState
 
 PAYROLL_RUN_ASSEMBLY_VERSION = "payroll.run-assembly.v1"
@@ -543,7 +549,27 @@ class PayrollRunService:
             raise PayrollConflictError(
                 "accepted Payroll review evidence is required for approval"
             )
-        if accepted_reviewer_id == context.user.id:
+        period = await session.scalar(
+            select(PayPeriod).where(
+                PayPeriod.id == value.pay_period_id,
+                PayPeriod.company_id == context.company.id,
+            )
+        )
+        policy = (
+            await PayrollAuthorityService().resolve_policy(
+                session,
+                company_id=context.company.id,
+                as_of_date=period.period_start,
+            )
+            if period is not None
+            else None
+        )
+        single_user_approval = bool(
+            policy is not None
+            and policy.definition.payroll_run_approval_mode
+            == PAYROLL_RUN_APPROVAL_MODE_SINGLE
+        )
+        if accepted_reviewer_id == context.user.id and not single_user_approval:
             raise PayrollConflictError(
                 "Payroll approval requires a separate authorized approver"
             )
