@@ -1,14 +1,13 @@
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import axios from "axios";
 import { Link, useSearchParams } from "react-router";
+
 import { useAuth, useHasPermission } from "../auth";
+import { useAskLia } from "../hooks/useLia";
 import { useCustomerDetail, useCustomerSearch } from "../hooks/useCustomers";
-import {
-  useEstimate,
-  useEstimateMutations,
-  useEstimates,
-} from "../hooks/useEstimates";
+import { useEstimate, useEstimateMutations } from "../hooks/useEstimates";
 import { usePriceBook, usePriceBookMutations } from "../hooks/usePriceBook";
+import { EstimateDecisionControls } from "../components/estimates/EstimateDecisionControls";
 import {
   Alert,
   Badge,
@@ -20,1101 +19,223 @@ import {
   CardTitle,
   Field,
   Input,
-  Select,
   Spinner,
+  Textarea,
 } from "../ui";
-import { EstimateDecisionControls } from "../components/estimates/EstimateDecisionControls";
-import { customerReturnPath } from "../routing/paths";
 
-function money(value: string, currency = "USD") {
-  return new Intl.NumberFormat(undefined, {
-    style: "currency",
-    currency,
-  }).format(Number(value));
+function money(value: string | number, currency = "USD") {
+  return new Intl.NumberFormat(undefined, { style: "currency", currency }).format(Number(value));
 }
 
-function estimateRecoveryMessage(error: unknown) {
+type DraftLine = {
+  key: string;
+  itemId?: string;
+  title: string;
+  description: string;
+  quantity: string;
+  unitPrice: string;
+  unit: string;
+  pricingMethod?: "flat_rate" | "custom";
+  source: "price_book" | "custom";
+};
+
+function recoveryMessage(error: unknown) {
   if (axios.isAxiosError(error)) {
-    const recovery = (
-      error.response?.data as { detail?: { recovery?: string } }
-    )?.detail?.recovery;
-    if (recovery === "RETRY_AFTER_REFRESH")
-      return "Estimate authority changed. Refresh before continuing.";
-    if (recovery === "USER_CORRECTION_REQUIRED")
-      return "Estimate evidence requires correction. Review the retained proposal inputs.";
-    if (recovery === "OWNER_ADMIN_ACTION_REQUIRED")
-      return "The Estimate requires owner or administrator action before continuing.";
-    if (recovery === "TEMPORARILY_UNAVAILABLE")
-      return "Estimates are temporarily unavailable. Your proposal inputs were retained.";
+    const recovery = (error.response?.data as { detail?: { recovery?: string } })?.detail?.recovery;
+    if (recovery === "RETRY_AFTER_REFRESH") return "Estimate authority changed. Refresh and try again.";
+    if (recovery === "USER_CORRECTION_REQUIRED") return "Review the highlighted estimate information and try again.";
+    if (recovery === "OWNER_ADMIN_ACTION_REQUIRED") return "An owner or administrator must approve this estimate action.";
   }
-  return "The Estimate was not created. Review authoritative state before retrying.";
+  return "The estimate was not saved. Your work remains on screen.";
+}
+
+function customerName(customer: { display_name?: string; business_name?: string | null }) {
+  return customer.display_name || customer.business_name || "Unnamed customer";
+}
+
+type SearchItem = { id: string; name: string; description: string; unitPrice: string; unit: string; pricingMethod: "flat_rate" | "custom" };
+
+function EstimateHome({
+  canReadCustomers,
+  canReadPriceBook,
+  branchId,
+  onBuild,
+  onChooseCustomer,
+  onChoosePriceBook,
+}: {
+  canReadCustomers: boolean;
+  canReadPriceBook: boolean;
+  branchId: string;
+  onBuild: () => void;
+  onChooseCustomer: (id: string) => void;
+  onChoosePriceBook: (item: SearchItem) => void;
+}) {
+  const [customerInput, setCustomerInput] = useState("");
+  const [customerQuery, setCustomerQuery] = useState("");
+  const [priceBookInput, setPriceBookInput] = useState("");
+  const [priceBookQuery, setPriceBookQuery] = useState("");
+  const [liaQuestion, setLiaQuestion] = useState("");
+  const lia = useAskLia();
+  const customers = useCustomerSearch({ query: customerQuery || undefined, sort_by: "display_name", sort_direction: "asc", record_state: "current", page: 1, page_size: 8 }, canReadCustomers && Boolean(customerQuery));
+  const priceBook = usePriceBook(branchId || undefined, canReadPriceBook && Boolean(branchId) && Boolean(priceBookQuery), { search: priceBookQuery || undefined, itemStatus: "active", sellableOnly: true, limit: 12 });
+  const services = priceBook.data?.service_items.filter((item) => item.current_version_id) ?? [];
+  const currentPrice = (itemId: string) => {
+    const item = priceBook.data?.service_items.find((candidate) => candidate.id === itemId);
+    return priceBook.data?.versions.find((version) => version.id === item?.current_version_id)?.unit_price ?? "0";
+  };
+  const ask = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!liaQuestion.trim()) return;
+    await lia.mutateAsync({ question: `Help me prepare an estimate for this requested work: ${liaQuestion.trim()}`, context: { domain: "estimates", topic_domains: ["estimates", "price-book", "jobs"] } });
+  };
+  return (
+    <div className="mx-auto max-w-6xl space-y-6 pb-12">
+      <header><p className="text-sm font-semibold text-action-primary">Sales</p><h1 className="mt-1 text-2xl font-bold sm:text-3xl">Estimates</h1><p className="mt-2 text-content-muted">Find the customer, choose the work, and prepare a clear customer estimate.</p></header>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card className="primary-work-panel"><CardHeader><CardTitle>Search Customer</CardTitle><CardDescription>Find a customer by name, phone, email, or address.</CardDescription></CardHeader><CardContent>
+          <form className="flex gap-2" onSubmit={(event) => { event.preventDefault(); setCustomerQuery(customerInput.trim()); }}><Input aria-label="Search Customer" value={customerInput} onChange={(event) => setCustomerInput(event.target.value)} placeholder="Customer name or phone" disabled={!canReadCustomers} /><Button type="submit" disabled={!canReadCustomers || !customerInput.trim()}>Search</Button></form>
+          {customers.data?.items.length ? <div className="mt-3 space-y-2">{customers.data.items.map((customer) => <button className="block w-full rounded-lg border border-stroke p-3 text-left hover:border-action-primary" type="button" key={customer.id} onClick={() => onChooseCustomer(customer.id)}><span className="font-semibold">{customerName(customer)}</span><span className="ml-2 text-sm text-content-muted">{customer.primary_phone || customer.email || ""}</span></button>)}</div> : null}
+          {customerQuery && !customers.isPending && customers.data && !customers.data.items.length ? <p className="mt-3 text-sm text-content-muted">No matching customer found.</p> : null}<Link className="mt-3 inline-block text-sm text-action-primary hover:underline" to="/customers?create=1">Add New Customer</Link>
+        </CardContent></Card>
+        <Card className="primary-work-panel"><CardHeader><CardTitle>Search Price Book</CardTitle><CardDescription>Find approved services and materials without browsing the whole catalog.</CardDescription></CardHeader><CardContent>
+          <form className="flex gap-2" onSubmit={(event) => { event.preventDefault(); setPriceBookQuery(priceBookInput.trim()); }}><Input aria-label="Search Price Book" value={priceBookInput} onChange={(event) => setPriceBookInput(event.target.value)} placeholder="Sink, faucet, repair, material" disabled={!canReadPriceBook || !branchId} /><Button type="submit" disabled={!canReadPriceBook || !branchId || !priceBookInput.trim()}>Search</Button></form>
+          {services.length ? <div className="mt-3 space-y-2">{services.slice(0, 6).map((item) => <button className="block w-full rounded-lg border border-stroke p-3 text-left hover:border-action-primary" type="button" key={item.id} onClick={() => onChoosePriceBook({ id: item.id, name: item.name, description: item.customer_description, unitPrice: currentPrice(item.id), unit: item.unit_of_measure, pricingMethod: item.pricing_method })}><span className="font-semibold">{item.name}</span><span className="ml-2 text-sm text-content-muted">{item.item_type} · {money(currentPrice(item.id))}</span></button>)}</div> : null}
+          {priceBookQuery && !priceBook.isPending && !services.length ? <p className="mt-3 text-sm text-content-muted">No matching approved Price Book item found.</p> : null}
+        </CardContent></Card>
+        <Card className="primary-work-panel"><CardHeader><CardTitle>ASK LIA</CardTitle><CardDescription>Describe requested work in ordinary language. LIA helps clarify scope, materials, labor, and pricing evidence.</CardDescription></CardHeader><CardContent>
+          <form className="space-y-3" onSubmit={ask}><Textarea aria-label="Ask LIA about requested work" value={liaQuestion} onChange={(event) => setLiaQuestion(event.target.value)} placeholder="Supply and replace a utility sink, faucet, and hot water line" /><Button type="submit" disabled={lia.isPending || !liaQuestion.trim()} loading={lia.isPending}>Ask LIA</Button></form>
+          {lia.data ? <Alert className="mt-4" variant={lia.data.classification === "KNOWN" || lia.data.classification === "DERIVED" ? "success" : "warning"} title="LIA guidance">{lia.data.answer}</Alert> : null}
+        </CardContent></Card>
+        <Card className="primary-work-panel"><CardHeader><CardTitle>Build Estimate</CardTitle><CardDescription>Start with a customer, a Price Book item, LIA guidance, or your own line items.</CardDescription></CardHeader><CardContent><Button fullWidth onClick={onBuild}>Build Estimate</Button><p className="mt-3 text-sm text-content-muted">Add, edit, and remove lines before saving the draft.</p></CardContent></Card>
+      </div>
+    </div>
+  );
+}
+
+function EstimateWorkspace({
+  initialCustomerId,
+  initialLine,
+  onBack,
+  onSaved,
+}: {
+  initialCustomerId: string;
+  initialLine?: DraftLine;
+  onBack: () => void;
+  onSaved: (id: string) => void;
+}) {
+  const { activeCompany } = useAuth();
+  const canManage = useHasPermission("COMPANY_ESTIMATE_MANAGE");
+  const canReadCustomers = useHasPermission("COMPANY_CUSTOMER_READ");
+  const canReadPriceBook = useHasPermission("COMPANY_PRICE_BOOK_READ");
+  const branches = activeCompany?.branches ?? [];
+  const automaticBranch = activeCompany?.default_branch_id ?? (branches.length === 1 ? branches[0].id : "");
+  const [branchId, setBranchId] = useState(automaticBranch);
+  const [customerId, setCustomerId] = useState(initialCustomerId);
+  const [customerInput, setCustomerInput] = useState("");
+  const [customerQuery, setCustomerQuery] = useState("");
+  const [priceBookInput, setPriceBookInput] = useState("");
+  const [priceBookQuery, setPriceBookQuery] = useState("");
+  const [lines, setLines] = useState<DraftLine[]>(initialLine ? [initialLine] : []);
+  const [title, setTitle] = useState("");
+  const [notes, setNotes] = useState("");
+  const [terms, setTerms] = useState("");
+  const [discountType, setDiscountType] = useState<"" | "fixed" | "percentage">("");
+  const [discountValue, setDiscountValue] = useState("");
+  const [preview, setPreview] = useState(false);
+  const [liaQuestion, setLiaQuestion] = useState("");
+  const [liaAnswer, setLiaAnswer] = useState("");
+  const [saveError, setSaveError] = useState("");
+  const customers = useCustomerSearch({ query: customerQuery || undefined, sort_by: "display_name", sort_direction: "asc", record_state: "current", page: 1, page_size: 8 }, canReadCustomers && Boolean(customerQuery));
+  const selectedCustomer = useCustomerDetail(customerId || null, canReadCustomers);
+  const priceBook = usePriceBook(branchId || undefined, canReadPriceBook && Boolean(branchId) && Boolean(priceBookQuery), { search: priceBookQuery || undefined, itemStatus: "active", sellableOnly: true, limit: 12 });
+  const mutations = useEstimateMutations();
+  const snapshots = usePriceBookMutations();
+  const lia = useAskLia();
+  const currentPriceFor = (itemId: string) => {
+    const item = priceBook.data?.service_items.find((candidate) => candidate.id === itemId);
+    return priceBook.data?.versions.find((version) => version.id === item?.current_version_id)?.unit_price ?? "0";
+  };
+  const addItem = (item: SearchItem) => {
+    setLines((current) => [...current, { key: crypto.randomUUID(), itemId: item.id, title: item.name, description: item.description, quantity: "1", unitPrice: item.unitPrice, unit: item.unit, pricingMethod: item.pricingMethod, source: "price_book" }]);
+    setPriceBookInput("");
+    setPriceBookQuery("");
+  };
+  const updateLine = (key: string, patch: Partial<DraftLine>) => setLines((current) => current.map((line) => line.key === key ? { ...line, ...patch } : line));
+  const ask = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!liaQuestion.trim()) return;
+    const result = await lia.mutateAsync({ question: `We are preparing an estimate. Help with scope, materials, labor and pricing evidence for: ${liaQuestion.trim()}`, context: { domain: "estimates", topic_domains: ["estimates", "price-book", "jobs", "business-economics"] } });
+    setLiaAnswer(result.answer);
+  };
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setSaveError("");
+    if (!branchId || !customerId || !lines.length) { setSaveError("Select a customer, branch, and at least one line item."); return; }
+    try {
+      const createdSnapshots = await Promise.all(lines.map((line) => line.itemId
+        ? snapshots.snapshot.mutateAsync({ itemId: line.itemId, data: { branch_id: branchId, quantity: line.quantity, currency: "USD", effective_at: new Date().toISOString(), idempotency_key: `estimate-${crypto.randomUUID()}`, custom_unit_price: line.pricingMethod === "custom" ? line.unitPrice : undefined, custom_price_reason: line.pricingMethod === "custom" ? "Customer estimate workspace price" : undefined } })
+        : snapshots.customSnapshot.mutateAsync({ branch_id: branchId, title: line.title, description: line.description || line.title, quantity: line.quantity, unit_price: line.unitPrice, currency: "USD", effective_at: new Date().toISOString(), idempotency_key: `custom-estimate-${crypto.randomUUID()}` })));
+      const created = await mutations.create.mutateAsync({ branch_id: branchId, customer_id: customerId, service_location_id: selectedCustomer.data?.properties.find((location) => location.is_primary)?.id, proposal_title: title.trim() || lines[0].title, customer_message: notes.trim() || undefined, terms: terms.trim() || undefined, lines: lines.map((line, index) => ({ snapshot_id: createdSnapshots[index].id, title: line.title, description: line.description || undefined })), discount_type: discountType || undefined, discount_value: discountValue || undefined });
+      onSaved(created.id);
+    } catch (error) { setSaveError(recoveryMessage(error)); }
+  };
+  const subtotal = useMemo(() => lines.reduce((total, line) => total + Number(line.quantity || 0) * Number(line.unitPrice || 0), 0), [lines]);
+  const discount = discountType === "percentage" ? subtotal * Number(discountValue || 0) / 100 : Number(discountValue || 0);
+  return (
+    <div className="mx-auto max-w-7xl space-y-5 pb-12">
+      <div className="flex flex-wrap items-center justify-between gap-3"><div><button className="text-sm text-action-primary hover:underline" type="button" onClick={onBack}>← Back to Estimates</button><h1 className="mt-2 text-2xl font-bold">Build Estimate</h1><p className="mt-1 text-content-muted">Prepare the customer-facing estimate while LIA stays beside you.</p></div><Button variant="outline" onClick={() => setPreview((value) => !value)}>{preview ? "Close Preview" : "Preview Estimate"}</Button></div>
+      {!branchId && branches.length > 1 ? <Card><CardContent><Field label="Branch"><select className="w-full rounded-lg border border-stroke bg-surface p-3" aria-label="Estimate branch" value={branchId} onChange={(event) => setBranchId(event.target.value)}><option value="">Select branch</option>{branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select></Field></CardContent></Card> : null}
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_23rem]">
+        <form className="space-y-5" onSubmit={(event) => void submit(event)}>
+          <Card className="primary-work-panel"><CardHeader><CardTitle>Customer and location</CardTitle><CardDescription>{selectedCustomer.data ? customerName(selectedCustomer.data) : "Search and select the customer for this estimate."}</CardDescription></CardHeader><CardContent className="space-y-3">
+            <div className="flex gap-2"><Input aria-label="Find customer in estimate" value={customerInput} onChange={(event) => setCustomerInput(event.target.value)} placeholder="Search customer" /><Button type="button" onClick={() => setCustomerQuery(customerInput.trim())} disabled={!customerInput.trim()}>Search</Button></div>
+            {customers.data?.items.length ? <div className="grid gap-2 sm:grid-cols-2">{customers.data.items.map((customer) => <button className="rounded-lg border border-stroke p-3 text-left hover:border-action-primary" type="button" key={customer.id} onClick={() => { setCustomerId(customer.id); setCustomerQuery(""); }}>{customerName(customer)}<span className="block text-sm text-content-muted">{customer.primary_phone || customer.email || ""}</span></button>)}</div> : null}
+            {selectedCustomer.data?.properties.length ? <Field label="Service location"><select className="w-full rounded-lg border border-stroke bg-surface p-3" aria-label="Estimate service location" defaultValue={selectedCustomer.data.properties.find((location) => location.is_primary)?.id ?? ""}><option value="">Primary location</option>{selectedCustomer.data.properties.map((location) => <option key={location.id} value={location.id}>{location.address_line_1}, {location.city}</option>)}</select></Field> : null}
+          </CardContent></Card>
+          <Card className="primary-work-panel"><CardHeader><CardTitle>Estimate details</CardTitle><CardDescription>Add approved services or a custom line for review.</CardDescription></CardHeader><CardContent className="space-y-4">
+            <Field label="Estimate title"><Input aria-label="Estimate title" value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Defaults to the first line item" /></Field>
+            <div className="flex gap-2"><Input aria-label="Search Price Book in estimate" value={priceBookInput} onChange={(event) => setPriceBookInput(event.target.value)} placeholder="Search services and materials" /><Button type="button" onClick={() => setPriceBookQuery(priceBookInput.trim())} disabled={!priceBookInput.trim() || !branchId}>Search</Button></div>
+            {priceBook.data?.service_items.filter((item) => item.current_version_id).slice(0, 8).map((item) => <button className="mr-2 mb-2 rounded-full border border-stroke px-3 py-2 text-left text-sm hover:border-action-primary" type="button" key={item.id} onClick={() => addItem({ id: item.id, name: item.name, description: item.customer_description, unitPrice: currentPriceFor(item.id), unit: item.unit_of_measure, pricingMethod: item.pricing_method })}>{item.name} · {money(currentPriceFor(item.id))}</button>)}
+            {!lines.length ? <p className="rounded-lg border border-dashed border-stroke p-4 text-sm text-content-muted">No line items yet. Search the Price Book, ask LIA, or add a custom line.</p> : null}
+            {lines.map((line, index) => <div className="rounded-lg border-2 border-[#D62828] bg-surface-subtle p-4" key={line.key}><div className="mb-3 flex items-center justify-between gap-2"><Badge variant={line.source === "price_book" ? "success" : "warning"}>{line.source === "price_book" ? "Price Book" : "Custom line"}</Badge><Button type="button" variant="ghost" onClick={() => setLines((current) => current.filter((candidate) => candidate.key !== line.key))}>Remove</Button></div><div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_7rem_9rem]"><Field label={`Line ${index + 1} description`}><Input aria-label={`Line ${index + 1} title`} value={line.title} onChange={(event) => updateLine(line.key, { title: event.target.value })} /></Field><Field label="Quantity"><Input aria-label={`Line ${index + 1} quantity`} type="number" min="0.01" step="0.01" value={line.quantity} onChange={(event) => updateLine(line.key, { quantity: event.target.value })} /></Field><Field label="Unit price"><Input aria-label={`Line ${index + 1} unit price`} type="number" min="0" step="0.01" value={line.unitPrice} onChange={(event) => updateLine(line.key, { unitPrice: event.target.value })} /></Field></div><Field className="mt-3" label="Customer-facing description"><Textarea aria-label={`Line ${index + 1} customer description`} value={line.description} onChange={(event) => updateLine(line.key, { description: event.target.value })} /></Field></div>)}
+            <Button type="button" variant="outline" onClick={() => setLines((current) => [...current, { key: crypto.randomUUID(), title: "", description: "", quantity: "1", unitPrice: "0", unit: "each", source: "custom" }])}>Add Line Item</Button>
+          </CardContent></Card>
+          <Card><CardHeader><CardTitle>Customer presentation</CardTitle><CardDescription>These notes appear on the customer-facing estimate.</CardDescription></CardHeader><CardContent className="grid gap-3"><Field label="Notes"><Textarea aria-label="Customer-facing notes" value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Problem and proposed solution" /></Field><Field label="Terms"><Textarea aria-label="Estimate terms" value={terms} onChange={(event) => setTerms(event.target.value)} placeholder="Optional terms" /></Field><div className="grid gap-3 sm:grid-cols-2"><Field label="Discount"><select className="w-full rounded-lg border border-stroke bg-surface p-3" aria-label="Discount type" value={discountType} onChange={(event) => setDiscountType(event.target.value as typeof discountType)}><option value="">No discount</option><option value="fixed">Fixed amount</option><option value="percentage">Percentage</option></select></Field><Field label="Discount amount"><Input aria-label="Discount value" type="number" min="0" step="0.01" value={discountValue} onChange={(event) => setDiscountValue(event.target.value)} disabled={!discountType} /></Field></div></CardContent></Card>
+          {saveError ? <Alert variant="danger">{saveError}</Alert> : null}<div className="flex flex-wrap gap-3"><Button type="submit" disabled={!canManage || mutations.create.isPending || snapshots.snapshot.isPending || snapshots.customSnapshot.isPending || !lines.length} loading={mutations.create.isPending || snapshots.snapshot.isPending || snapshots.customSnapshot.isPending}>Save Draft</Button><Button type="button" variant="outline" onClick={() => setPreview(true)} disabled={!lines.length}>Preview Estimate</Button></div>
+        </form>
+        <aside className="space-y-5"><Card className="primary-work-panel xl:sticky xl:top-5"><CardHeader><CardTitle>ASK LIA</CardTitle><CardDescription>LIA stays with the estimate and does not send or save anything without your approval.</CardDescription></CardHeader><CardContent><form className="space-y-3" onSubmit={ask}><Textarea aria-label="Ask LIA in estimate workspace" value={liaQuestion} onChange={(event) => setLiaQuestion(event.target.value)} placeholder="What materials and labor should I include?" /><Button type="submit" disabled={lia.isPending || !liaQuestion.trim()} loading={lia.isPending}>Ask LIA</Button></form>{liaAnswer ? <Alert className="mt-4" variant="warning" title="LIA guidance">{liaAnswer}</Alert> : null}<Button className="mt-3" type="button" variant="outline" onClick={() => setLines((current) => [...current, { key: crypto.randomUUID(), title: liaQuestion || "Custom work", description: liaAnswer || liaQuestion, quantity: "1", unitPrice: "0", unit: "each", source: "custom" }])}>Add LIA line to estimate</Button></CardContent></Card></aside>
+      </div>
+      {preview ? <Card className="primary-work-panel"><CardHeader><CardTitle>Customer estimate preview</CardTitle><CardDescription>Internal pricing and profitability guidance stays out of this customer-facing view.</CardDescription></CardHeader><CardContent><div className="rounded-lg bg-white p-5 text-slate-900"><h2 className="text-xl font-bold">{title || lines[0]?.title || "Estimate"}</h2><p className="mt-1 text-sm text-slate-600">{selectedCustomer.data ? customerName(selectedCustomer.data) : "Select a customer"}</p><ul className="mt-5 divide-y divide-slate-200">{lines.map((line) => <li className="flex justify-between gap-4 py-3" key={line.key}><span><strong>{line.title || "Untitled line"}</strong><span className="block text-sm text-slate-600">{line.description}</span></span><span>{money(Number(line.quantity || 0) * Number(line.unitPrice || 0))}</span></li>)}</ul><div className="mt-4 border-t border-slate-300 pt-3 text-right font-bold">Estimated total before tax: {money(Math.max(0, subtotal - discount))}</div></div></CardContent></Card> : null}
+    </div>
+  );
+}
+
+function EstimateDetail({ id, onBack }: { id: string; onBack: () => void }) {
+  const canRead = useHasPermission("COMPANY_ESTIMATE_READ");
+  const canManage = useHasPermission("COMPANY_ESTIMATE_MANAGE");
+  const estimate = useEstimate(id, canRead);
+  const customer = useCustomerDetail(estimate.data?.customer_id ?? null, canRead);
+  const mutations = useEstimateMutations();
+  if (!canRead) return <Alert variant="danger">You are not authorized to view Estimates.</Alert>;
+  if (estimate.isPending) return <Spinner label="Loading estimate" />;
+  if (estimate.isError || !estimate.data) return <Alert variant="danger">Estimate could not be loaded.</Alert>;
+  const revision = estimate.data.current_revision;
+  return <div className="mx-auto max-w-4xl space-y-5 pb-12"><button className="text-sm text-action-primary hover:underline" type="button" onClick={onBack}>← Back to Estimates</button><Card className="primary-work-panel"><CardHeader><div className="flex flex-wrap items-center justify-between gap-3"><div><CardTitle>{revision.proposal_title}</CardTitle><CardDescription>{estimate.data.estimate_number} · {customer.data ? customerName(customer.data) : "Customer"}</CardDescription></div><Badge variant="neutral">{estimate.data.status}</Badge></div></CardHeader><CardContent className="space-y-5"><ul className="space-y-3">{revision.lines.map((line) => <li className="rounded-lg border border-stroke p-4" key={line.id}><div className="flex justify-between gap-4"><div><strong>{line.title}</strong>{line.description ? <p className="text-sm text-content-muted">{line.description}</p> : null}<p className="text-xs text-content-muted">{line.quantity} × {money(line.unit_price, line.currency)}</p></div><span>{money(line.line_total, line.currency)}</span></div></li>)}</ul><dl className="ml-auto grid max-w-sm grid-cols-2 gap-2 text-right"><dt>Subtotal</dt><dd>{money(revision.subtotal_amount)}</dd><dt>Discount</dt><dd>−{money(revision.discount_amount)}</dd><dt>Tax</dt><dd>{money(revision.tax_amount)}</dd><dt className="font-bold">Total</dt><dd className="font-bold">{money(revision.total_amount)}</dd></dl>{revision.customer_message ? <p className="rounded-lg bg-surface-subtle p-4">{revision.customer_message}</p> : null}{revision.terms ? <p className="border-t border-stroke pt-4 text-sm text-content-muted"><strong>Terms:</strong> {revision.terms}</p> : null}{canManage ? <EstimateDecisionControls estimate={estimate.data} defaultCustomerName={customer.data ? customerName(customer.data) : ""} mutations={mutations} /> : null}</CardContent></Card></div>;
 }
 
 export function EstimatesRoute() {
   const { activeCompany } = useAuth();
-  const [params, setParams] = useSearchParams();
-  const canRead = useHasPermission("COMPANY_ESTIMATE_READ");
-  const canManage = useHasPermission("COMPANY_ESTIMATE_MANAGE");
-  const canReadPriceBook = useHasPermission("COMPANY_PRICE_BOOK_READ");
   const canReadCustomers = useHasPermission("COMPANY_CUSTOMER_READ");
+  const canReadPriceBook = useHasPermission("COMPANY_PRICE_BOOK_READ");
+  const [params, setParams] = useSearchParams();
+  const [workspace, setWorkspace] = useState(params.get("workspace") === "1");
   const id = params.get("id") ?? "";
   const initialCustomerId = params.get("customerId") ?? "";
-  const initialLocationId = params.get("locationId") ?? "";
-  const targetJobId = params.get("jobId") ?? undefined;
-  const returnTo = customerReturnPath(params.get("returnTo"));
-  const dispatchDate = params.get("dispatchDate");
-  const dispatchMinute = Number(params.get("dispatchMinute"));
-  const dispatchTechnicianId = params.get("technicianId");
-  const dispatchTechnicianName = params.get("technicianName") ?? dispatchTechnicianId;
-  const estimate = useEstimate(id, canRead && Boolean(id));
-  const estimateCustomer = useCustomerDetail(
-    estimate.data?.customer_id ?? null,
-    canRead && Boolean(estimate.data?.customer_id),
-  );
-  const mutations = useEstimateMutations();
-  const priceBookMutations = usePriceBookMutations();
-  const [statusFilter, setStatusFilter] = useState("");
-  const [estimateOffset, setEstimateOffset] = useState(0);
-  const estimatePageSize = 25;
-  const estimates = useEstimates(
-    statusFilter || undefined,
-    undefined,
-    canRead,
-    estimatePageSize,
-    estimateOffset,
-  );
-  const [lookup, setLookup] = useState(id);
-  const [form, setForm] = useState({
-    branch:
-      params.get("branchId") ?? activeCompany?.default_branch_id ?? activeCompany?.branches[0]?.id ?? "",
-    customer: initialCustomerId,
-    serviceLocation: initialLocationId,
-    serviceItem: "",
-    optionGroup: "",
-    option: "",
-    quantity: "1",
-    title: "",
-    customerMessage: "",
-    terms: "",
-    expiresAt: "",
-    discountType: "",
-    discountValue: "",
-    customUnitPrice: "",
-    customPriceReason: "",
-  });
-  const [proposalLines, setProposalLines] = useState<
-    Array<{
-      serviceItem: string;
-      serviceName: string;
-      customerDescription: string;
-      option: string;
-      optionGroup?: string;
-      optionLabel?: string;
-      quantity: string;
-      displayPrice?: string;
-      customUnitPrice?: string;
-      customPriceReason?: string;
-    }>
-  >([]);
-  const [serviceSearch, setServiceSearch] = useState("");
-  const [serviceCategory, setServiceCategory] = useState("");
-  const [customerSearchInput, setCustomerSearchInput] = useState("");
-  const [customerSearch, setCustomerSearch] = useState("");
-  const [customerPage, setCustomerPage] = useState(1);
-  const customers = useCustomerSearch(
-    {
-      query: customerSearch || undefined,
-      sort_by: "display_name",
-      sort_direction: "asc",
-      record_state: "current",
-      page: customerPage,
-      page_size: 25,
-    },
-    canManage && canReadCustomers,
-  );
-  const selectedCustomer = useCustomerDetail(
-    form.customer || null,
-    canManage && canReadCustomers,
-  );
-  const priceBook = usePriceBook(
-    form.branch || undefined,
-    canManage && canReadPriceBook && form.branch.length === 36,
-    {
-      search: serviceSearch.trim() || undefined,
-      categoryId: serviceCategory || undefined,
-      itemStatus: "active",
-      sellableOnly: true,
-    },
-  );
-  const activeServices =
-    priceBook.data?.service_items.filter(
-      (item) => item.status === "active" && item.current_version_id,
-    ) ?? [];
-  const currentPriceFor = (serviceId: string) => {
-    const service = priceBook.data?.service_items.find(
-      (item) => item.id === serviceId,
-    );
-    return priceBook.data?.versions.find(
-      (version) =>
-        version.id === service?.current_version_id &&
-        version.status === "active",
-    );
-  };
-
-  if (!canRead)
-    return (
-      <Alert variant="danger">You are not authorized to view Estimates.</Alert>
-    );
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    try {
-      const selectedService = priceBook.data?.service_items.find(
-        (item) => item.id === form.serviceItem,
-      );
-      const selectedOption = priceBook.data?.options.find(
-        (option) => option.id === form.option,
-      );
-      const requestedLines = selectedService
-        ? [
-            ...proposalLines,
-            {
-              serviceItem: selectedService.id,
-              serviceName: selectedService.name,
-              customerDescription: selectedService.customer_description,
-              option: selectedOption?.id ?? "",
-              optionGroup: selectedOption?.option_group_id,
-              optionLabel: selectedOption?.label,
-              quantity: form.quantity,
-              customUnitPrice:
-                selectedService.pricing_method === "custom"
-                  ? form.customUnitPrice
-                  : undefined,
-              customPriceReason:
-                selectedService.pricing_method === "custom"
-                  ? form.customPriceReason.trim()
-                  : undefined,
-            },
-          ]
-        : proposalLines;
-      if (!requestedLines.length) return;
-      const lines = [];
-      for (const requested of requestedLines) {
-        const snapshot = await priceBookMutations.snapshot.mutateAsync({
-          itemId: requested.serviceItem,
-          data: {
-            branch_id: form.branch,
-            quantity: requested.quantity,
-            currency: "USD",
-            effective_at: new Date().toISOString(),
-            idempotency_key: `estimate-${crypto.randomUUID()}`,
-            option_group_id: requested.optionGroup,
-            option_id: requested.option || undefined,
-            custom_unit_price: requested.customUnitPrice || undefined,
-            custom_price_reason: requested.customPriceReason || undefined,
-          },
-        });
-        lines.push({
-          snapshot_id: snapshot.id,
-          title: requested.optionLabel
-            ? `${requested.optionLabel} · ${requested.serviceName}`
-            : requested.serviceName,
-          description: requested.customerDescription,
-        });
-      }
-      const created = await mutations.create.mutateAsync({
-        branch_id: form.branch,
-        customer_id: form.customer,
-        service_location_id: form.serviceLocation || undefined,
-        proposal_title: form.title || lines[0].title,
-        customer_message: form.customerMessage || undefined,
-        terms: form.terms || undefined,
-        expires_at: form.expiresAt
-          ? new Date(form.expiresAt).toISOString()
-          : undefined,
-        lines,
-        discount_type: form.discountType
-          ? (form.discountType as "fixed" | "percentage")
-          : undefined,
-        discount_value: form.discountValue || undefined,
-      });
-      setProposalLines([]);
-      // Preserve the governed existing-Job target through the create ->
-      // lifecycle transition. Dropping `jobId` here silently changed the
-      // approved-estimate action back to "Convert to a new Job".
-      setParams({
-        id: created.id,
-        ...(targetJobId ? { jobId: targetJobId } : {}),
-      });
-    } catch {
-      // React Query retains the governed error; proposal evidence remains editable.
-    }
-  };
-  return (
-    <div className="mx-auto max-w-5xl space-y-6 pb-12">
-      <header>
-        <p className="text-sm font-semibold text-action-primary">
-          Sales / Commercial Operations
-        </p>
-        <h1 className="mt-1 text-2xl font-bold sm:text-3xl">Estimates</h1>
-        <p className="mt-2 text-content-muted">
-          Customer-ready proposals backed by immutable Price Book evidence.
-        </p>
-      </header>
-      {dispatchDate && Number.isFinite(dispatchMinute) && (
-        <Alert variant="information" title="Calendar context">
-          Estimate opened from Dispatch for {new Date(`${dispatchDate}T00:00:00`).toLocaleDateString()} at {new Date(2026, 0, 1, 0, dispatchMinute).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}. Technician lane {dispatchTechnicianName || "Unassigned"} remains a scheduling context; estimates do not reserve an appointment until separately booked.
-        </Alert>
-      )}
-      <Card>
-        <CardHeader>
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <CardTitle>Estimate pipeline</CardTitle>
-              <CardDescription>
-                Select authoritative proposal evidence without copying an
-                identifier.
-              </CardDescription>
-            </div>
-            <Select
-              aria-label="Estimate status filter"
-              value={statusFilter}
-              onChange={(event) => {
-                setStatusFilter(event.target.value);
-                setEstimateOffset(0);
-              }}
-            >
-              <option value="">All states</option>
-              <option value="draft">Draft</option>
-              <option value="sent">Sent</option>
-              <option value="viewed">Viewed</option>
-              <option value="approved">Approved</option>
-              <option value="rejected">Rejected</option>
-              <option value="expired">Expired</option>
-            </Select>
-          </div>
-        </CardHeader>
-        <CardContent>
-          {estimates.isPending ? (
-            <Spinner label="Loading Estimate pipeline" />
-          ) : estimates.isError ? (
-            <Alert variant="danger">
-              Estimate pipeline could not be loaded.
-            </Alert>
-          ) : estimates.data?.items.length ? (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[44rem] text-left text-sm">
-                <thead className="text-content-muted">
-                  <tr>
-                    <th className="pb-3">Estimate</th>
-                    <th className="pb-3">Proposal</th>
-                    <th className="pb-3">State</th>
-                    <th className="pb-3 text-right">Total</th>
-                    <th className="pb-3">
-                      <span className="sr-only">Open</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {estimates.data.items.map((item) => (
-                    <tr key={item.id} className="border-t border-stroke">
-                      <td className="py-3 font-medium">
-                        {item.estimate_number}
-                      </td>
-                      <td className="py-3">{item.proposal_title}</td>
-                      <td className="py-3">
-                        <Badge variant="neutral">{item.status}</Badge>
-                      </td>
-                      <td className="py-3 text-right">
-                        {money(item.total_amount, item.currency)}
-                      </td>
-                      <td className="py-3 text-right">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          onClick={() => {
-                            setLookup(item.id);
-                            setParams({ id: item.id });
-                          }}
-                        >
-                          Open
-                        </Button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-                <p className="text-sm text-content-muted">
-                  Showing {estimateOffset + 1}–
-                  {Math.min(
-                    estimateOffset + estimates.data.items.length,
-                    estimates.data.total,
-                  )}{" "}
-                  of {estimates.data.total} Estimates.
-                </p>
-                <div className="flex gap-2">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    disabled={estimateOffset === 0}
-                    onClick={() =>
-                      setEstimateOffset((offset) =>
-                        Math.max(0, offset - estimatePageSize),
-                      )
-                    }
-                  >
-                    Previous Estimates
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    disabled={
-                      estimateOffset + estimates.data.items.length >=
-                      estimates.data.total
-                    }
-                    onClick={() =>
-                      setEstimateOffset((offset) => offset + estimatePageSize)
-                    }
-                  >
-                    Next Estimates
-                  </Button>
-                </div>
-              </div>
-            </div>
-          ) : (
-            <p className="rounded-lg border border-dashed border-stroke p-5 text-sm text-content-muted">
-              No Estimates match this queue.
-            </p>
-          )}
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader>
-          <CardTitle>Open by identity</CardTitle>
-          <CardDescription>
-            Use this recovery path when an Estimate is not in the current queue.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form
-            className="flex flex-col gap-3 sm:flex-row"
-            onSubmit={(event) => {
-              event.preventDefault();
-              setParams({ id: lookup });
-            }}
-          >
-            <Input
-              aria-label="Estimate ID"
-              value={lookup}
-              onChange={(event) => setLookup(event.target.value)}
-              required
-            />
-            <Button type="submit">Open</Button>
-          </form>
-        </CardContent>
-      </Card>
-      {id &&
-        (estimate.isPending ? (
-          <Spinner label="Loading Estimate" />
-        ) : estimate.isError ? (
-          <Alert variant="danger">Estimate could not be loaded.</Alert>
-        ) : (
-          estimate.data &&
-          estimate.data.current_revision && (
-            <Card>
-              <CardHeader>
-                <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-sm">
-                  {returnTo ? (
-                    <Link
-                      className="text-action-primary hover:underline"
-                      to={returnTo}
-                    >
-                      ← Back to Customer
-                    </Link>
-                  ) : (
-                    <Link
-                      className="text-action-primary hover:underline"
-                      to={`/customers/${estimate.data.customer_id}`}
-                    >
-                      Open Customer
-                    </Link>
-                  )}
-                </div>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <CardTitle>
-                    {estimate.data.current_revision.proposal_title}
-                  </CardTitle>
-                  <div className="flex items-center gap-2">
-                    <Badge variant="neutral">{estimate.data.status}</Badge>
-                    <Button variant="secondary" onClick={() => window.print()}>
-                      Print / save Estimate
-                    </Button>
-                  </div>
-                </div>
-                <CardDescription>
-                  {estimate.data.estimate_number} · Immutable revision{" "}
-                  {estimate.data.current_revision.revision_number}
-                  {estimate.data.current_revision.expires_at
-                    ? ` · Expires ${new Date(estimate.data.current_revision.expires_at).toLocaleDateString()}`
-                    : ""}
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-5">
-                {estimate.data.current_revision.customer_message && (
-                  <p className="rounded-lg bg-surface-subtle p-4">
-                    {estimate.data.current_revision.customer_message}
-                  </p>
-                )}
-                <ul className="space-y-3">
-                  {estimate.data.current_revision.lines.map((line) => (
-                    <li
-                      key={line.id}
-                      className="rounded-lg border border-stroke p-4"
-                    >
-                      <div className="flex justify-between gap-4">
-                        <div>
-                          <strong>{line.title}</strong>
-                          {line.description && (
-                            <p className="text-sm text-content-muted">
-                              {line.description}
-                            </p>
-                          )}
-                          <p className="text-xs text-content-muted">
-                            {line.quantity} ×{" "}
-                            {money(line.unit_price, line.currency)} each
-                          </p>
-                          {line.option_id && (
-                            <p className="text-xs text-content-muted">
-                              Selected customer option
-                            </p>
-                          )}
-                        </div>
-                        <span>{money(line.line_total, line.currency)}</span>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-                <dl className="ml-auto grid max-w-sm grid-cols-2 gap-2 text-right">
-                  <dt>Subtotal</dt>
-                  <dd>
-                    {money(estimate.data.current_revision.subtotal_amount)}
-                  </dd>
-                  <dt>Discount</dt>
-                  <dd>
-                    −{money(estimate.data.current_revision.discount_amount)}
-                  </dd>
-                  <dt>Tax</dt>
-                  <dd>{money(estimate.data.current_revision.tax_amount)}</dd>
-                  <dt className="font-bold">Total</dt>
-                  <dd className="font-bold">
-                    {money(estimate.data.current_revision.total_amount)}
-                  </dd>
-                </dl>
-                {estimate.data.current_revision.terms && (
-                  <p className="border-t border-stroke pt-4 text-sm text-content-muted">
-                    <strong>Terms:</strong>{" "}
-                    {estimate.data.current_revision.terms}
-                  </p>
-                )}
-                {estimate.data.customer_decision && (
-                  <div className="text-sm text-content-muted">
-                    <p>
-                      Customer decision recorded for{" "}
-                      {estimate.data.customer_decision.customer_name} at{" "}
-                      {new Date(
-                        estimate.data.customer_decision.occurred_at,
-                      ).toLocaleString()}
-                      .
-                    </p>
-                    {estimate.data.customer_decision.signature_digest && (
-                      <p className="mt-1 break-all text-xs">
-                        Electronic signature evidence SHA-256{" "}
-                        {estimate.data.customer_decision.signature_digest}
-                      </p>
-                    )}
-                  </div>
-                )}
-                {canManage && (
-                  <EstimateDecisionControls
-                    key={`${estimate.data.id}-${estimateCustomer.data?.display_name ?? ""}`}
-                    estimate={estimate.data}
-                    defaultCustomerName={
-                      estimateCustomer.data?.display_name ??
-                      estimateCustomer.data?.business_name ??
-                      ""
-                    }
-                    targetJobId={targetJobId}
-                    mutations={mutations}
-                  />
-                )}
-              </CardContent>
-            </Card>
-          )
-        ))}
-      {canManage && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Create estimate</CardTitle>
-            <CardDescription>
-              Build a customer-ready estimate from approved Price Book services.
-              Flat-rate prices are carried from the Price Book. Authorized custom
-              services require an explicit selling price and reason, captured in
-              the immutable estimate snapshot.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {!canReadPriceBook && (
-              <Alert variant="danger">
-                Price Book access is required to select services.
-              </Alert>
-            )}
-            {!canReadCustomers && (
-              <Alert variant="danger">
-                Customer access is required to select a Customer and Service
-                Location.
-              </Alert>
-            )}
-            {(mutations.create.isError ||
-              priceBookMutations.snapshot.isError) && (
-              <Alert variant="danger" role="alert" aria-live="assertive">
-                {estimateRecoveryMessage(
-                  mutations.create.error ?? priceBookMutations.snapshot.error,
-                )}
-              </Alert>
-            )}
-            <form
-              className="grid gap-3 sm:grid-cols-2"
-              onSubmit={(event) => void submit(event)}
-            >
-              <Select
-                aria-label="Branch"
-                value={form.branch}
-                onChange={(event) => {
-                  setProposalLines([]);
-                  setServiceSearch("");
-                  setServiceCategory("");
-                  setForm({
-                    ...form,
-                    branch: event.target.value,
-                    serviceItem: "",
-                    optionGroup: "",
-                    option: "",
-                    customUnitPrice: "",
-                    customPriceReason: "",
-                  });
-                }}
-                required
-              >
-                <option value="">Select Branch</option>
-                {activeCompany?.branches.map((branch) => (
-                  <option key={branch.id} value={branch.id}>
-                    {branch.name} ({branch.code})
-                  </option>
-                ))}
-              </Select>
-              <Field
-                label="Find Customer"
-                helperText="Searches the admitted Customer roster."
-              >
-                <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
-                  <Input
-                    aria-label="Find Estimate Customer"
-                    value={customerSearchInput}
-                    onChange={(event) =>
-                      setCustomerSearchInput(event.target.value)
-                    }
-                    placeholder="Name, number, phone, email, or address"
-                    disabled={!canReadCustomers}
-                  />
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={!canReadCustomers}
-                    onClick={() => {
-                      setCustomerSearch(customerSearchInput.trim());
-                      setCustomerPage(1);
-                    }}
-                  >
-                    Search Customers
-                  </Button>
-                </div>
-              </Field>
-              <Field
-                label="Customer"
-                required
-                helperText={
-                  customers.isError
-                    ? "Customer search is unavailable; no selection was changed."
-                    : customers.data
-                      ? `Showing ${customers.data.items.length} of ${customers.data.total_count} admitted Customers.`
-                      : undefined
-                }
-              >
-                <Select
-                  aria-label="Estimate Customer"
-                  value={form.customer}
-                  onChange={(event) =>
-                    setForm({
-                      ...form,
-                      customer: event.target.value,
-                      serviceLocation: "",
-                    })
-                  }
-                  required
-                  disabled={!canReadCustomers || customers.isLoading}
-                >
-                  <option value="">Select Customer</option>
-                  {selectedCustomer.data &&
-                    !customers.data?.items.some(
-                      (item) => item.id === selectedCustomer.data.id,
-                    ) && (
-                      <option value={selectedCustomer.data.id}>
-                        {selectedCustomer.data.display_name ||
-                          selectedCustomer.data.business_name ||
-                          "Selected Customer"}
-                      </option>
-                    )}
-                  {customers.data?.items.map((customer) => (
-                    <option key={customer.id} value={customer.id}>
-                      {customer.display_name ||
-                        customer.business_name ||
-                        "Unnamed Customer"}
-                    </option>
-                  ))}
-                </Select>
-                <div className="mt-2 flex gap-2">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    disabled={!customers.data || customerPage <= 1}
-                    onClick={() =>
-                      setCustomerPage((page) => Math.max(1, page - 1))
-                    }
-                  >
-                    Previous Customers
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    disabled={
-                      !customers.data ||
-                      customerPage >= customers.data.total_pages
-                    }
-                    onClick={() => setCustomerPage((page) => page + 1)}
-                  >
-                    Next Customers
-                  </Button>
-                </div>
-              </Field>
-              <Field
-                label="Service Location"
-                helperText={
-                  form.customer &&
-                  selectedCustomer.data?.properties.length === 0
-                    ? "This Customer has no Service Locations. A location is required before Job conversion."
-                    : "Optional for a Draft Estimate; required before Job conversion."
-                }
-              >
-                <Select
-                  aria-label="Estimate Service Location"
-                  value={form.serviceLocation}
-                  onChange={(event) =>
-                    setForm({ ...form, serviceLocation: event.target.value })
-                  }
-                  disabled={!form.customer || selectedCustomer.isLoading}
-                >
-                  <option value="">No Service Location selected</option>
-                  {selectedCustomer.data?.properties.map((location) => (
-                    <option key={location.id} value={location.id}>
-                      {location.address_line_1}, {location.city}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-              <Input
-                aria-label="Search approved Price Book services"
-                placeholder="Search by service name, code, or category"
-                value={serviceSearch}
-                onChange={(event) => {
-                  setServiceSearch(event.target.value);
-                  setForm({ ...form, serviceItem: "", option: "" });
-                }}
-                disabled={!canReadPriceBook || form.branch.length !== 36}
-              />
-              <Select
-                aria-label="Filter approved Price Book category"
-                value={serviceCategory}
-                onChange={(event) => {
-                  setServiceCategory(event.target.value);
-                  setForm({
-                    ...form,
-                    serviceItem: "",
-                    optionGroup: "",
-                    option: "",
-                    customUnitPrice: "",
-                    customPriceReason: "",
-                  });
-                }}
-                disabled={!canReadPriceBook || form.branch.length !== 36}
-              >
-                <option value="">All service categories</option>
-                {priceBook.data?.categories.map((category) => (
-                  <option key={category.id} value={category.id}>
-                    {category.name}
-                  </option>
-                ))}
-              </Select>
-              <Select
-                aria-label="Customer option set"
-                value={form.optionGroup}
-                onChange={(event) => {
-                  if (event.target.value) {
-                    setServiceSearch("");
-                    setServiceCategory("");
-                  }
-                  setForm({
-                    ...form,
-                    optionGroup: event.target.value,
-                    option: "",
-                    serviceItem: "",
-                    customUnitPrice: "",
-                    customPriceReason: "",
-                  });
-                }}
-              >
-                <option value="">Choose an individual service</option>
-                {priceBook.data?.option_groups
-                  .filter((group) => group.status === "active")
-                  .map((group) => (
-                    <option key={group.id} value={group.id}>
-                      {group.name}
-                    </option>
-                  ))}
-              </Select>
-              {form.optionGroup && (
-                <p className="text-sm text-content-muted sm:col-span-2">
-                  Good/Better/Best labels organize genuine choices. Each choice
-                  keeps its authoritative Price Book service and price; the
-                  label does not create a pricing tier or change a price.
-                </p>
-              )}
-              {form.optionGroup ? (
-                <Select
-                  aria-label="Price Book option"
-                  value={form.option}
-                  onChange={(event) => {
-                    const option = priceBook.data?.options.find(
-                      (candidate) => candidate.id === event.target.value,
-                    );
-                    setForm({
-                      ...form,
-                      option: event.target.value,
-                      serviceItem: option?.service_item_id ?? "",
-                      customUnitPrice: "",
-                      customPriceReason: "",
-                    });
-                  }}
-                  required
-                >
-                  <option value="">Select customer option</option>
-                  {priceBook.data?.options
-                    .filter(
-                      (option) => option.option_group_id === form.optionGroup,
-                    )
-                    .map((option) => (
-                      <option key={option.id} value={option.id}>
-                        {option.label} ·{" "}
-                        {
-                          priceBook.data?.service_items.find(
-                            (item) => item.id === option.service_item_id,
-                          )?.name
-                        }
-                        {currentPriceFor(option.service_item_id)
-                          ? ` · $${Number(currentPriceFor(option.service_item_id)?.unit_price).toFixed(2)}`
-                          : ""}
-                      </option>
-                    ))}
-                </Select>
-              ) : (
-                <Select
-                  aria-label="Price Book service"
-                  value={form.serviceItem}
-                  onChange={(event) =>
-                    setForm({
-                      ...form,
-                      serviceItem: event.target.value,
-                      option: "",
-                      customUnitPrice: "",
-                      customPriceReason: "",
-                    })
-                  }
-                  required={proposalLines.length === 0}
-                  disabled={!canReadPriceBook || priceBook.isPending}
-                >
-                  <option value="">
-                    {priceBook.isPending
-                      ? "Loading Price Book…"
-                      : "Choose an approved service"}
-                  </option>
-                  {activeServices.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.code} · {item.name}
-                      {currentPriceFor(item.id)
-                        ? ` · $${Number(currentPriceFor(item.id)?.unit_price).toFixed(2)}`
-                        : ""}
-                    </option>
-                  ))}
-                </Select>
-              )}
-              {form.serviceItem &&
-                (() => {
-                  const service = priceBook.data?.service_items.find(
-                    (item) => item.id === form.serviceItem,
-                  );
-                  const price = currentPriceFor(form.serviceItem);
-                  return service ? (
-                    <div className="rounded-lg border border-stroke bg-surface-muted p-3 text-sm sm:col-span-2">
-                      <strong>{service.name}</strong>
-                      <p>{service.customer_description}</p>
-                      <p className="mt-1 font-semibold">
-                        {price
-                          ? `${price.currency} ${Number(price.unit_price).toFixed(2)}`
-                          : "Current selling price unavailable"}
-                      </p>
-                    </div>
-                  ) : null;
-                })()}
-              {form.serviceItem &&
-                priceBook.data?.service_items.find(
-                  (candidate) => candidate.id === form.serviceItem,
-                )?.pricing_method === "custom" && (
-                  <div className="grid gap-3 sm:col-span-2 sm:grid-cols-2">
-                    <Input
-                      aria-label="Custom line selling price"
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      value={form.customUnitPrice}
-                      onChange={(event) =>
-                        setForm({ ...form, customUnitPrice: event.target.value })
-                      }
-                      placeholder="Authorized selling price"
-                      required
-                    />
-                    <Input
-                      aria-label="Custom price reason"
-                      value={form.customPriceReason}
-                      onChange={(event) =>
-                        setForm({ ...form, customPriceReason: event.target.value })
-                      }
-                      placeholder="Reason for this job-specific price"
-                      minLength={3}
-                      required
-                    />
-                    <p className="text-xs text-content-muted sm:col-span-2">
-                      This job-specific price is retained in the immutable estimate
-                      snapshot. It does not change the published Price Book price.
-                    </p>
-                  </div>
-                )}
-              {!priceBook.isPending &&
-                form.branch.length === 36 &&
-                activeServices.length === 0 && (
-                  <Alert variant="warning">
-                    No approved Price Book services are available for sale yet.
-                    Draft services are waiting for owner review, and held
-                    services have a source conflict. Review the Price Book
-                    before trying again.
-                    <Link
-                      className="ml-1 font-semibold underline"
-                      to="/price-book"
-                    >
-                      Open Price Book
-                    </Link>
-                  </Alert>
-                )}
-              <Input
-                aria-label="Quantity"
-                type="number"
-                min="0.01"
-                step="0.01"
-                value={form.quantity}
-                onChange={(event) =>
-                  setForm({ ...form, quantity: event.target.value })
-                }
-                required
-              />
-              <Button
-                type="button"
-                variant="outline"
-                disabled={
-                  !form.serviceItem ||
-                  (priceBook.data?.service_items.find(
-                    (candidate) => candidate.id === form.serviceItem,
-                  )?.pricing_method === "custom" &&
-                    (!form.customUnitPrice || !form.customPriceReason.trim()))
-                }
-                onClick={() => {
-                  const service = priceBook.data?.service_items.find(
-                    (item) => item.id === form.serviceItem,
-                  );
-                  const selectedOption = priceBook.data?.options.find(
-                    (candidate) => candidate.id === form.option,
-                  );
-                  if (!service) return;
-                  setProposalLines([
-                    ...proposalLines,
-                    {
-                      serviceItem: service.id,
-                      serviceName: service.name,
-                      customerDescription: service.customer_description,
-                      option: selectedOption?.id ?? "",
-                      optionGroup: selectedOption?.option_group_id,
-                      optionLabel: selectedOption?.label,
-                      quantity: form.quantity,
-                      displayPrice: currentPriceFor(service.id)?.unit_price,
-                      customUnitPrice:
-                        service.pricing_method === "custom"
-                          ? form.customUnitPrice
-                          : undefined,
-                      customPriceReason:
-                        service.pricing_method === "custom"
-                          ? form.customPriceReason.trim()
-                          : undefined,
-                    },
-                  ]);
-                  setForm({
-                    ...form,
-                    serviceItem: "",
-                    optionGroup: "",
-                    option: "",
-                    quantity: "1",
-                    customUnitPrice: "",
-                    customPriceReason: "",
-                  });
-                }}
-              >
-                Add another service
-              </Button>
-              {proposalLines.length > 0 && (
-                <div className="rounded-lg border border-stroke p-3 text-sm sm:col-span-2">
-                  <strong>
-                    {proposalLines.length} proposal line
-                    {proposalLines.length === 1 ? "" : "s"} staged
-                  </strong>
-                  <ul className="mt-2 space-y-1">
-                    {proposalLines.map((line, index) => (
-                      <li
-                        key={`${line.serviceItem}-${index}`}
-                        className="flex justify-between gap-3"
-                      >
-                        <span>
-                          {line.optionLabel ? `${line.optionLabel} · ` : ""}
-                          {line.serviceName} × {line.quantity}
-                          {line.displayPrice
-                            ? ` · $${Number(line.displayPrice).toFixed(2)} each`
-                            : ""}
-                          {line.customUnitPrice
-                            ? ` · custom $${Number(line.customUnitPrice).toFixed(2)} each`
-                            : ""}
-                        </span>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          onClick={() =>
-                            setProposalLines(
-                              proposalLines.filter(
-                                (_, candidate) => candidate !== index,
-                              ),
-                            )
-                          }
-                        >
-                          Remove
-                        </Button>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-              <Input
-                aria-label="Proposal title"
-                placeholder="Defaults to first service name"
-                value={form.title}
-                onChange={(event) =>
-                  setForm({ ...form, title: event.target.value })
-                }
-              />
-              <Input
-                aria-label="Estimate expiration"
-                type="datetime-local"
-                value={form.expiresAt}
-                onChange={(event) =>
-                  setForm({ ...form, expiresAt: event.target.value })
-                }
-              />
-              <Input
-                aria-label="Customer message"
-                placeholder="Problem and proposed solution"
-                value={form.customerMessage}
-                onChange={(event) =>
-                  setForm({ ...form, customerMessage: event.target.value })
-                }
-              />
-              <Input
-                aria-label="Terms"
-                placeholder="Customer-facing terms"
-                value={form.terms}
-                onChange={(event) =>
-                  setForm({ ...form, terms: event.target.value })
-                }
-              />
-              <Select
-                aria-label="Discount type"
-                value={form.discountType}
-                onChange={(event) =>
-                  setForm({ ...form, discountType: event.target.value })
-                }
-              >
-                <option value="">No discount</option>
-                <option value="fixed">Fixed amount</option>
-                <option value="percentage">Percentage</option>
-              </Select>
-              <Input
-                aria-label="Discount value"
-                type="number"
-                min="0"
-                step="0.01"
-                disabled={!form.discountType}
-                value={form.discountValue}
-                onChange={(event) =>
-                  setForm({ ...form, discountValue: event.target.value })
-                }
-              />
-              <Button
-                fullWidth
-                type="submit"
-                disabled={
-                  !canReadPriceBook ||
-                  !canReadCustomers ||
-                  !form.customer ||
-                  !form.branch ||
-                  (priceBook.data?.service_items.find(
-                    (candidate) => candidate.id === form.serviceItem,
-                  )?.pricing_method === "custom" &&
-                    (!form.customUnitPrice || !form.customPriceReason.trim())) ||
-                  (!form.serviceItem && proposalLines.length === 0)
-                }
-                loading={
-                  mutations.create.isPending ||
-                  priceBookMutations.snapshot.isPending
-                }
-              >
-                Save estimate
-              </Button>
-            </form>
-          </CardContent>
-        </Card>
-      )}
-    </div>
-  );
+  const branchId = activeCompany?.default_branch_id ?? (activeCompany?.branches.length === 1 ? activeCompany.branches[0].id : "");
+  const [initialLine, setInitialLine] = useState<DraftLine>();
+  const openHome = () => { setWorkspace(false); setParams({}); };
+  const openWorkspace = (line?: DraftLine, customerId = "") => { setInitialLine(line); setWorkspace(true); setParams({ workspace: "1", ...(customerId ? { customerId } : {}) }); };
+  if (id) return <EstimateDetail id={id} onBack={openHome} />;
+  if (workspace) return <EstimateWorkspace initialCustomerId={initialCustomerId} initialLine={initialLine} onBack={openHome} onSaved={(estimateId) => setParams({ id: estimateId })} />;
+  return <EstimateHome canReadCustomers={canReadCustomers} canReadPriceBook={canReadPriceBook} branchId={branchId} onBuild={() => openWorkspace()} onChooseCustomer={(customerId) => openWorkspace(undefined, customerId)} onChoosePriceBook={(item) => openWorkspace({ key: crypto.randomUUID(), itemId: item.id, title: item.name, description: item.description, quantity: "1", unitPrice: item.unitPrice, unit: item.unit, pricingMethod: item.pricingMethod, source: "price_book" })} />;
 }

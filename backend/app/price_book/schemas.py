@@ -169,6 +169,17 @@ class SnapshotRequest(PriceBookSchema):
         return self
 
 
+class CustomEstimateSnapshotRequest(PriceBookSchema):
+    branch_id: UUID
+    title: str = Field(min_length=1, max_length=240)
+    description: str = Field(min_length=1, max_length=4000)
+    quantity: Decimal = Field(gt=0)
+    unit_price: Decimal = Field(ge=0)
+    currency: str = Field(pattern=r"^[A-Z]{3}$")
+    effective_at: datetime
+    idempotency_key: str = Field(pattern=r"^[A-Za-z0-9._:-]{8,128}$")
+
+
 class OptionGroupCreate(PriceBookSchema):
     code: str = Field(min_length=1, max_length=80)
     name: str = Field(min_length=1, max_length=200)

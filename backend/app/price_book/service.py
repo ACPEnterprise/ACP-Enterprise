@@ -2,7 +2,7 @@ import hashlib
 import json
 from datetime import datetime, timezone
 from decimal import ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal, InvalidOperation
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import and_, case, delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
@@ -52,6 +52,7 @@ from .schemas import (
     CategoryItem,
     CategoryUpdate,
     ComponentItem,
+    CustomEstimateSnapshotRequest,
     OptionCreate,
     OptionGroupCreate,
     OptionGroupItem,
@@ -1740,6 +1741,283 @@ class PriceBookService:
                 action="created",
                 state={"digest": digest, "price_version_id": str(version.id)},
                 reason="Immutable commercial snapshot created.",
+                version=1,
+            )
+        return snapshot
+
+    async def _custom_estimate_snapshot_legacy(
+        self,
+        session: AsyncSession,
+        *,
+        context: AuthorizationContext,
+        payload: CustomEstimateSnapshotRequest,
+    ) -> PriceBookCommercialSnapshot:
+        """Record custom estimate evidence without publishing a catalog item."""
+        if payload.branch_id not in context.authorized_branch_ids:
+            raise PriceBookNotFound("Branch was not found.")
+        now = utc_now()
+        extended = (payload.quantity * payload.unit_price).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_EVEN
+        )
+        async with session.begin():
+            existing = await session.scalar(
+                select(PriceBookCommercialSnapshot).where(
+                    PriceBookCommercialSnapshot.company_id == context.company.id,
+                    PriceBookCommercialSnapshot.idempotency_key == payload.idempotency_key,
+                )
+            )
+            if existing is not None:
+                return existing
+            category = await session.scalar(
+                select(PriceBookCategory)
+                .where(
+                    PriceBookCategory.company_id == context.company.id,
+                    PriceBookCategory.status.in_(("active", "draft")),
+                )
+                .order_by(PriceBookCategory.position, PriceBookCategory.id)
+            )
+            tax = await session.scalar(
+                select(PriceBookTaxClassification)
+                .where(
+                    PriceBookTaxClassification.company_id == context.company.id,
+                    PriceBookTaxClassification.status == "active",
+                    PriceBookTaxClassification.taxable.is_(False),
+                )
+                .order_by(PriceBookTaxClassification.id)
+            )
+            if category is None or tax is None:
+                raise PriceBookValidation(
+                    "A Price Book category and non-taxable tax classification are required for a custom estimate line."
+                )
+            item = PriceBookServiceItem(
+                company_id=context.company.id,
+                branch_id=payload.branch_id,
+                category_id=category.id,
+                code=f"CUSTOM-EST-{uuid4().hex[:20].upper()}",
+                name=payload.title.strip(),
+                customer_description=payload.description.strip(),
+                internal_description="Transient custom estimate evidence; not a published catalog item.",
+                item_type="service",
+                pricing_method="custom",
+                unit_of_measure="each",
+                created_by_user_id=context.user.id,
+                created_at=now,
+                updated_at=now,
+                status="active",
+            )
+            session.add(item)
+            await session.flush()
+            version = PriceBookPriceVersion(
+                company_id=context.company.id,
+                service_item_id=item.id,
+                branch_id=payload.branch_id,
+                tax_classification_id=tax.id,
+                revision=1,
+                currency=payload.currency,
+                unit_price=payload.unit_price,
+                effective_at=payload.effective_at,
+                status="active",
+                created_by_user_id=context.user.id,
+                created_at=now,
+                updated_at=now,
+            )
+            session.add(version)
+            await session.flush()
+            item.current_version_id = version.id
+            data: dict[str, object] = {
+                "service_item_id": str(item.id),
+                "price_version_id": str(version.id),
+                "item_code": item.code,
+                "item_type": "service",
+                "pricing_method": "custom",
+                "unit_of_measure": "each",
+                "description": payload.description.strip(),
+                "quantity": str(payload.quantity),
+                "unit_price": str(payload.unit_price),
+                "source_unit_price": str(payload.unit_price),
+                "extended_amount": str(extended),
+                "currency": payload.currency,
+                "rounding_mode": "ROUND_HALF_EVEN",
+                "tax_classification": {"id": str(tax.id), "code": tax.code, "taxable": False},
+                "components": [],
+                "effective_at": payload.effective_at.isoformat(),
+                "custom_estimate": True,
+                "reusable_price_book_entry": False,
+            }
+            digest = hashlib.sha256(
+                json.dumps(data, sort_keys=True, separators=(",", ":")).encode()
+            ).hexdigest()
+            snapshot = PriceBookCommercialSnapshot(
+                company_id=context.company.id,
+                branch_id=payload.branch_id,
+                service_item_id=item.id,
+                price_version_id=version.id,
+                quantity=payload.quantity,
+                unit_price=payload.unit_price,
+                extended_amount=extended,
+                currency=payload.currency,
+                effective_at=payload.effective_at,
+                snapshot_data=data,
+                digest=digest,
+                idempotency_key=payload.idempotency_key,
+                created_by_user_id=context.user.id,
+            )
+            session.add(snapshot)
+            item.status = "archived"
+            item.current_version_id = None
+            item.version += 1
+            version.status = "archived"
+            version.version += 1
+            await session.flush()
+            self._audit(
+                session,
+                context=context,
+                entity_type="price_book_commercial_snapshot",
+                entity_id=snapshot.id,
+                action="custom_estimate_snapshot_created",
+                state={"digest": digest, "reusable_price_book_entry": False},
+                reason="Custom estimate line recorded without catalog publication.",
+                version=1,
+            )
+        return snapshot
+
+    async def custom_estimate_snapshot(
+        self,
+        session: AsyncSession,
+        *,
+        context: AuthorizationContext,
+        payload: CustomEstimateSnapshotRequest,
+    ) -> PriceBookCommercialSnapshot:
+        """Record a custom estimate line without activating a reusable catalog item.
+
+        The temporary item and price version are archived in the same transaction;
+        only the immutable commercial snapshot remains available to the Estimate
+        authority. This keeps custom quoting separate from Price Book publication.
+        """
+        if payload.branch_id not in context.authorized_branch_ids:
+            raise PriceBookNotFound("Branch was not found.")
+        now = utc_now()
+        extended = (payload.quantity * payload.unit_price).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_EVEN
+        )
+        async with session.begin():
+            existing = await session.scalar(
+                select(PriceBookCommercialSnapshot).where(
+                    PriceBookCommercialSnapshot.company_id == context.company.id,
+                    PriceBookCommercialSnapshot.idempotency_key == payload.idempotency_key,
+                )
+            )
+            if existing is not None:
+                return existing
+            category = await session.scalar(
+                select(PriceBookCategory)
+                .where(
+                    PriceBookCategory.company_id == context.company.id,
+                    PriceBookCategory.status.in_(("active", "draft")),
+                )
+                .order_by(PriceBookCategory.position, PriceBookCategory.id)
+            )
+            tax = await session.scalar(
+                select(PriceBookTaxClassification)
+                .where(
+                    PriceBookTaxClassification.company_id == context.company.id,
+                    PriceBookTaxClassification.status == "active",
+                    PriceBookTaxClassification.taxable.is_(False),
+                )
+                .order_by(PriceBookTaxClassification.id)
+            )
+            if category is None or tax is None:
+                raise PriceBookValidation(
+                    "A Price Book category and non-taxable tax classification are required for a custom estimate line."
+                )
+            item = PriceBookServiceItem(
+                company_id=context.company.id,
+                branch_id=payload.branch_id,
+                category_id=category.id,
+                code=f"CUSTOM-EST-{uuid4().hex[:20].upper()}",
+                name=payload.title.strip(),
+                customer_description=payload.description.strip(),
+                internal_description="Transient custom estimate evidence; not a published catalog item.",
+                item_type="service",
+                pricing_method="custom",
+                unit_of_measure="each",
+                created_by_user_id=context.user.id,
+                created_at=now,
+                updated_at=now,
+                status="active",
+            )
+            session.add(item)
+            await session.flush()
+            version = PriceBookPriceVersion(
+                company_id=context.company.id,
+                service_item_id=item.id,
+                branch_id=payload.branch_id,
+                tax_classification_id=tax.id,
+                revision=1,
+                currency=payload.currency,
+                unit_price=payload.unit_price,
+                effective_at=payload.effective_at,
+                status="active",
+                created_by_user_id=context.user.id,
+                created_at=now,
+                updated_at=now,
+            )
+            session.add(version)
+            await session.flush()
+            item.current_version_id = version.id
+            data: dict[str, object] = {
+                "service_item_id": str(item.id),
+                "price_version_id": str(version.id),
+                "item_code": item.code,
+                "item_type": "service",
+                "pricing_method": "custom",
+                "unit_of_measure": "each",
+                "description": payload.description.strip(),
+                "quantity": str(payload.quantity),
+                "unit_price": str(payload.unit_price),
+                "source_unit_price": str(payload.unit_price),
+                "extended_amount": str(extended),
+                "currency": payload.currency,
+                "rounding_mode": "ROUND_HALF_EVEN",
+                "tax_classification": {"id": str(tax.id), "code": tax.code, "taxable": False},
+                "components": [],
+                "effective_at": payload.effective_at.isoformat(),
+                "custom_estimate": True,
+                "reusable_price_book_entry": False,
+            }
+            digest = hashlib.sha256(
+                json.dumps(data, sort_keys=True, separators=(",", ":")).encode()
+            ).hexdigest()
+            snapshot = PriceBookCommercialSnapshot(
+                company_id=context.company.id,
+                branch_id=payload.branch_id,
+                service_item_id=item.id,
+                price_version_id=version.id,
+                quantity=payload.quantity,
+                unit_price=payload.unit_price,
+                extended_amount=extended,
+                currency=payload.currency,
+                effective_at=payload.effective_at,
+                snapshot_data=data,
+                digest=digest,
+                idempotency_key=payload.idempotency_key,
+                created_by_user_id=context.user.id,
+            )
+            session.add(snapshot)
+            item.status = "archived"
+            item.current_version_id = None
+            item.version += 1
+            version.status = "archived"
+            version.version += 1
+            await session.flush()
+            self._audit(
+                session,
+                context=context,
+                entity_type="price_book_commercial_snapshot",
+                entity_id=snapshot.id,
+                action="custom_estimate_snapshot_created",
+                state={"digest": digest, "reusable_price_book_entry": False},
+                reason="Custom estimate line recorded without catalog publication.",
                 version=1,
             )
         return snapshot

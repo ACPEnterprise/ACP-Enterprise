@@ -35,6 +35,7 @@ from .schemas import (
     CategoryCreate,
     CategoryItem,
     CategoryUpdate,
+    CustomEstimateSnapshotRequest,
     LifecycleRequest,
     MaterialCandidateReviewPage,
     OptionCreate,
@@ -563,6 +564,26 @@ async def snapshot(
         return SnapshotItem.model_validate(
             await price_book_service.snapshot(
                 session, context=context, item_id=item_id, payload=payload
+            )
+        )
+    except PriceBookError as error:
+        raise http_error(error) from error
+
+
+@router.post(
+    "/custom-estimate-snapshots",
+    response_model=SnapshotItem,
+    status_code=status.HTTP_201_CREATED,
+)
+async def custom_estimate_snapshot(
+    payload: CustomEstimateSnapshotRequest,
+    context: ManageContext,
+    session: DatabaseSession,
+) -> SnapshotItem:
+    try:
+        return SnapshotItem.model_validate(
+            await price_book_service.custom_estimate_snapshot(
+                session, context=context, payload=payload
             )
         )
     except PriceBookError as error:

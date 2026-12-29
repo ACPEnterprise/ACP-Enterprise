@@ -131,6 +131,20 @@ export async function createCommercialSnapshot(
     )
   ).data;
 }
+export async function createCustomEstimateSnapshot(data: {
+  branch_id: string;
+  title: string;
+  description: string;
+  quantity: string;
+  unit_price: string;
+  currency: string;
+  effective_at: string;
+  idempotency_key: string;
+}): Promise<PriceBookSnapshot> {
+  return (
+    await apiClient.post<PriceBookSnapshot>(`${path}/custom-estimate-snapshots`, data)
+  ).data;
+}
 export async function createCategory(data: {
   code: string;
   name: string;

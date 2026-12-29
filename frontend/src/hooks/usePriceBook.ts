@@ -150,6 +150,9 @@ export function usePriceBookMutations() {
         data: Parameters<typeof api.createCommercialSnapshot>[1];
       }) => api.createCommercialSnapshot(itemId, data),
     }),
+    customSnapshot: useMutation({
+      mutationFn: api.createCustomEstimateSnapshot,
+    }),
     adjustmentProposal: useMutation({
       mutationFn: api.createAdjustmentProposal,
       onSuccess: refresh,

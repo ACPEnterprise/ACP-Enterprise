@@ -7,71 +7,45 @@ import * as priceBookApi from "../api/priceBook";
 import { EstimatesRoute } from "./EstimatesRoute";
 
 let permissions = new Set<string>();
+
 vi.mock("../auth", () => ({
   useAuth: () => ({
     activeCompany: {
       default_branch_id: "11111111-1111-4111-8111-111111111111",
-      branches: [
-        {
-          id: "11111111-1111-4111-8111-111111111111",
-          name: "Main",
-          code: "MAIN",
-        },
-      ],
+      branches: [{ id: "11111111-1111-4111-8111-111111111111", name: "Main", code: "MAIN" }],
     },
   }),
   useHasPermission: (code: string) => permissions.has(code),
 }));
+
 vi.mock("../hooks/useCustomers", () => ({
   useCustomerSearch: () => ({
     isLoading: false,
+    isPending: false,
     isError: false,
     data: {
       items: [{ id: "customer-1", display_name: "Michael Customer" }],
       page: 1,
-      page_size: 25,
+      page_size: 8,
       total_count: 1,
       total_pages: 1,
     },
   }),
   useCustomerDetail: (customerId: string | null) => ({
     isLoading: false,
+    isPending: false,
     data: customerId
       ? {
           id: customerId,
           display_name: "Michael Customer",
-          properties: [
-            {
-              id: "location-1",
-              address_line_1: "10 Main Street",
-              city: "Clearwater",
-            },
-          ],
+          properties: [{ id: "location-1", address_line_1: "10 Main Street", city: "Clearwater", is_primary: true }],
         }
       : undefined,
   }),
 }));
+
 vi.mock("../api/estimates", () => ({
-  listEstimates: vi.fn().mockResolvedValue({
-    total: 1,
-    items: [
-      {
-        id: "estimate-1",
-        branch_id: "branch-1",
-        customer_id: "customer-1",
-        service_location_id: null,
-        estimate_number: "EST-000001",
-        status: "draft",
-        acceptance_status: "not_requested",
-        version: 1,
-        proposal_title: "Heating proposal",
-        currency: "USD",
-        total_amount: "97.20",
-        expires_at: null,
-        updated_at: "2026-08-30T12:00:00Z",
-      },
-    ],
-  }),
+  listEstimates: vi.fn().mockResolvedValue({ total: 0, items: [] }),
   getEstimate: vi.fn().mockResolvedValue({
     id: "estimate-1",
     branch_id: "branch-1",
@@ -95,25 +69,23 @@ vi.mock("../api/estimates", () => ({
       total_amount: "97.20",
       customer_message: null,
       terms: null,
-      lines: [
-        {
-          id: "line-1",
-          title: "Heating service",
-          description: null,
-          snapshot_id: "snapshot-1",
-          snapshot_digest: "a".repeat(64),
-          quantity: "1",
-          unit_price: "100",
-          line_total: "100",
-          currency: "USD",
-          option_group_id: "group-1",
-          option_id: "option-1",
-          discount_allocation: "10",
-          discounted_basis: "90",
-          tax_amount: "7.20",
-          taxable: true,
-        },
-      ],
+      lines: [{
+        id: "line-1",
+        title: "Heating service",
+        description: null,
+        snapshot_id: "snapshot-1",
+        snapshot_digest: "a".repeat(64),
+        quantity: "1",
+        unit_price: "100",
+        line_total: "100",
+        currency: "USD",
+        option_group_id: null,
+        option_id: null,
+        discount_allocation: "10",
+        discounted_basis: "90",
+        tax_amount: "7.20",
+        taxable: true,
+      }],
     },
   }),
   createEstimate: vi.fn(),
@@ -122,54 +94,36 @@ vi.mock("../api/estimates", () => ({
   decideEstimate: vi.fn(),
   convertEstimateToJob: vi.fn(),
 }));
+
 vi.mock("../api/priceBook", () => ({
-  getCompanyTaxPolicy: vi.fn().mockResolvedValue({ current: null, history: [] }),
-  createCompanyTaxPolicy: vi.fn(),
-  updateCompanyTaxPolicy: vi.fn(),
-  certifyCompanyTaxPolicy: vi.fn(),
   getPriceBook: vi.fn().mockResolvedValue({
-    categories: [
-      { id: "category-1", code: "DRAIN", name: "Drain Cleaning", status: "active" },
-    ],
+    categories: [{ id: "category-1", code: "DRAIN", name: "Drain Cleaning", status: "active" }],
     tax_classifications: [],
-    option_groups: [
-      { id: "group-1", code: "CHOICE", name: "Good / Better / Best", status: "active" },
-    ],
-    options: [
-      {
-        id: "option-1",
-        option_group_id: "group-1",
-        service_item_id: "service-1",
-        label: "Better",
-        position: 2,
-      },
-    ],
-    service_items: [
-      {
-        id: "service-1",
-        code: "HEAT-1",
-        name: "Heating service",
-        customer_description: "Heating service",
-        pricing_method: "flat_rate",
-        status: "active",
-        current_version_id: "version-1",
-      },
-    ],
-    versions: [
-      {
-        id: "version-1",
-        service_item_id: "service-1",
-        status: "active",
-        currency: "USD",
-        unit_price: "149.00",
-      },
-    ],
+    option_groups: [],
+    options: [],
+    service_items: [{
+      id: "service-1",
+      code: "HEAT-1",
+      name: "Heating service",
+      customer_description: "Heating service",
+      item_type: "service",
+      pricing_method: "flat_rate",
+      status: "active",
+      unit_of_measure: "each",
+      current_version_id: "version-1",
+    }],
+    versions: [{ id: "version-1", service_item_id: "service-1", status: "active", currency: "USD", unit_price: "149.00" }],
     total_service_items: 1,
-    limit: 500,
+    limit: 12,
     offset: 0,
     costs_visible: false,
   }),
   createCommercialSnapshot: vi.fn().mockResolvedValue({ id: "snapshot-1" }),
+  createCustomEstimateSnapshot: vi.fn().mockResolvedValue({ id: "custom-snapshot-1" }),
+  getCompanyTaxPolicy: vi.fn().mockResolvedValue({ current: null, history: [] }),
+  createCompanyTaxPolicy: vi.fn(),
+  updateCompanyTaxPolicy: vi.fn(),
+  certifyCompanyTaxPolicy: vi.fn(),
   createCategory: vi.fn(),
   createTax: vi.fn(),
   createServiceItem: vi.fn(),
@@ -202,390 +156,93 @@ describe("EstimatesRoute", () => {
     vi.mocked(estimatesApi.createEstimate).mockReset();
     vi.mocked(estimatesApi.listEstimates).mockClear();
     vi.mocked(estimatesApi.getEstimate).mockClear();
-    vi.mocked(priceBookApi.getPriceBook).mockReset().mockResolvedValue({
-      categories: [
-        { id: "category-1", code: "DRAIN", name: "Drain Cleaning", status: "active" },
-      ],
-      tax_classifications: [],
-      option_groups: [
-        { id: "group-1", code: "CHOICE", name: "Good / Better / Best", status: "active" },
-      ],
-      options: [
-        {
-          id: "option-1",
-          option_group_id: "group-1",
-          service_item_id: "service-1",
-          label: "Better",
-          position: 2,
-        },
-      ],
-      service_items: [
-        {
-          id: "service-1",
-          code: "HEAT-1",
-          name: "Heating service",
-          customer_description: "Heating service",
-          pricing_method: "flat_rate",
-          status: "active",
-          current_version_id: "version-1",
-        },
-      ],
-      versions: [
-        {
-          id: "version-1",
-          service_item_id: "service-1",
-          status: "active",
-          currency: "USD",
-          unit_price: "149.00",
-        },
-      ],
-      total_service_items: 1,
-      limit: 500,
-      offset: 0,
-      costs_visible: false,
-    } as never);
+    vi.mocked(priceBookApi.getPriceBook).mockClear();
     vi.mocked(priceBookApi.createCommercialSnapshot).mockClear();
+    vi.mocked(priceBookApi.createCustomEstimateSnapshot).mockClear();
   });
-  it("fails closed without read permission", () => {
-    renderRoute();
-    expect(
-      screen.getByText("You are not authorized to view Estimates."),
-    ).toBeVisible();
-    expect(estimatesApi.listEstimates).not.toHaveBeenCalled();
+
+  it("keeps protected estimate detail closed without read permission", () => {
+    renderRoute("/estimates?id=estimate-1");
+    expect(screen.getByText("You are not authorized to view Estimates.")).toBeVisible();
     expect(estimatesApi.getEstimate).not.toHaveBeenCalled();
   });
-  it("keeps management controls separate from read access", async () => {
-    permissions = new Set(["COMPANY_ESTIMATE_READ"]);
-    renderRoute("/estimates?id=estimate-1");
-    expect((await screen.findAllByText("Heating proposal"))[0]).toBeVisible();
-    expect(screen.queryByText("Create estimate")).not.toBeInTheDocument();
-    expect(screen.getByText("Selected customer option")).toBeVisible();
-    expect(screen.getByText("1 × $100.00 each")).toBeVisible();
-    expect(screen.getByText("Estimate pipeline")).toBeVisible();
-    expect(screen.getByText("EST-000001")).toBeVisible();
-    expect(estimatesApi.listEstimates).toHaveBeenCalledWith(
-      undefined,
-      undefined,
-      25,
-      0,
-    );
-  });
-  it("pages the Estimate pipeline without hiding older records", async () => {
-    permissions = new Set(["COMPANY_ESTIMATE_READ"]);
-    vi.mocked(estimatesApi.listEstimates).mockResolvedValueOnce({
-      total: 30,
-      items: [
-        {
-          id: "estimate-1",
-          branch_id: "branch-1",
-          customer_id: "customer-1",
-          service_location_id: null,
-          estimate_number: "EST-000001",
-          status: "draft",
-          acceptance_status: "not_requested",
-          version: 1,
-          proposal_title: "Heating proposal",
-          currency: "USD",
-          total_amount: "97.20",
-          expires_at: null,
-          updated_at: "2026-08-30T12:00:00Z",
-        },
-      ],
-    });
-    renderRoute();
-    expect(await screen.findByText("Showing 1–1 of 30 Estimates.")).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Next Estimates" }));
-    await waitFor(() =>
-      expect(estimatesApi.listEstimates).toHaveBeenCalledWith(
-        undefined,
-        undefined,
-        25,
-        25,
-      ),
-    );
-  });
-  it("renders mobile-safe management controls with totals", async () => {
-    permissions = new Set([
-      "COMPANY_ESTIMATE_READ",
-      "COMPANY_ESTIMATE_MANAGE",
-      "COMPANY_PRICE_BOOK_READ",
-      "COMPANY_CUSTOMER_READ",
-    ]);
-    renderRoute("/estimates?id=estimate-1");
-    expect(await screen.findByText("Create estimate")).toBeVisible();
-    expect((await screen.findAllByText("Heating proposal"))[0]).toBeVisible();
-    expect(screen.getAllByText("$97.20")).toHaveLength(2);
-    expect(screen.getByLabelText("Discount type")).toBeVisible();
-  });
-  it("searches and filters the active Price Book during Estimate authoring", async () => {
-    permissions = new Set([
-      "COMPANY_ESTIMATE_READ",
-      "COMPANY_ESTIMATE_MANAGE",
-      "COMPANY_PRICE_BOOK_READ",
-      "COMPANY_CUSTOMER_READ",
-    ]);
-    renderRoute();
-    expect(screen.getByLabelText("Branch")).toHaveValue(
-      "11111111-1111-4111-8111-111111111111",
-    );
-    fireEvent.change(screen.getByLabelText("Estimate Customer"), {
-      target: { value: "customer-1" },
-    });
-    fireEvent.change(await screen.findByLabelText("Estimate Service Location"), {
-      target: { value: "location-1" },
-    });
-    expect(
-      await screen.findByRole("option", { name: "10 Main Street, Clearwater" }),
-    ).toBeVisible();
-    fireEvent.change(screen.getByLabelText("Estimate Service Location"), {
-      target: { value: "location-1" },
-    });
-    expect(screen.getByLabelText("Estimate Service Location")).toHaveValue(
-      "location-1",
-    );
-    await screen.findByRole("option", {
-      name: "HEAT-1 · Heating service · $149.00",
-    });
 
-    fireEvent.change(screen.getByLabelText("Search approved Price Book services"), {
-      target: { value: "drain" },
-    });
-    await waitFor(() =>
-      expect(priceBookApi.getPriceBook).toHaveBeenCalledWith(
-        "11111111-1111-4111-8111-111111111111",
-        expect.objectContaining({
-          search: "drain",
-          itemStatus: "active",
-          sellableOnly: true,
-        }),
-      ),
-    );
-
-    fireEvent.change(screen.getByLabelText("Filter approved Price Book category"), {
-      target: { value: "category-1" },
-    });
-    await waitFor(() =>
-      expect(priceBookApi.getPriceBook).toHaveBeenCalledWith(
-        "11111111-1111-4111-8111-111111111111",
-        expect.objectContaining({
-          search: "drain",
-          categoryId: "category-1",
-          itemStatus: "active",
-          sellableOnly: true,
-        }),
-      ),
-    );
+  it("opens with the four ordinary estimate tasks and no legacy pipeline controls", () => {
+    permissions = new Set(["COMPANY_CUSTOMER_READ", "COMPANY_PRICE_BOOK_READ"]);
+    renderRoute();
+    expect(screen.getByText("Search Customer")).toBeVisible();
+    expect(screen.getByText("Search Price Book")).toBeVisible();
+    expect(screen.getByText("ASK LIA")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Build Estimate" })).toBeVisible();
+    expect(screen.getByText("Add New Customer")).toBeVisible();
+    expect(screen.queryByText(/Estimate pipeline/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Open by identity/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Previous Customers/i)).not.toBeInTheDocument();
+    expect(estimatesApi.listEstimates).not.toHaveBeenCalled();
   });
 
-  it("starts authoring from Customer and Service Location context", async () => {
-    permissions = new Set([
-      "COMPANY_ESTIMATE_READ",
-      "COMPANY_ESTIMATE_MANAGE",
-      "COMPANY_PRICE_BOOK_READ",
-      "COMPANY_CUSTOMER_READ",
-    ]);
-    renderRoute("/estimates?customerId=customer-1&locationId=location-1");
-    expect(await screen.findByText("Create estimate")).toBeVisible();
-    expect(screen.getByLabelText("Estimate Customer")).toHaveValue("customer-1");
-    expect(await screen.findByLabelText("Estimate Service Location")).toHaveValue("location-1");
-  });
-  it("retains proposal evidence and hides backend details after rejection", async () => {
-    permissions = new Set([
-      "COMPANY_ESTIMATE_READ",
-      "COMPANY_ESTIMATE_MANAGE",
-      "COMPANY_PRICE_BOOK_READ",
-      "COMPANY_CUSTOMER_READ",
-    ]);
-    vi.mocked(estimatesApi.createEstimate).mockRejectedValueOnce({
-      isAxiosError: true,
-      response: {
-        data: {
-          detail: {
-            recovery: "USER_CORRECTION_REQUIRED",
-            message: "sql-provider-secret-canary",
-          },
-        },
-      },
-    });
-    renderRoute();
-    await screen.findByText("Create estimate");
-    fireEvent.change(screen.getByLabelText("Estimate Customer"), {
-      target: { value: "customer-1" },
-    });
-    await screen.findByRole("option", {
-      name: "HEAT-1 · Heating service · $149.00",
-    });
-    fireEvent.change(screen.getByLabelText("Price Book service"), {
-      target: { value: "service-1" },
-    });
-    fireEvent.change(screen.getByLabelText("Proposal title"), {
-      target: { value: "Heating proposal" },
-    });
-    fireEvent.click(
-      screen.getByRole("button", { name: "Save estimate" }),
-    );
-    await waitFor(() =>
-      expect(screen.getByRole("alert")).toHaveTextContent(
-        /requires correction/i,
-      ),
-    );
-    expect(screen.getByLabelText("Proposal title")).toHaveValue(
-      "Heating proposal",
-    );
-    expect(
-      screen.queryByText(/sql-provider-secret-canary/),
-    ).not.toBeInTheDocument();
-  });
-  it("keeps the customer-facing option label when staging an Estimate line", async () => {
-    permissions = new Set([
-      "COMPANY_ESTIMATE_READ",
-      "COMPANY_ESTIMATE_MANAGE",
-      "COMPANY_PRICE_BOOK_READ",
-      "COMPANY_CUSTOMER_READ",
-    ]);
-    renderRoute();
-    await screen.findByRole("option", { name: "Good / Better / Best" });
-    fireEvent.change(screen.getByLabelText("Customer option set"), {
-      target: { value: "group-1" },
-    });
-    fireEvent.change(await screen.findByLabelText("Price Book option"), {
-      target: { value: "option-1" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Add another service" }));
-    expect(screen.getByText(/Better · Heating service/)).toBeVisible();
+  it("opens the dedicated workspace with automatic branch and customer context", () => {
+    permissions = new Set(["COMPANY_CUSTOMER_READ", "COMPANY_PRICE_BOOK_READ", "COMPANY_ESTIMATE_MANAGE"]);
+    renderRoute("/estimates?workspace=1&customerId=customer-1");
+    expect(screen.getByText("Build Estimate")).toBeVisible();
+    expect(screen.getAllByText("Michael Customer")[0]).toBeVisible();
+    expect(screen.getByLabelText("Find customer in estimate")).toBeVisible();
+    expect(screen.getByLabelText("Search Price Book in estimate")).toBeVisible();
+    expect(screen.queryByLabelText("Estimate branch")).not.toBeInTheDocument();
+    expect(screen.getByText("ASK LIA")).toBeVisible();
   });
 
-  it("binds an authorized custom price and reason to the estimate snapshot", async () => {
-    permissions = new Set([
-      "COMPANY_ESTIMATE_READ",
-      "COMPANY_ESTIMATE_MANAGE",
-      "COMPANY_PRICE_BOOK_READ",
-      "COMPANY_CUSTOMER_READ",
-    ]);
-    vi.mocked(priceBookApi.getPriceBook).mockResolvedValue({
-      categories: [],
-      tax_classifications: [],
-      option_groups: [],
-      options: [],
-      service_items: [
-        {
-          id: "custom-service-1",
-          code: "CUSTOM-1",
-          name: "Custom field scope",
-          customer_description: "Approved custom field scope",
-          pricing_method: "custom",
-          status: "active",
-          current_version_id: "custom-version-1",
-        },
-      ],
-      versions: [
-        {
-          id: "custom-version-1",
-          service_item_id: "custom-service-1",
-          status: "active",
-          currency: "USD",
-          unit_price: "0.00",
-        },
-      ],
-      total_service_items: 1,
-      limit: 500,
-      offset: 0,
-      costs_visible: false,
-    } as never);
+  it("searches the Price Book and stages an editable line", async () => {
+    permissions = new Set(["COMPANY_CUSTOMER_READ", "COMPANY_PRICE_BOOK_READ", "COMPANY_ESTIMATE_MANAGE"]);
+    renderRoute("/estimates?workspace=1&customerId=customer-1");
+    fireEvent.change(screen.getByLabelText("Search Price Book in estimate"), { target: { value: "heat" } });
+    fireEvent.click(screen.getAllByRole("button", { name: "Search" })[1]);
+    expect(await screen.findByRole("button", { name: /Heating service ·/ })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: /Heating service ·/ }));
+    expect(screen.getByLabelText("Line 1 title")).toHaveValue("Heating service");
+    fireEvent.change(screen.getByLabelText("Line 1 quantity"), { target: { value: "2" } });
+    expect(screen.getByLabelText("Line 1 quantity")).toHaveValue(2);
+    expect(screen.getByRole("button", { name: "Remove" })).toBeVisible();
+  });
+
+  it("saves a custom line through governed snapshot evidence", async () => {
+    permissions = new Set(["COMPANY_CUSTOMER_READ", "COMPANY_PRICE_BOOK_READ", "COMPANY_ESTIMATE_READ", "COMPANY_ESTIMATE_MANAGE"]);
     vi.mocked(estimatesApi.createEstimate).mockResolvedValue({
       id: "estimate-custom",
+      branch_id: "11111111-1111-4111-8111-111111111111",
+      customer_id: "customer-1",
+      estimate_number: "EST-000002",
+      status: "draft",
+      acceptance_status: "not_requested",
+      version: 1,
+      current_revision: {
+        proposal_title: "Utility sink replacement",
+        currency: "USD",
+        subtotal_amount: "425.00",
+        discount_amount: "0.00",
+        tax_amount: "0.00",
+        total_amount: "425.00",
+        customer_message: null,
+        terms: null,
+        lines: [],
+      },
     } as never);
-    renderRoute();
-    expect(
-      screen.getByText(/Authorized custom services require an explicit selling price/),
-    ).toBeVisible();
-    fireEvent.change(screen.getByLabelText("Estimate Customer"), {
-      target: { value: "customer-1" },
-    });
-    await screen.findByRole("option", {
-      name: "CUSTOM-1 · Custom field scope · $0.00",
-    });
-    fireEvent.change(screen.getByLabelText("Price Book service"), {
-      target: { value: "custom-service-1" },
-    });
-    fireEvent.change(screen.getByLabelText("Custom line selling price"), {
-      target: { value: "225.00" },
-    });
-    fireEvent.change(screen.getByLabelText("Custom price reason"), {
-      target: { value: "Job-specific access conditions" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save estimate" }));
-    await waitFor(() =>
-      expect(priceBookApi.createCommercialSnapshot).toHaveBeenCalledWith(
-        "custom-service-1",
-        expect.objectContaining({
-          custom_unit_price: "225.00",
-          custom_price_reason: "Job-specific access conditions",
-        }),
-      ),
-    );
+    renderRoute("/estimates?workspace=1&customerId=customer-1");
+    fireEvent.click(screen.getByRole("button", { name: "Add Line Item" }));
+    fireEvent.change(screen.getByLabelText("Line 1 title"), { target: { value: "Utility sink replacement" } });
+    fireEvent.change(screen.getByLabelText("Line 1 customer description"), { target: { value: "Supply and replace utility sink" } });
+    fireEvent.change(screen.getByLabelText("Line 1 unit price"), { target: { value: "425.00" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save Draft" }));
+    await waitFor(() => expect(priceBookApi.createCustomEstimateSnapshot).toHaveBeenCalled());
+    await waitFor(() => expect(estimatesApi.createEstimate).toHaveBeenCalled());
   });
 
-  it("preserves staged services while searching for another line", async () => {
-    permissions = new Set([
-      "COMPANY_ESTIMATE_READ",
-      "COMPANY_ESTIMATE_MANAGE",
-      "COMPANY_PRICE_BOOK_READ",
-      "COMPANY_CUSTOMER_READ",
-    ]);
-    vi.mocked(estimatesApi.createEstimate).mockResolvedValue({ id: "estimate-2" } as never);
-    renderRoute();
-    fireEvent.change(screen.getByLabelText("Estimate Customer"), {
-      target: { value: "customer-1" },
-    });
-    const serviceSelect = await screen.findByLabelText("Price Book service");
-    await screen.findByRole("option", {
-      name: "HEAT-1 · Heating service · $149.00",
-    });
-    fireEvent.change(serviceSelect, {
-      target: { value: "service-1" },
-    });
-    expect(serviceSelect).toHaveValue("service-1");
-    const addService = screen.getByRole("button", { name: "Add another service" });
-    expect(addService).toBeEnabled();
-    fireEvent.click(addService);
-    expect(await screen.findByText("1 proposal line staged")).toBeVisible();
-
-    vi.mocked(priceBookApi.getPriceBook).mockResolvedValue({
-      categories: [],
-      tax_classifications: [],
-      option_groups: [],
-      options: [],
-      service_items: [],
-      versions: [],
-      total_service_items: 0,
-      limit: 500,
-      offset: 0,
-      costs_visible: false,
-    });
-    fireEvent.change(screen.getByLabelText("Search approved Price Book services"), {
-      target: { value: "toilet" },
-    });
-    await screen.findByText(/No approved Price Book services are available/);
-    fireEvent.submit(
-      screen.getByRole("button", { name: "Save estimate" }).closest("form")!,
-    );
-
-    await waitFor(() =>
-      expect(priceBookApi.createCommercialSnapshot).toHaveBeenCalledWith(
-        "service-1",
-        expect.objectContaining({ quantity: "1" }),
-      ),
-    );
-    expect(vi.mocked(estimatesApi.createEstimate).mock.calls[0][0]).toEqual(
-      expect.objectContaining({
-        lines: [
-          expect.objectContaining({
-            title: "Heating service",
-            description: "Heating service",
-          }),
-        ],
-      }),
-    );
+  it("renders a read-only saved estimate without management controls", async () => {
+    permissions = new Set(["COMPANY_ESTIMATE_READ"]);
+    renderRoute("/estimates?id=estimate-1");
+    expect(await screen.findByText("Heating proposal")).toBeVisible();
+    expect(screen.getByText(/EST-000001/)).toBeVisible();
+    expect(screen.getAllByText("$100.00").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Approve estimate")).not.toBeInTheDocument();
   });
 });
