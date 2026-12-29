@@ -14,6 +14,10 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.accounting.posting.contracts import PostingSide
+from app.accounting.posting.rules import PostingRuleRegistry
+from app.accounting.posting.service import AutomatedPostingService
+from app.accounting.service import AccountingService
 from app.database.session import get_database_session
 from app.events.schemas import BusinessEventCreate
 from app.events.service import BusinessEventService
@@ -52,8 +56,8 @@ from app.payroll.finalization import GrossReviewDecision, PayrollGrossResultServ
 from app.payroll.models import (
     CompanyPayrollPolicyVersion,
     HistoricalPayrollImportRow,
-    PayrollCalculationInputSnapshotRecord,
     PayrollAccountingConsumptionRecord,
+    PayrollCalculationInputSnapshotRecord,
     PayrollGrossCalculationResultRecord,
     PayrollInputAuthorityVersion,
     PayrollPaperCheckEvidenceRecord,
@@ -96,17 +100,11 @@ from app.payroll.tax_finalization import (
     PayrollTaxDeductionResultService,
     TaxReviewDecision,
 )
-from app.accounting.models import Journal
-from app.accounting.posting.contracts import PostingSide
-from app.accounting.posting.rules import PostingRuleRegistry
-from app.accounting.posting.service import AutomatedPostingService
-from app.accounting.service import AccountingService
-from app.accounting.schemas import JournalTransition
-from app.platform.permissions.codes import AccountingPermission
 from app.platform.audit.service import AuditEntry, AuditService
 from app.platform.employees.models import Employee
 from app.platform.idempotency.models import MutationReceipt
 from app.platform.permissions.authorization import AuthorizationContext
+from app.platform.permissions.codes import AccountingPermission
 from app.platform.permissions.dependencies import require_permission
 from app.timekeeping.contracts import seal_payroll_time_input
 from app.timekeeping.models import PayPeriod, PayrollTimeInputRecord
