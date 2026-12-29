@@ -208,13 +208,10 @@ try {
       path: "/payroll",
       viewport: { width: 1440, height: 1000 },
       expected: [
-        "Payroll Administration",
-        "Historical Payroll",
-        "Open Payroll policy setup",
-        "Open pay-period setup",
-        "Open Employee readiness",
-        "Open Time & Attendance",
-        "Record reviewed manual payroll",
+        "Payroll",
+        "Step 1 — Select payroll week",
+        "What week do you want to run payroll for?",
+        "Payroll Settings",
       ],
     }]
     : process.env.QBO_HISTORICAL_ACCEPTANCE === "true"
@@ -287,77 +284,67 @@ try {
     if (check.name === "payroll-administration") {
       await eventually(async () => {
         const body = await evaluate("document.body.innerText");
-        if (!body.includes("Payroll Administration")) {
-          throw new Error("authenticated Payroll Administration route has not rendered");
+        if (!body.includes("Step 1 — Select payroll week")) {
+          throw new Error("authenticated four-step Payroll route has not rendered");
         }
         return body;
       });
-      const entries = [
-        { label: "Open Payroll policy setup", path: "/payroll", target: "payroll-policy-setup" },
-        { label: "Open pay-period setup", path: "/payroll", target: "pay-periods" },
-        { label: "Open Employee readiness", path: "/payroll", target: "payroll-period-review" },
-        { label: "Open Time & Attendance", path: "/payroll", target: "timecard-operations", expectedPath: "/employees" },
-        { label: "Record reviewed manual payroll", path: "/payroll", target: "manual-bridge-payroll" },
-      ];
-      for (const entry of entries) {
-        await navigate(entry.path);
-        const activation = await eventually(async () => {
-          const result = await evaluate(`(() => {
-            const label = ${JSON.stringify(entry.label)};
-            const link = [...document.querySelectorAll('a')].find((candidate) => candidate.textContent?.trim() === label);
-            if (!link) return { ok: false, reason: 'rendered entry point is unavailable', label };
-            link.click();
-            return { ok: true, href: link.getAttribute('href') };
-          })()`);
-          if (!result?.ok) throw new Error(`${entry.label}: ${result?.reason ?? "link unavailable"}`);
-          return result;
-        });
-        const destination = await eventually(async () => {
-          const result = await evaluate(`(() => {
-            const targetId = ${JSON.stringify(entry.target)};
-            const target = document.getElementById(targetId);
-            const visible = (element) => {
-              const style = getComputedStyle(element);
-              const rect = element.getBoundingClientRect();
-              return style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 0 && rect.height > 0;
-            };
-            if (!target) return { ok: false, reason: 'destination is not mounted', target: targetId };
-            if (!visible(target)) return { ok: false, reason: 'destination is not visible', target: targetId };
-            const destinationText = target.innerText?.trim() ?? '';
-            if (!destinationText) return { ok: false, reason: 'destination has no rendered content', target: targetId };
-            const controls = [...target.querySelectorAll('button, input, select, textarea, a[href]')]
-              .filter(visible)
-              .map((control) => ({
-                label: control.textContent?.trim() || control.getAttribute('aria-label') || control.getAttribute('name') || control.tagName.toLowerCase(),
-                disabled: Boolean(control.disabled) || control.getAttribute('aria-disabled') === 'true',
-              }));
-            const usableControls = controls.filter((control) => !control.disabled);
-            // Employee readiness is a truthful empty-state when no pay period
-            // exists yet. The destination must render its explanation, but it
-            // cannot expose controls until a period is configured. Other
-            // entrypoints must expose at least one usable control.
-            if (!usableControls.length && targetId !== 'payroll-period-review') {
-              return {
-                ok: false,
-                reason: 'destination has no usable controls',
-                target: targetId,
-                controls,
-                url: location.href,
-                target_text: destinationText.slice(0, 500),
-                target_html: target.outerHTML.slice(0, 4000),
-              };
-            }
-            const expectedPath = ${JSON.stringify(entry.expectedPath ?? entry.path)};
-            if (location.pathname !== expectedPath || location.hash !== '#' + targetId) {
-              return { ok: false, reason: 'activation did not reach destination', expectedPath, expectedHash: '#' + targetId, actualPath: location.pathname, actualHash: location.hash };
-            }
-            return { ok: true, target: targetId, path: location.pathname, hash: location.hash, controls, usable_control_count: usableControls.length, destination_text_length: destinationText.length };
-          })()`);
-          if (!result?.ok) throw new Error(`${entry.label}: ${result?.reason ?? "destination unavailable"} ${JSON.stringify(result)}`);
-          return result;
-        });
-        payrollEntryPoints.push({ label: entry.label, requested_path: entry.path, ...activation, ...destination });
-      }
+      const workflow = await eventually(async () => {
+        const result = await evaluate(`(() => {
+          const week = document.querySelector('select[aria-label="Payroll week"]');
+          const options = [...(week?.options ?? [])].filter((option) => option.value);
+          if (!week || !options.length) {
+            return { ok: false, reason: 'an available payroll week is required' };
+          }
+          week.value = options[0].value;
+          week.dispatchEvent(new Event('change', { bubbles: true }));
+          return { ok: true, period: options[0].textContent?.trim() ?? '' };
+        })()`);
+        if (!result?.ok) throw new Error(result?.reason ?? "payroll week unavailable");
+        return result;
+      });
+      await eventually(async () => {
+        const result = await evaluate(`(() => {
+          const selectAll = document.querySelector('input[aria-label="Select all employees"]');
+          if (!selectAll || selectAll.disabled) return { ok: false, reason: 'employee selection did not render' };
+          if (!selectAll.checked) selectAll.click();
+          return { ok: true };
+        })()`);
+        if (!result?.ok) throw new Error(result?.reason ?? "employee selection unavailable");
+        return result;
+      });
+      await eventually(async () => {
+        const result = await evaluate(`(() => {
+          const review = [...document.querySelectorAll('button')].find((button) => button.textContent?.trim() === 'Review hours');
+          if (!review || review.disabled) return { ok: false, reason: 'Review hours is unavailable' };
+          review.click();
+          return { ok: true };
+        })()`);
+        if (!result?.ok) throw new Error(result?.reason ?? "Review hours unavailable");
+        return result;
+      });
+      await eventually(async () => {
+        const body = await evaluate("document.body.innerText");
+        if (!body.includes("Step 3 — Review hours")) throw new Error("hours review step did not render");
+        const button = [...document.querySelectorAll('button')].find((candidate) => candidate.textContent?.trim() === "Calculate Payroll");
+        if (!button || button.disabled) throw new Error("Calculate Payroll is unavailable");
+        button.click();
+        return true;
+      });
+      await eventually(async () => {
+        const body = await evaluate("document.body.innerText");
+        if (!body.includes("Step 4 — Payroll summary") || !body.includes("Do you want to run this payroll?")) {
+          throw new Error("payroll summary did not render");
+        }
+        return true;
+      });
+      payrollEntryPoints.push({
+        label: "Four-step payroll workflow",
+        requested_path: "/payroll",
+        period: workflow.period,
+        rendered_step: "payroll-summary",
+        final_run_action_not_clicked: true,
+      });
     }
     if (check.name === "qbo-historical-accounting") {
       await eventually(async () => {
