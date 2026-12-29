@@ -38,6 +38,7 @@ from app.price_book.schemas import (
     CategoryCreate,
     CategoryUpdate,
     ComponentCreate,
+    CustomEstimateSnapshotRequest,
     OptionCreate,
     OptionGroupCreate,
     PriceVersionCreate,
@@ -458,6 +459,123 @@ async def test_flat_rate_item_rejects_custom_estimate_price(price_book_fixture):
                     custom_unit_price=Decimal("225.00"),
                     custom_price_reason="Attempted override",
                 ),
+            )
+
+
+@pytest.mark.asyncio
+async def test_custom_estimate_snapshot_replay_is_bound_to_branch_and_payload(
+    price_book_fixture,
+):
+    factory, context, branch_a = price_book_fixture
+    service = PriceBookService()
+    async with factory() as session:
+        await service.create_category(
+            session,
+            context=context,
+            payload=CategoryCreate(code="CUSTOM", name="Custom Estimates"),
+        )
+        await service.create_tax(
+            session,
+            context=context,
+            payload=TaxClassificationCreate(
+                code="NON-TAXABLE", name="Non-taxable", taxable=False
+            ),
+        )
+        branch_b = Branch(
+            company_id=context.company.id,
+            name="Secondary",
+            code=f"B{uuid4().hex[:8].upper()}",
+            status="active",
+            timezone="America/New_York",
+            is_primary=False,
+        )
+        session.add(branch_b)
+        await session.flush()
+
+    scoped_context = replace(
+        context, authorized_branches=(branch_a, branch_b)
+    )
+    payload = CustomEstimateSnapshotRequest(
+        branch_id=branch_a.id,
+        title="Utility sink replacement",
+        description="Supply and replace one utility sink.",
+        quantity=Decimal(1),
+        unit_price=Decimal("425.00"),
+        currency="USD",
+        effective_at=datetime.now(timezone.utc),
+        idempotency_key="custom-snapshot-replay-001",
+    )
+    async with factory() as session:
+        first = await service.custom_estimate_snapshot(
+            session, context=scoped_context, payload=payload
+        )
+    async with factory() as session:
+        replay = await service.custom_estimate_snapshot(
+            session, context=scoped_context, payload=payload
+        )
+    assert replay.id == first.id
+
+    with pytest.raises(PriceBookConflict, match="different custom estimate request"):
+        async with factory() as session:
+            await service.custom_estimate_snapshot(
+                session,
+                context=scoped_context,
+                payload=payload.model_copy(
+                    update={"description": "Different scope."}
+                ),
+            )
+
+
+@pytest.mark.asyncio
+async def test_custom_estimate_snapshot_replay_is_bound_to_branch(price_book_fixture):
+    factory, context, branch_a = price_book_fixture
+    service = PriceBookService()
+    async with factory() as session:
+        await service.create_category(
+            session,
+            context=context,
+            payload=CategoryCreate(code="CUSTOM", name="Custom Estimates"),
+        )
+        await service.create_tax(
+            session,
+            context=context,
+            payload=TaxClassificationCreate(
+                code="NON-TAXABLE", name="Non-taxable", taxable=False
+            ),
+        )
+        branch_b = Branch(
+            company_id=context.company.id,
+            name="Secondary",
+            code=f"B{uuid4().hex[:8].upper()}",
+            status="active",
+            timezone="America/New_York",
+            is_primary=False,
+        )
+        session.add(branch_b)
+        await session.flush()
+
+    scoped_context = replace(context, authorized_branches=(branch_a, branch_b))
+    payload = CustomEstimateSnapshotRequest(
+        branch_id=branch_a.id,
+        title="Utility sink replacement",
+        description="Supply and replace one utility sink.",
+        quantity=Decimal(1),
+        unit_price=Decimal("425.00"),
+        currency="USD",
+        effective_at=datetime.now(timezone.utc),
+        idempotency_key="custom-snapshot-branch-001",
+    )
+    async with factory() as session:
+        await service.custom_estimate_snapshot(
+            session, context=scoped_context, payload=payload
+        )
+
+    with pytest.raises(PriceBookConflict, match="different custom estimate request"):
+        async with factory() as session:
+            await service.custom_estimate_snapshot(
+                session,
+                context=scoped_context,
+                payload=payload.model_copy(update={"branch_id": branch_b.id}),
             )
 
 

@@ -8,7 +8,11 @@ from app.database.session import get_database_session
 from app.platform.idempotency.errors import reliability_http_error
 from app.platform.idempotency.reliability import MutationReliabilityError
 from app.platform.permissions.authorization import AuthorizationContext
-from app.platform.permissions.codes import AccountingPermission, PriceBookPermission
+from app.platform.permissions.codes import (
+    AccountingPermission,
+    EstimatePermission,
+    PriceBookPermission,
+)
 from app.platform.permissions.dependencies import require_permission
 from app.platform.reliability.correlation import current_correlation_id
 from app.platform.reliability.failures import ClientRecovery, FailureCode, SafeFailure
@@ -68,6 +72,9 @@ ReadContext = Annotated[
 ]
 ManageContext = Annotated[
     AuthorizationContext, Depends(require_permission(PriceBookPermission.MANAGE))
+]
+EstimateManageContext = Annotated[
+    AuthorizationContext, Depends(require_permission(EstimatePermission.MANAGE))
 ]
 ActivateContext = Annotated[
     AuthorizationContext, Depends(require_permission(PriceBookPermission.ACTIVATE))
@@ -577,7 +584,7 @@ async def snapshot(
 )
 async def custom_estimate_snapshot(
     payload: CustomEstimateSnapshotRequest,
-    context: ManageContext,
+    context: EstimateManageContext,
     session: DatabaseSession,
 ) -> SnapshotItem:
     try:

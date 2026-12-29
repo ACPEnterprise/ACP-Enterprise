@@ -1908,6 +1908,31 @@ class PriceBookService:
                 )
             )
             if existing is not None:
+                existing_item = await session.scalar(
+                    select(PriceBookServiceItem).where(
+                        PriceBookServiceItem.company_id == context.company.id,
+                        PriceBookServiceItem.id == existing.service_item_id,
+                    )
+                )
+                request_matches_existing = (
+                    existing_item is not None
+                    and existing_item.name == payload.title.strip()
+                    and existing.branch_id == payload.branch_id
+                    and existing.quantity == payload.quantity
+                    and existing.unit_price == payload.unit_price
+                    and existing.currency == payload.currency
+                    and existing.effective_at == payload.effective_at
+                    and existing.snapshot_data.get("custom_estimate") is True
+                    and existing.snapshot_data.get("description")
+                    == payload.description.strip()
+                    and existing.snapshot_data.get("title", existing_item.name)
+                    == payload.title.strip()
+                    and existing.extended_amount == extended
+                )
+                if not request_matches_existing:
+                    raise PriceBookConflict(
+                        "Idempotency key was already used for a different custom estimate request."
+                    )
                 return existing
             category = await session.scalar(
                 select(PriceBookCategory)
@@ -1972,6 +1997,7 @@ class PriceBookService:
                 "item_type": "service",
                 "pricing_method": "custom",
                 "unit_of_measure": "each",
+                "title": payload.title.strip(),
                 "description": payload.description.strip(),
                 "quantity": str(payload.quantity),
                 "unit_price": str(payload.unit_price),
