@@ -35,6 +35,12 @@ PAYROLL_RUN_ASSEMBLY_VERSION = "payroll.run-assembly.v1"
 PAYROLL_RUN_HANDOFF_VERSION = "payroll.run-approved-handoff.v1"
 
 
+def _money_text(value: Decimal) -> str:
+    """Canonicalize currency independent of database decimal scale."""
+
+    return format(value.quantize(Decimal("0.01")), "f")
+
+
 class PayrollRunDisposition(StrEnum):
     PENDING_CALCULATION = "pending_calculation"
     READY = "ready"
@@ -133,11 +139,11 @@ class PayrollRunMember:
             "tax_result_digest": self.tax_result_digest,
             "blocker_evidence_digest": self.blocker_evidence_digest,
             "disposition_authority_digest": self.disposition_authority_digest,
-            "gross": str(self.gross),
-            "employee_taxes": str(self.employee_taxes),
-            "employee_deductions": str(self.employee_deductions),
-            "net_pay": str(self.net_pay),
-            "employer_contributions": str(self.employer_contributions),
+            "gross": _money_text(self.gross),
+            "employee_taxes": _money_text(self.employee_taxes),
+            "employee_deductions": _money_text(self.employee_deductions),
+            "net_pay": _money_text(self.net_pay),
+            "employer_contributions": _money_text(self.employer_contributions),
         }
 
 
@@ -173,11 +179,13 @@ class PayrollRunCandidate:
             "population_digest": self.population_digest,
             "currency": self.currency,
             "members": tuple(item.canonical_content() for item in self.members),
-            "aggregate_gross": str(self.aggregate_gross),
-            "aggregate_employee_taxes": str(self.aggregate_employee_taxes),
-            "aggregate_employee_deductions": str(self.aggregate_employee_deductions),
-            "aggregate_net_pay": str(self.aggregate_net_pay),
-            "aggregate_employer_contributions": str(
+            "aggregate_gross": _money_text(self.aggregate_gross),
+            "aggregate_employee_taxes": _money_text(self.aggregate_employee_taxes),
+            "aggregate_employee_deductions": _money_text(
+                self.aggregate_employee_deductions
+            ),
+            "aggregate_net_pay": _money_text(self.aggregate_net_pay),
+            "aggregate_employer_contributions": _money_text(
                 self.aggregate_employer_contributions
             ),
             "supersedes_run_identity": self.supersedes_run_identity,

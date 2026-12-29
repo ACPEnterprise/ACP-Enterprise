@@ -3,6 +3,7 @@ import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PayrollRoute } from "./PayrollRoute";
 import { usePayrollPeriodOperations } from "../hooks/usePayroll";
+import { useCurrentPayPeriod, usePayPeriods } from "../hooks/useWorkdayTime";
 
 const permissions = vi.hoisted(() => ({ values: new Set<string>() }));
 const period = { id: "period-1", period_start: "2026-12-14", period_end: "2026-12-20", processing_date: "2026-12-21", payday: "2026-12-25", timezone: "America/New_York", schedule_definition_id: "company.weekly.sunday.0000.v1", schedule_version: 1 };
@@ -47,11 +48,26 @@ describe("PayrollRoute", () => {
     renderRoute("/payroll?period=period-1"); expect(screen.getByText("Step 2 — Select employees")).toBeVisible(); expect(screen.getByText("Alex Donahue")).toBeVisible(); expect(screen.getByText("Michael Fouse")).toBeVisible(); expect(screen.queryByText("Inactive Employee")).not.toBeInTheDocument(); fireEvent.click(screen.getByLabelText("Select all employees")); expect(screen.getByLabelText("Include Alex Donahue")).toBeChecked(); expect(screen.getByLabelText("Include Michael Fouse")).toBeChecked();
   });
 
+  it("accepts the period-qualified active status returned by Payroll", () => {
+    vi.mocked(usePayrollPeriodOperations).mockReturnValue({ data: { employees: [{ ...employees[0], employment_status_as_of: "ACTIVE_AS_OF_PERIOD" }] }, isPending: false, isError: false } as never);
+    renderRoute("/payroll?period=period-1");
+    expect(screen.getByLabelText("Include Alex Donahue")).toBeVisible();
+  });
+
   it("opens daily hours with blanks for missing time and a calculate action", async () => {
     renderRoute("/payroll?period=period-1"); fireEvent.click(screen.getByLabelText("Select all employees")); fireEvent.click(screen.getByRole("button", { name: "Review hours" })); expect(screen.getByText("Step 3 — Review hours")).toBeVisible(); await waitFor(() => expect(screen.getByLabelText("Alex Donahue hours 2026-12-14")).toHaveValue(8)); expect(screen.getByLabelText(/Michael Fouse hours 2026-12-14/)).toHaveValue(null); expect(screen.getAllByText(/Missing/).length).toBeGreaterThan(0); expect(screen.getByRole("button", { name: "Calculate Payroll" })).toBeVisible();
   });
 
   it("keeps history separate from current payroll", () => {
     renderRoute(); fireEvent.click(screen.getByRole("button", { name: "Payroll History" })); expect(screen.getByRole("heading", { name: "Payroll History" })).toBeVisible(); expect(screen.getByText(/Previously paid payroll remains separate/)).toBeVisible();
+  });
+
+  it("renders an empty landing page when no pay period exists", () => {
+    vi.mocked(useCurrentPayPeriod).mockReturnValue({ data: undefined, isPending: false } as never);
+    vi.mocked(usePayPeriods).mockReturnValue({ data: [], isPending: false } as never);
+    vi.mocked(usePayrollPeriodOperations).mockReturnValue({ data: undefined, isPending: true, isError: false } as never);
+    renderRoute();
+    expect(screen.getByText("No payroll week exists yet.")).toBeVisible();
+    expect(screen.queryByText("Loading payroll weeks")).not.toBeInTheDocument();
   });
 });

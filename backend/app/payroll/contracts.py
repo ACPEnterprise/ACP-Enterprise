@@ -21,6 +21,12 @@ COMPENSATION_AUTHORITY_DEFINITION_VERSION = "payroll.compensation-authority.v1"
 PAYROLL_ADMISSION_DEFINITION_VERSION = "payroll.calculation-admission.v1"
 
 
+def _fixed_decimal(value: Decimal, places: str) -> str:
+    """Keep signed authority digests stable across database numeric scales."""
+
+    return format(value.quantize(Decimal(places)), "f")
+
+
 class PayrollAuthorityError(ValueError):
     pass
 
@@ -473,10 +479,10 @@ class ApprovedCompensationAuthority:
             if self.effective_end
             else None,
             "compensation_type": self.compensation_type.value,
-            "hourly_rate": str(self.hourly_rate)
+            "hourly_rate": _fixed_decimal(self.hourly_rate, "0.0001")
             if self.hourly_rate is not None
             else None,
-            "salary_amount": str(self.salary_amount)
+            "salary_amount": _fixed_decimal(self.salary_amount, "0.01")
             if self.salary_amount is not None
             else None,
             "salary_frequency": self.salary_frequency,

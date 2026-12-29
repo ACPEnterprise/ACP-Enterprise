@@ -354,7 +354,7 @@ export const luminaryHandle = {
 
 export const payrollHandle = {
   workspace: {
-    pageTitle: "Payroll Administration",
+    pageTitle: "Payroll",
     breadcrumbs: [{ label: "Payroll" }],
     helpTopic: "payroll-administration",
     aiContext: "payroll-administration",
