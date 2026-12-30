@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -27,6 +27,7 @@ from app.platform.permissions.authorization import AuthorizationContext
 from app.qbo_source.manual_archive import (
     QboEvidenceProjectionError,
     manual_archive_authorized_for_company,
+    project_manual_debt_obligations,
     project_manual_profit_and_loss,
 )
 
@@ -40,16 +41,47 @@ def _today() -> date:
     return datetime.now(timezone.utc).date()
 
 
+class DebtObligationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    lender: str = Field(default="", max_length=160)
+    loan_type: str = Field(default="other", max_length=80)
+    outstanding_balance: Decimal | None = Field(default=None, ge=0)
+    fixed_monthly_payment: Decimal | None = Field(default=None, ge=0)
+    revenue_based_repayment_percent: Decimal | None = Field(default=None, ge=0, le=100)
+    payment_source: str = Field(default="general revenue", max_length=120)
+    payment_source_share_percent: Decimal = Field(default=Decimal(100), ge=0, le=100)
+    interest_and_financing_cost_annual: Decimal | None = Field(default=None, ge=0)
+    expected_payoff_date: date | None = None
+
+    @field_validator(
+        "outstanding_balance",
+        "fixed_monthly_payment",
+        "revenue_based_repayment_percent",
+        "interest_and_financing_cost_annual",
+        "expected_payoff_date",
+        mode="before",
+    )
+    @classmethod
+    def blank_optional_values_are_missing(cls, value: object) -> object:
+        return None if value == "" else value
+
+
 class PlanningAssessmentRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     desired_annual_owner_compensation: Decimal = Field(default=Decimal(0), ge=0)
     desired_annual_net_profit: Decimal = Field(default=Decimal(0), ge=0)
+    desired_annual_cash_surplus: Decimal = Field(default=Decimal(0), ge=0)
     technician_count: Decimal = Field(default=Decimal(1), gt=0)
     paid_hours_per_technician: Decimal = Field(default=Decimal(2080), gt=0)
     efficiency_percent: Decimal = Field(default=Decimal(70), ge=30, le=90)
+    current_billing_rate: Decimal = Field(default=Decimal(225), ge=0)
+    credit_card_payment_share_percent: Decimal = Field(default=Decimal(50), ge=0, le=100)
+    credit_card_repayment_percent: Decimal = Field(default=Decimal("18.5"), ge=0, le=100)
     labor_recovery_rate: Decimal | None = Field(default=None, ge=0)
     material_markup_percent: Decimal | None = Field(default=None, ge=0)
+    debt_obligations: list[DebtObligationRequest] = Field(default_factory=list, max_length=50)
     effective_start: date | None = None
 
 
@@ -69,6 +101,72 @@ def _money(value: Decimal | int | str | None) -> Decimal | None:
 
 def _rounded(value: Decimal) -> str:
     return str(value.quantize(MONEY_QUANT))
+
+
+def _serialized_obligation(obligation: DebtObligationRequest) -> dict[str, Any]:
+    return {
+        "lender": obligation.lender,
+        "loan_type": obligation.loan_type,
+        "outstanding_balance": _rounded(obligation.outstanding_balance)
+        if obligation.outstanding_balance is not None
+        else None,
+        "fixed_monthly_payment": _rounded(obligation.fixed_monthly_payment)
+        if obligation.fixed_monthly_payment is not None
+        else None,
+        "revenue_based_repayment_percent": _rounded(
+            obligation.revenue_based_repayment_percent
+        )
+        if obligation.revenue_based_repayment_percent is not None
+        else None,
+        "payment_source": obligation.payment_source,
+        "payment_source_share_percent": _rounded(
+            obligation.payment_source_share_percent
+        ),
+        "interest_and_financing_cost_annual": _rounded(
+            obligation.interest_and_financing_cost_annual
+        )
+        if obligation.interest_and_financing_cost_annual is not None
+        else None,
+        "expected_payoff_date": obligation.expected_payoff_date.isoformat()
+        if obligation.expected_payoff_date is not None
+        else None,
+    }
+
+
+def _debt_totals(request: PlanningAssessmentRequest) -> dict[str, Decimal]:
+    fixed_monthly = sum(
+        (item.fixed_monthly_payment or Decimal(0) for item in request.debt_obligations),
+        Decimal(0),
+    )
+    obligation_revenue_percent = sum(
+        (
+            (item.revenue_based_repayment_percent or Decimal(0))
+            * item.payment_source_share_percent
+            / Decimal(100)
+            for item in request.debt_obligations
+        ),
+        Decimal(0),
+    )
+    credit_card_effective_percent = (
+        request.credit_card_payment_share_percent
+        * request.credit_card_repayment_percent
+        / Decimal(100)
+    )
+    return {
+        "fixed_monthly": fixed_monthly,
+        "fixed_annual": fixed_monthly * Decimal(12),
+        "interest_annual": sum(
+            (
+                item.interest_and_financing_cost_annual or Decimal(0)
+                for item in request.debt_obligations
+            ),
+            Decimal(0),
+        ),
+        "credit_card_effective_percent": credit_card_effective_percent,
+        "obligation_revenue_percent": obligation_revenue_percent,
+        "total_revenue_deduction_percent": credit_card_effective_percent
+        + obligation_revenue_percent,
+    }
 
 
 def _annualized(value: Decimal, factor: Decimal) -> Decimal:
@@ -126,6 +224,26 @@ def _source_rows(
     return values, report
 
 
+def _source_debt_obligations(
+    *, company_id: UUID | None = None, company_code: str | None = None
+) -> dict[str, Any] | None:
+    root_value = settings.qbo_manual_archive_root
+    if not root_value:
+        return None
+    if company_id is not None and not manual_archive_authorized_for_company(
+        company_id=company_id,
+        company_code=company_code,
+        manual_archive_root=root_value,
+        production_company_id=settings.qbo_production_acp_company_id,
+        manual_archive_company_code=settings.qbo_manual_archive_company_code,
+    ):
+        return None
+    try:
+        return project_manual_debt_obligations(root=Path(root_value))
+    except (OSError, QboEvidenceProjectionError, ValueError):
+        return None
+
+
 def source_candidate(
     *, company_id: UUID | None = None, company_code: str | None = None
 ) -> dict[str, Any]:
@@ -136,6 +254,10 @@ def source_candidate(
             "classification": "UNAVAILABLE",
             "message": "No protected QuickBooks P&L archive is mounted in this runtime.",
         }
+    debt_evidence = _source_debt_obligations(
+        company_id=company_id,
+        company_code=company_code,
+    )
     return {
         "available": True,
         "classification": "SOURCE_BACKED_PRELIMINARY",
@@ -147,6 +269,7 @@ def source_candidate(
         "source_digest": report["source_digest"],
         "reconciled_to_acp_accounting": bool(report["accepted_as_acp_accounting"]),
         "values": {key: _rounded(value) for key, value in values.items()},
+        "debt_evidence": debt_evidence,
     }
 
 
@@ -187,6 +310,9 @@ def _default_inputs(
         "fleet_costs": _source_value(values, "Vehicle Expense"),
         "insurance": _source_value(values, "Insurance", "Insurance Expense"),
         "marketing": _source_value(values, "Advertising", "Advertising and Promotion"),
+        "interest_expenses": _source_value(values, "Interest Expense"),
+        "loan_fees": _source_value(values, "Loan Fees"),
+        "merchant_fees": _source_value(values, "Merchant Fees"),
         "other_expenses": _source_value(
             values, "Ask My Accountant", "Total Other Expenses", "Other Expenses"
         ),
@@ -229,19 +355,101 @@ def calculate_assessment(
         * request.efficiency_percent
         / Decimal(100)
     )
-    target_revenue = (
-        annual_costs + request.desired_annual_owner_compensation + request.desired_annual_net_profit
+    debt = _debt_totals(request)
+    revenue_deduction_rate = debt["total_revenue_deduction_percent"] / Decimal(100)
+    economic_break_even = (
+        annual_costs + request.desired_annual_owner_compensation
         if annual_costs is not None
+        else None
+    )
+    target_revenue = (
+        economic_break_even + request.desired_annual_net_profit
+        if economic_break_even is not None
         else None
     )
     break_even_hourly = annual_costs / productive_hours if annual_costs is not None and productive_hours else None
     target_hourly = target_revenue / productive_hours if target_revenue is not None and productive_hours else None
+    economic_hourly = economic_break_even / productive_hours if economic_break_even is not None and productive_hours else None
+    material_cogs = annual["material_cogs"]
+    financing_costs_in_operating_expenses = sum(
+        (
+            value or Decimal(0)
+            for value in (
+                annual["interest_expenses"],
+                annual["loan_fees"],
+                annual["merchant_fees"],
+            )
+        ),
+        Decimal(0),
+    )
+    confirmed_interest_annual = debt["interest_annual"]
+    debt_terms_confirmed = bool(request.debt_obligations) and all(
+        item.fixed_monthly_payment is not None for item in request.debt_obligations
+    )
+    financing_costs_removed_for_cash = (
+        financing_costs_in_operating_expenses
+        if debt_terms_confirmed
+        and confirmed_interest_annual >= financing_costs_in_operating_expenses.quantize(MONEY_QUANT)
+        else Decimal(0)
+    )
+    cash_operating_costs = (
+        max(annual_costs - financing_costs_removed_for_cash, Decimal(0))
+        if annual_costs is not None
+        else None
+    )
+    # Interest and fees already present in the P&L are removed only after the
+    # owner supplies complete debt terms and explicit interest coverage. This
+    # keeps full debt payments (including principal) in the cash model without
+    # understating cash break-even when debt terms are still unknown.
+    cash_break_even_base = (
+        cash_operating_costs
+        + request.desired_annual_owner_compensation
+        + debt["fixed_annual"]
+        if cash_operating_costs is not None
+        else None
+    )
+    cash_break_even = (
+        cash_break_even_base / (Decimal(1) - revenue_deduction_rate)
+        if cash_break_even_base is not None and revenue_deduction_rate < Decimal(1)
+        else None
+    )
+    cash_target_base = (
+        cash_break_even_base + request.desired_annual_cash_surplus
+        if cash_break_even_base is not None
+        else None
+    )
+    cash_target_revenue = (
+        cash_target_base / (Decimal(1) - revenue_deduction_rate)
+        if cash_target_base is not None and revenue_deduction_rate < Decimal(1)
+        else None
+    )
+    cash_hourly = cash_break_even / productive_hours if cash_break_even is not None and productive_hours else None
+    labor_only_target = (
+        annual_costs - material_cogs + request.desired_annual_owner_compensation + request.desired_annual_net_profit
+        if annual_costs is not None and material_cogs is not None
+        else None
+    )
+    labor_only_hourly = labor_only_target / productive_hours if labor_only_target is not None and productive_hours else None
     annualized_revenue = annual["revenue"]
     current_net_income = (
         annualized_revenue - annual_costs - annual["other_expenses"]
         if annualized_revenue is not None
         and annual_costs is not None
         and annual["other_expenses"] is not None
+        else None
+    )
+    projected_cash_surplus = (
+        annualized_revenue * (Decimal(1) - revenue_deduction_rate) - cash_break_even_base
+        if annualized_revenue is not None and cash_break_even_base is not None
+        else None
+    )
+    capacity_revenue = productive_hours * request.current_billing_rate
+    projected_profit_at_current_rate = (
+        capacity_revenue - economic_break_even if economic_break_even is not None else None
+    )
+    projected_cash_at_current_rate = (
+        capacity_revenue * (Decimal(1) - revenue_deduction_rate) - cash_break_even_base
+        if cash_break_even_base is not None
         else None
     )
     optional_round = lambda value: _rounded(value) if value is not None else None
@@ -252,12 +460,32 @@ def calculate_assessment(
         "break_even_revenue_annual": optional_round(annual_costs),
         "break_even_revenue_monthly": optional_round(annual_costs / Decimal(12)) if annual_costs is not None else None,
         "break_even_revenue_weekly": optional_round(annual_costs / Decimal(52)) if annual_costs is not None else None,
+        "economic_break_even_revenue_annual": optional_round(economic_break_even),
+        "economic_break_even_revenue_monthly": optional_round(economic_break_even / Decimal(12)) if economic_break_even is not None else None,
+        "cash_flow_break_even_revenue_annual": optional_round(cash_break_even),
+        "cash_flow_break_even_revenue_monthly": optional_round(cash_break_even / Decimal(12)) if cash_break_even is not None else None,
         "required_revenue_annual": optional_round(target_revenue),
         "required_revenue_monthly": optional_round(target_revenue / Decimal(12)) if target_revenue is not None else None,
+        "required_cash_revenue_annual": optional_round(cash_target_revenue),
+        "required_cash_revenue_monthly": optional_round(cash_target_revenue / Decimal(12)) if cash_target_revenue is not None else None,
         "productive_hours_annual": _rounded(productive_hours),
         "break_even_recovery_per_productive_hour": optional_round(break_even_hourly),
+        "economic_break_even_recovery_per_productive_hour": optional_round(economic_hourly),
+        "cash_flow_break_even_recovery_per_productive_hour": optional_round(cash_hourly),
         "required_recovery_per_productive_hour": optional_round(target_hourly),
+        "required_labor_only_recovery_per_productive_hour": optional_round(labor_only_hourly),
         "current_net_income_annualized": optional_round(current_net_income),
+        "projected_cash_surplus_annual": optional_round(projected_cash_surplus),
+        "projected_revenue_at_current_billing_rate": optional_round(capacity_revenue),
+        "projected_profit_at_current_billing_rate": optional_round(projected_profit_at_current_rate),
+        "projected_cash_at_current_billing_rate": optional_round(projected_cash_at_current_rate),
+        "fixed_debt_service_annual": optional_round(debt["fixed_annual"]),
+        "fixed_debt_service_monthly": optional_round(debt["fixed_monthly"]),
+        "interest_and_financing_cost_annual": optional_round(debt["interest_annual"]),
+        "financing_costs_in_operating_expenses": optional_round(financing_costs_in_operating_expenses),
+        "financing_costs_removed_for_cash": optional_round(financing_costs_removed_for_cash),
+        "credit_card_effective_deduction_percent": _rounded(debt["credit_card_effective_percent"]),
+        "total_revenue_based_deduction_percent": _rounded(debt["total_revenue_deduction_percent"]),
         "material_cogs_annualized": optional_round(annual["material_cogs"]),
         "direct_labor_annualized": optional_round(annual["direct_labor_costs"]),
         "employer_burden_annualized": optional_round(annual["employer_burden"]),
@@ -275,6 +503,12 @@ def calculate_assessment(
                 "productive_hours": _rounded(hours),
                 "required_revenue": optional_round(target_revenue),
                 "required_recovery_per_productive_hour": optional_round(target_revenue / hours) if target_revenue is not None and hours else None,
+                "operating_break_even_revenue": optional_round(annual_costs),
+                "economic_break_even_revenue": optional_round(economic_break_even),
+                "cash_flow_break_even_revenue": optional_round(cash_break_even),
+                "cash_flow_recovery_per_productive_hour": optional_round(cash_break_even / hours) if cash_break_even is not None and hours else None,
+                "projected_profit_at_current_billing_rate": optional_round(hours * request.current_billing_rate - economic_break_even) if economic_break_even is not None else None,
+                "projected_cash_at_current_billing_rate": optional_round(hours * request.current_billing_rate * (Decimal(1) - revenue_deduction_rate) - cash_break_even_base) if cash_break_even_base is not None else None,
             }
         )
     source_label = "the protected QuickBooks P&L export" if source.get("available") else "no connected source report"
@@ -288,11 +522,18 @@ def calculate_assessment(
                 **defaults,
                 "desired_annual_owner_compensation": request.desired_annual_owner_compensation,
                 "desired_annual_net_profit": request.desired_annual_net_profit,
+                "desired_annual_cash_surplus": request.desired_annual_cash_surplus,
                 "technician_count": request.technician_count,
                 "paid_hours_per_technician": request.paid_hours_per_technician,
                 "efficiency_percent": request.efficiency_percent,
+                "current_billing_rate": request.current_billing_rate,
+                "credit_card_payment_share_percent": request.credit_card_payment_share_percent,
+                "credit_card_repayment_percent": request.credit_card_repayment_percent,
                 "labor_recovery_rate": request.labor_recovery_rate,
                 "material_markup_percent": request.material_markup_percent,
+                "debt_obligations": [
+                    _serialized_obligation(item) for item in request.debt_obligations
+                ],
             }.items()
         },
         "source_basis": {
@@ -305,12 +546,16 @@ def calculate_assessment(
             "Review the owner compensation and net profit objectives before approving a pricing policy.",
             "Separate field labor from office payroll and confirm technician capacity to improve the hourly recovery result.",
             "Reconcile the QuickBooks export to the current reporting period before treating the assessment as certified actual performance.",
+            "Compare actual measured productive efficiency with the planning assumption; lower efficiency raises the recovery required from each productive hour.",
+            "Review fixed debt service and revenue-based financing deductions separately from accounting expenses; principal repayments reduce cash without being operating expense.",
         ],
         "limitations": [
             "The protected report ends on 2026-11-19 and is annualized for planning." if source.get("available") else "A protected QuickBooks report is not available to this company context.",
             "The assessment remains conditional until revenue, COGS, payroll, and operating-expense control totals are present." if not complete_source else "Control totals are present for this preliminary planning calculation.",
             "Field-versus-office labor allocation is not supplied by the P&L and is therefore not inferred.",
             "Material cost is shown separately; no material markup is activated until an owner approves a pricing policy.",
+            "Cash flow uses revenue as a collected-revenue planning proxy; bank deposits and receivables are not independently reconciled in this assessment.",
+            "Source interest, loan fees, and merchant fees remain in the cash model until complete debt terms and explicit interest coverage are confirmed; only then are matching source financing costs removed before full debt service is added.",
         ],
         "missing_owner_inputs": [
             "Desired annual owner compensation",
@@ -343,7 +588,24 @@ async def current_assessment(session: AsyncSession, context: AuthorizationContex
         )
         assessment.update({"assessment_id": None, "status": "candidate"})
         return assessment
-    payload = dict(row.parameters)
+    stored = dict(row.parameters)
+    try:
+        raw_inputs = stored.get("inputs", {})
+        request_fields = set(PlanningAssessmentRequest.model_fields)
+        request = PlanningAssessmentRequest.model_validate(
+            {
+                key: value
+                for key, value in raw_inputs.items()
+                if key in request_fields
+            }
+        )
+        payload = calculate_assessment(
+            request,
+            company_id=context.company.id,
+            company_code=context.company.code,
+        )
+    except (TypeError, ValueError):
+        payload = stored
     payload.update({"assessment_id": str(row.id), "status": row.lifecycle})
     approved = next((item for item in rows if item.lifecycle == "approved"), None)
     if approved is not None and approved.id != row.id:

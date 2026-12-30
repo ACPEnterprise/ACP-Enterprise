@@ -298,6 +298,69 @@ def project_manual_profit_and_loss(
     }
 
 
+def project_manual_debt_obligations(*, root: Path) -> dict[str, object]:
+    """Project debt-like account balances for planning; terms remain unavailable."""
+    root = root.expanduser().resolve()
+    manifest = _read_json(root / "custody-manifest.json")
+    files = manifest.get("files", [])
+    if not isinstance(files, list):
+        raise QboEvidenceProjectionError("manual_archive_file_inventory_invalid")
+    _verify_inventory(root, files)
+    register = _read_json(root / "reconciliation-register.json")
+    connection = _mapping(register.get("connection"))
+    account_path = root / "raw" / "All County Plumbing and Leak_Account List.xlsx"
+    rows = _data_rows(account_path, header_contains="Account Name")
+    obligations: list[dict[str, object]] = []
+    for index, row in enumerate(rows):
+        name = str(row.get("Account Name") or "").strip()
+        account_type = str(row.get("Type") or "").strip()
+        detail_type = str(row.get("Detail type") or "").strip()
+        is_credit_card = account_type == "Credit Card"
+        is_loan = account_type in {"Other Current Liabilities", "Long Term Liabilities"} and (
+            "loan" in name.lower()
+            or "loan" in detail_type.lower()
+            or detail_type == "Notes Payable"
+            or detail_type == "Loan Payable"
+        )
+        if not name or not (is_credit_card or is_loan):
+            continue
+        balance = _amount(row.get("Total balance"))
+        obligations.append(
+            {
+                "source_id": f"manual-debt-{index + 1}",
+                "lender": name,
+                "loan_type": "credit card" if is_credit_card else "loan or financing",
+                "outstanding_balance": balance,
+                "account_type": account_type,
+                "detail_type": detail_type,
+                "payment_terms_state": "unavailable",
+                "source_as_of": str(
+                    _mapping(register.get("current_acquisition")).get("cutoff")
+                    or ""
+                ),
+            }
+        )
+    return {
+        "contract_version": "qbo-source-backed-debt-obligations/v1",
+        "source": "QuickBooks Online manual archive account list",
+        "source_company": _required_text(connection, "company_name"),
+        "source_as_of": str(
+            _mapping(register.get("current_acquisition")).get("cutoff") or ""
+        ),
+        "available": True,
+        "accepted_as_acp_accounting": False,
+        "payment_terms_state": "unavailable",
+        "obligations": obligations,
+        "mutation_authority": "none",
+        "limitations": [
+            "account_balance_evidence_only",
+            "monthly_payment_terms_not_present_in_account_list",
+            "principal_and_interest_not_separately_classified",
+            "source_reported_not_posted_acp_ledger",
+        ],
+    }
+
+
 def project_manual_aged_receivables(
     *, root: Path, report_date: str
 ) -> dict[str, object]:

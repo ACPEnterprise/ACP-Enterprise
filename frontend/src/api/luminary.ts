@@ -457,6 +457,12 @@ export interface LuminaryPlanningAssessment {
     productive_hours: string;
     required_revenue: string;
     required_recovery_per_productive_hour: string;
+    operating_break_even_revenue: string | null;
+    economic_break_even_revenue: string | null;
+    cash_flow_break_even_revenue: string | null;
+    cash_flow_recovery_per_productive_hour: string | null;
+    projected_profit_at_current_billing_rate: string | null;
+    projected_cash_at_current_billing_rate: string | null;
   }>;
   source_candidate: {
     available: boolean;
@@ -468,6 +474,22 @@ export interface LuminaryPlanningAssessment {
     source_digest?: string;
     reconciled_to_acp_accounting?: boolean;
     message?: string;
+    debt_evidence?: {
+      available: boolean;
+      source: string;
+      source_as_of: string;
+      payment_terms_state: string;
+      obligations: Array<{
+        source_id: string;
+        lender: string;
+        loan_type: string;
+        outstanding_balance: { amount: string | null; state: string };
+        account_type: string;
+        detail_type: string;
+        payment_terms_state: string;
+      }>;
+      limitations: string[];
+    } | null;
   };
   source_basis: {
     reporting_period: { start: string; end: string };
@@ -488,11 +510,26 @@ export interface LuminaryPlanningAssessment {
 export interface LuminaryPlanningRequest {
   desired_annual_owner_compensation: string;
   desired_annual_net_profit: string;
+  desired_annual_cash_surplus: string;
   technician_count: string;
   paid_hours_per_technician: string;
   efficiency_percent: string;
+  current_billing_rate: string;
+  credit_card_payment_share_percent: string;
+  credit_card_repayment_percent: string;
   labor_recovery_rate?: string | null;
   material_markup_percent?: string | null;
+  debt_obligations: Array<{
+    lender: string;
+    loan_type: string;
+    outstanding_balance: string;
+    fixed_monthly_payment: string;
+    revenue_based_repayment_percent: string;
+    payment_source: string;
+    payment_source_share_percent: string;
+    interest_and_financing_cost_annual: string;
+    expected_payoff_date: string;
+  }>;
 }
 
 export async function getLuminaryPlanning() {

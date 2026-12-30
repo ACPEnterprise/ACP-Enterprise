@@ -97,3 +97,114 @@ def test_missing_other_expenses_does_not_become_zero_net_income(monkeypatch) -> 
 
     assert result["results"]["break_even_revenue_annual"] == "452.01"
     assert result["results"]["current_net_income_annualized"] is None
+
+
+def test_cash_flow_break_even_separates_owner_compensation_debt_and_card_deduction(monkeypatch) -> None:
+    monkeypatch.setattr(
+        planning,
+        "_source_rows",
+        lambda **_: (
+            {
+                "Total Income": Decimal("100000"),
+                "Total COGS": Decimal("10000"),
+                "Total Expenses": Decimal("20000"),
+                "Supplies & Material - COGS": Decimal("10000"),
+            },
+            _report(),
+        ),
+    )
+
+    result = planning.calculate_assessment(
+        planning.PlanningAssessmentRequest(
+            desired_annual_owner_compensation=Decimal("10000"),
+            desired_annual_net_profit=Decimal("5000"),
+            desired_annual_cash_surplus=Decimal("3000"),
+            technician_count=Decimal("1"),
+            paid_hours_per_technician=Decimal("1000"),
+            efficiency_percent=Decimal("50"),
+            credit_card_payment_share_percent=Decimal("50"),
+            credit_card_repayment_percent=Decimal("18.5"),
+            current_billing_rate=Decimal("225"),
+            debt_obligations=[
+                planning.DebtObligationRequest(
+                    lender="Equipment lender",
+                    fixed_monthly_payment=Decimal("100"),
+                )
+            ],
+        )
+    )
+
+    assert result["results"]["break_even_revenue_annual"] == "33900.93"
+    assert result["results"]["economic_break_even_revenue_annual"] == "43900.93"
+    assert result["results"]["fixed_debt_service_annual"] == "1200.00"
+    assert result["results"]["credit_card_effective_deduction_percent"] == "9.25"
+    assert result["results"]["cash_flow_break_even_revenue_annual"] == "49697.99"
+    assert result["results"]["required_cash_revenue_annual"] == "53003.78"
+
+
+def test_debt_obligation_repayment_percentage_uses_payment_source_share(monkeypatch) -> None:
+    monkeypatch.setattr(
+        planning,
+        "_source_rows",
+        lambda **_: ({}, None),
+    )
+    request = planning.PlanningAssessmentRequest(
+        debt_obligations=[
+            planning.DebtObligationRequest(
+                revenue_based_repayment_percent=Decimal("10"),
+                payment_source_share_percent=Decimal("50"),
+            )
+        ]
+    )
+    assert planning._debt_totals(request)["obligation_revenue_percent"] == Decimal("5")
+
+
+def test_source_financing_cost_is_retained_until_debt_terms_are_confirmed(monkeypatch) -> None:
+    monkeypatch.setattr(
+        planning,
+        "_source_rows",
+        lambda **_: (
+            {
+                "Total Income": Decimal("1000"),
+                "Total COGS": Decimal("100"),
+                "Total Expenses": Decimal("300"),
+                "Interest Expense": Decimal("50"),
+            },
+            _report(),
+        ),
+    )
+
+    result = planning.calculate_assessment(planning.PlanningAssessmentRequest())
+
+    assert result["results"]["financing_costs_in_operating_expenses"] == "56.50"
+    assert result["results"]["financing_costs_removed_for_cash"] == "0.00"
+
+
+def test_source_financing_cost_is_removed_only_with_explicit_interest_coverage(monkeypatch) -> None:
+    monkeypatch.setattr(
+        planning,
+        "_source_rows",
+        lambda **_: (
+            {
+                "Total Income": Decimal("1000"),
+                "Total COGS": Decimal("100"),
+                "Total Expenses": Decimal("300"),
+                "Interest Expense": Decimal("50"),
+            },
+            _report(),
+        ),
+    )
+
+    result = planning.calculate_assessment(
+        planning.PlanningAssessmentRequest(
+            debt_obligations=[
+                planning.DebtObligationRequest(
+                    lender="Confirmed lender",
+                    fixed_monthly_payment=Decimal("100"),
+                    interest_and_financing_cost_annual=Decimal("56.50"),
+                )
+            ]
+        )
+    )
+
+    assert result["results"]["financing_costs_removed_for_cash"] == "56.50"

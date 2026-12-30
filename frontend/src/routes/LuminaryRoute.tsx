@@ -251,11 +251,16 @@ function PlanningDashboard({ canRead, canAnalyze }: { canRead: boolean; canAnaly
   const [form, setForm] = useState<LuminaryPlanningRequest>({
     desired_annual_owner_compensation: "0",
     desired_annual_net_profit: "0",
+    desired_annual_cash_surplus: "0",
     technician_count: "1",
     paid_hours_per_technician: "2080",
     efficiency_percent: "70",
+    current_billing_rate: "225",
+    credit_card_payment_share_percent: "50",
+    credit_card_repayment_percent: "18.5",
     labor_recovery_rate: "",
     material_markup_percent: "",
+    debt_obligations: [],
   });
   const [assessment, setAssessment] = useState<LuminaryPlanningAssessment | null>(null);
   useEffect(() => {
@@ -268,15 +273,55 @@ function PlanningDashboard({ canRead, canAnalyze }: { canRead: boolean; canAnaly
       ...current,
       desired_annual_owner_compensation: inputs.desired_annual_owner_compensation ?? current.desired_annual_owner_compensation,
       desired_annual_net_profit: inputs.desired_annual_net_profit ?? current.desired_annual_net_profit,
+      desired_annual_cash_surplus: inputs.desired_annual_cash_surplus ?? current.desired_annual_cash_surplus,
       technician_count: inputs.technician_count ?? current.technician_count,
       paid_hours_per_technician: inputs.paid_hours_per_technician ?? current.paid_hours_per_technician,
       efficiency_percent: inputs.efficiency_percent ?? current.efficiency_percent,
+      current_billing_rate: inputs.current_billing_rate ?? current.current_billing_rate,
+      credit_card_payment_share_percent: inputs.credit_card_payment_share_percent ?? current.credit_card_payment_share_percent,
+      credit_card_repayment_percent: inputs.credit_card_repayment_percent ?? current.credit_card_repayment_percent,
       labor_recovery_rate: inputs.labor_recovery_rate ?? "",
       material_markup_percent: inputs.material_markup_percent ?? "",
+      debt_obligations: Array.isArray(inputs.debt_obligations)
+        ? inputs.debt_obligations.map((item) => ({
+          lender: String(item.lender ?? ""),
+          loan_type: String(item.loan_type ?? "other"),
+          outstanding_balance: String(item.outstanding_balance ?? ""),
+          fixed_monthly_payment: String(item.fixed_monthly_payment ?? ""),
+          revenue_based_repayment_percent: String(item.revenue_based_repayment_percent ?? ""),
+          payment_source: String(item.payment_source ?? "general revenue"),
+          payment_source_share_percent: String(item.payment_source_share_percent ?? "100"),
+          interest_and_financing_cost_annual: String(item.interest_and_financing_cost_annual ?? ""),
+          expected_payoff_date: String(item.expected_payoff_date ?? ""),
+        }))
+        : current.debt_obligations,
     }));
   }, [planning.data, assessment]);
   const update = (key: keyof LuminaryPlanningRequest, value: string) =>
     setForm((current) => ({ ...current, [key]: value }));
+  const updateDebt = (index: number, key: keyof LuminaryPlanningRequest["debt_obligations"][number], value: string) =>
+    setForm((current) => ({
+      ...current,
+      debt_obligations: current.debt_obligations.map((item, itemIndex) => itemIndex === index ? { ...item, [key]: value } : item),
+    }));
+  const addDebt = () => setForm((current) => ({
+    ...current,
+    debt_obligations: [...current.debt_obligations, {
+      lender: "",
+      loan_type: "other",
+      outstanding_balance: "",
+      fixed_monthly_payment: "",
+      revenue_based_repayment_percent: "",
+      payment_source: "general revenue",
+      payment_source_share_percent: "100",
+      interest_and_financing_cost_annual: "",
+      expected_payoff_date: "",
+    }],
+  }));
+  const removeDebt = (index: number) => setForm((current) => ({
+    ...current,
+    debt_obligations: current.debt_obligations.filter((_, itemIndex) => itemIndex !== index),
+  }));
   const runAssessment = async (event: FormEvent) => {
     event.preventDefault();
     if (!canAnalyze) return;
@@ -309,12 +354,15 @@ function PlanningDashboard({ canRead, canAnalyze }: { canRead: boolean; canAnaly
           {[
             ["Annual revenue", results.revenue_annualized],
             ["Annual operating cost", results.operating_cost_annualized],
-            ["Break-even revenue", results.break_even_revenue_annual],
+            ["Operating break-even", results.break_even_revenue_annual],
+            ["Economic break-even", results.economic_break_even_revenue_annual],
+            ["Cash-flow break-even", results.cash_flow_break_even_revenue_annual],
+            ["Required cash revenue", results.required_cash_revenue_annual],
             ["Recovery per productive hour", results.required_recovery_per_productive_hour],
             ["Material cost", results.material_cogs_annualized],
             ["Labor cost", results.direct_labor_annualized],
             ["Employer burden", results.employer_burden_annualized],
-            ["Current annual profitability", results.current_net_income_annualized],
+            ["Projected cash surplus", results.projected_cash_surplus_annual],
           ].map(([label, value]) => (
             <div className="rounded-lg bg-surface-muted p-3" key={label}>
               <p className="text-xs font-semibold uppercase tracking-wide text-content-muted">{label}</p>
@@ -329,6 +377,9 @@ function PlanningDashboard({ canRead, canAnalyze }: { canRead: boolean; canAnaly
           <Field label="Desired annual net profit after compensation">
             <Input type="number" min="0" step="0.01" value={form.desired_annual_net_profit} onChange={(event) => update("desired_annual_net_profit", event.target.value)} />
           </Field>
+          <Field label="Desired annual cash surplus after debt service">
+            <Input type="number" min="0" step="0.01" value={form.desired_annual_cash_surplus} onChange={(event) => update("desired_annual_cash_surplus", event.target.value)} />
+          </Field>
           <Field label="Technicians included in planning">
             <Input type="number" min="0.1" step="0.1" value={form.technician_count} onChange={(event) => update("technician_count", event.target.value)} />
           </Field>
@@ -337,6 +388,15 @@ function PlanningDashboard({ canRead, canAnalyze }: { canRead: boolean; canAnaly
           </Field>
           <Field label="Billable efficiency planning assumption (%)">
             <Input type="number" min="30" max="90" step="1" value={form.efficiency_percent} onChange={(event) => update("efficiency_percent", event.target.value)} />
+          </Field>
+          <Field label="Current billing rate per productive hour">
+            <Input type="number" min="0" step="0.01" value={form.current_billing_rate} onChange={(event) => update("current_billing_rate", event.target.value)} />
+          </Field>
+          <Field label="Customer payments received by credit card (%)">
+            <Input type="number" min="0" max="100" step="0.1" value={form.credit_card_payment_share_percent} onChange={(event) => update("credit_card_payment_share_percent", event.target.value)} />
+          </Field>
+          <Field label="Financing deduction from credit-card receipts (%)">
+            <Input type="number" min="0" max="100" step="0.1" value={form.credit_card_repayment_percent} onChange={(event) => update("credit_card_repayment_percent", event.target.value)} />
           </Field>
           <Field label="Labor recovery rate (optional policy input)">
             <Input type="number" min="0" step="0.01" placeholder="Review before approving" value={form.labor_recovery_rate ?? ""} onChange={(event) => update("labor_recovery_rate", event.target.value)} />
@@ -349,10 +409,49 @@ function PlanningDashboard({ canRead, canAnalyze }: { canRead: boolean; canAnaly
             {current.assessment_id && current.status === "draft" ? <Button type="button" variant="secondary" disabled={!canAnalyze || approve.isPending} loading={approve.isPending} onClick={async () => setAssessment(await approve.mutateAsync(current.assessment_id!))}>Approve planning inputs</Button> : null}
           </div>
         </form>
+        <Card className="border border-stroke">
+          <CardHeader>
+            <CardTitle>Debt and financial obligations</CardTitle>
+            <CardDescription>
+              The credit-card arrangement above is owner-confirmed planning input: {form.credit_card_payment_share_percent}% of receipts × {form.credit_card_repayment_percent}% deduction = {results.credit_card_effective_deduction_percent ?? "9.25"}% of collected revenue. Add other obligations below. Principal is treated as a cash obligation, not operating expense.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {current.source_candidate.debt_evidence?.obligations.length ? <div className="rounded-lg bg-surface-muted p-3"><p className="font-semibold">QuickBooks debt accounts found</p><p className="mt-1 text-sm text-content-muted">Balances below are source-backed as of {current.source_candidate.debt_evidence.source_as_of}. Payment terms were not present, so they are not included in cash break-even until confirmed.</p><div className="mt-2 grid gap-2 sm:grid-cols-2">{current.source_candidate.debt_evidence.obligations.map((obligation) => <div className="rounded-md border border-stroke bg-surface p-2 text-sm" key={obligation.source_id}><div className="flex justify-between gap-2"><span>{obligation.lender}</span><span>{planningMoney(obligation.outstanding_balance.amount)}</span></div><span className="text-xs text-content-muted">{obligation.loan_type} · payment terms needed</span></div>)}</div></div> : null}
+            {form.debt_obligations.length === 0 ? <p className="text-sm text-content-muted">No additional loan or repayment obligations have been entered.</p> : null}
+            {form.debt_obligations.map((obligation, index) => (
+              <div className="rounded-lg border border-stroke p-4" key={`debt-${index}`}>
+                <div className="mb-3 flex items-center justify-between gap-3">
+                  <p className="font-semibold">Additional obligation {index + 1}</p>
+                  <Button type="button" variant="ghost" onClick={() => removeDebt(index)}>Remove</Button>
+                </div>
+                <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+                  <Field label="Lender"><Input value={obligation.lender} onChange={(event) => updateDebt(index, "lender", event.target.value)} /></Field>
+                  <Field label="Loan type"><Input value={obligation.loan_type} onChange={(event) => updateDebt(index, "loan_type", event.target.value)} placeholder="Vehicle, equipment, loan" /></Field>
+                  <Field label="Outstanding balance"><Input type="number" min="0" step="0.01" value={obligation.outstanding_balance} onChange={(event) => updateDebt(index, "outstanding_balance", event.target.value)} /></Field>
+                  <Field label="Fixed monthly payment"><Input type="number" min="0" step="0.01" value={obligation.fixed_monthly_payment} onChange={(event) => updateDebt(index, "fixed_monthly_payment", event.target.value)} /></Field>
+                  <Field label="Revenue-based repayment (%)"><Input type="number" min="0" max="100" step="0.01" value={obligation.revenue_based_repayment_percent} onChange={(event) => updateDebt(index, "revenue_based_repayment_percent", event.target.value)} /></Field>
+                  <Field label="Payment source share (%)"><Input type="number" min="0" max="100" step="0.1" value={obligation.payment_source_share_percent} onChange={(event) => updateDebt(index, "payment_source_share_percent", event.target.value)} /></Field>
+                  <Field label="Payment source"><Input value={obligation.payment_source} onChange={(event) => updateDebt(index, "payment_source", event.target.value)} placeholder="General revenue" /></Field>
+                  <Field label="Annual interest and financing cost"><Input type="number" min="0" step="0.01" value={obligation.interest_and_financing_cost_annual} onChange={(event) => updateDebt(index, "interest_and_financing_cost_annual", event.target.value)} /></Field>
+                  <Field label="Expected payoff date"><Input type="date" value={obligation.expected_payoff_date} onChange={(event) => updateDebt(index, "expected_payoff_date", event.target.value)} /></Field>
+                </div>
+              </div>
+            ))}
+            <Button type="button" variant="outline" onClick={addDebt}>Add financial obligation</Button>
+          </CardContent>
+        </Card>
+        <div className="grid gap-3 md:grid-cols-3">
+          {[
+            ["Accounting profitability", results.current_net_income_annualized],
+            ["Cash-flow surplus after debt", results.projected_cash_surplus_annual],
+            ["Cash-flow break-even monthly", results.cash_flow_break_even_revenue_monthly],
+          ].map(([label, value]) => <div className="rounded-lg bg-surface-muted p-3" key={label}><p className="text-xs font-semibold uppercase tracking-wide text-content-muted">{label}</p><p className="mt-1 text-xl font-semibold">{planningMoney(value)}</p></div>)}
+        </div>
         <div>
           <h3 className="font-semibold">Efficiency sensitivity</h3>
-          <p className="text-sm text-content-muted">Required revenue stays fixed; the recovery required from each productive hour changes with capacity.</p>
-          <div className="mt-2 overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr><th className="p-2">Efficiency</th><th className="p-2">Productive hours</th><th className="p-2">Required recovery/hour</th></tr></thead><tbody>{current.sensitivity.map((row) => <tr className="border-t border-stroke" key={row.efficiency_percent}><td className="p-2">{row.efficiency_percent}%</td><td className="p-2">{Number(row.productive_hours).toLocaleString()}</td><td className="p-2">{planningMoney(row.required_recovery_per_productive_hour)}</td></tr>)}</tbody></table></div>
+          <p className="text-sm text-content-muted">Measured efficiency is not inferred here. This shows how the owner’s planning assumption changes capacity and the recovery required to cover operating, economic and cash obligations.</p>
+          <div className="mt-2 overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr><th className="p-2">Efficiency</th><th className="p-2">Productive hours</th><th className="p-2">Operating BE</th><th className="p-2">Cash-flow BE</th><th className="p-2">Cash recovery/hour</th><th className="p-2">Cash at $225/hour</th></tr></thead><tbody>{current.sensitivity.map((row) => <tr className="border-t border-stroke" key={row.efficiency_percent}><td className="p-2">{row.efficiency_percent}%</td><td className="p-2">{Number(row.productive_hours).toLocaleString()}</td><td className="p-2">{planningMoney(row.operating_break_even_revenue)}</td><td className="p-2">{planningMoney(row.cash_flow_break_even_revenue)}</td><td className="p-2">{planningMoney(row.cash_flow_recovery_per_productive_hour)}</td><td className="p-2">{planningMoney(row.projected_cash_at_current_billing_rate)}</td></tr>)}</tbody></table></div>
         </div>
         <details className="text-sm text-content-muted"><summary className="cursor-pointer font-semibold">How this assessment can improve</summary><p className="mt-2">{current.source_basis.explanation}</p><ul className="mt-2 list-disc space-y-1 pl-5">{current.limitations.map((item) => <li key={item}>{item}</li>)}</ul><h4 className="mt-3 font-semibold text-content">Recommended next steps</h4><ul className="mt-2 list-disc space-y-1 pl-5">{current.recommendations.map((item) => <li key={item}>{item}</li>)}</ul></details>
       </CardContent>
