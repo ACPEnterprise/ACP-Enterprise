@@ -119,7 +119,50 @@ def _find_header(
     raise PriceBookValidation("Catalog workbook has no recognizable header row.")
 
 
-def load_catalog_workbook(path: Path, *, kind: CatalogKind) -> CatalogWorkbook:
+def _formula_manifest(path: Path, *, sheet_name: str) -> dict[str, object]:
+    """Report formula/cache coverage without treating a public reference as cost.
+
+    openpyxl exposes formulas and cached values through separate workbook views.
+    This check records whether a source has cached formula results; it does not
+    recalculate a workbook or silently invent values when a cache is absent.
+    """
+    from openpyxl import load_workbook
+
+    formulas = load_workbook(path, read_only=True, data_only=False)
+    values = load_workbook(path, read_only=True, data_only=True)
+    if sheet_name not in formulas.sheetnames or sheet_name not in values.sheetnames:
+        return {
+            "formula_cells": 0,
+            "formula_cells_without_cached_value": 0,
+            "formula_mismatch_count": None,
+            "formula_validation": "SHEET_NOT_AVAILABLE",
+        }
+    formula_sheet = formulas[sheet_name]
+    value_sheet = values[sheet_name]
+    formula_cells = 0
+    without_cache = 0
+    for formula_row, value_row in zip(
+        formula_sheet.iter_rows(), value_sheet.iter_rows()
+    ):
+        for cell, cached_cell in zip(formula_row, value_row):
+            if isinstance(cell.value, str) and cell.value.startswith("="):
+                formula_cells += 1
+                if cached_cell.value is None:
+                    without_cache += 1
+    return {
+        "formula_cells": formula_cells,
+        "formula_cells_without_cached_value": without_cache,
+        "formula_mismatch_count": None,
+        "formula_validation": "CACHE_COVERAGE_ONLY_NOT_RECALCULATED",
+    }
+
+
+def load_catalog_workbook(
+    path: Path,
+    *,
+    kind: CatalogKind,
+    expected_sheet_name: str | None = None,
+) -> CatalogWorkbook:
     """Read one workbook through a header-based adapter and return a manifest.
 
     This function is intentionally read-only.  It does not write the database,
@@ -139,7 +182,19 @@ def load_catalog_workbook(path: Path, *, kind: CatalogKind) -> CatalogWorkbook:
     header_index = None
     positions = None
     aliases = _ALIASES[kind]
-    for worksheet in workbook.worksheets:
+    worksheets = workbook.worksheets
+    if expected_sheet_name is not None:
+        worksheets = [
+            worksheet
+            for worksheet in worksheets
+            if worksheet.title == expected_sheet_name
+        ]
+        if not worksheets:
+            raise PriceBookValidation(
+                f"{kind.title()} catalog must contain worksheet "
+                f"{expected_sheet_name!r}; no historical sheet may be substituted."
+            )
+    for worksheet in worksheets:
         preview = list(worksheet.iter_rows(min_row=1, max_row=min(40, worksheet.max_row), values_only=True))
         try:
             candidate_header, candidate_positions = _find_header(preview, aliases)
@@ -197,12 +252,16 @@ def load_catalog_workbook(path: Path, *, kind: CatalogKind) -> CatalogWorkbook:
         )
     if not rows:
         raise PriceBookValidation(f"{kind.title()} catalog contains no data rows.")
+    formula_manifest = _formula_manifest(path, sheet_name=selected.title)
     manifest = {
         "contract_version": "twelvehats-catalog-source/v1",
         "source_file": str(path),
         "source_sha256": source_sha256,
         "kind": kind,
         "sheet": selected.title,
+        "sheet_binding": (
+            "explicit" if expected_sheet_name is not None else "header-derived"
+        ),
         "header_row": header_index + 1,
         "row_count": len(rows),
         "offered_or_active_rows": sum(row.offered for row in rows),
@@ -211,11 +270,22 @@ def load_catalog_workbook(path: Path, *, kind: CatalogKind) -> CatalogWorkbook:
         "acquisition_cost_unavailable_rows": sum(row.cost is None for row in rows),
         "reference_price_rows": sum(row.suggested_price is not None for row in rows),
         "labor_hours_rows": sum(row.labor_hours is not None for row in rows),
+        "cost_semantics": (
+            "subscriber_acquisition_cost_only" if kind == "material" else "not_applicable"
+        ),
+        "reference_price_semantics": (
+            "public_reference_only" if kind == "material" else "not_applicable"
+        ),
+        "standard_cost_status": (
+            "AVAILABLE" if any(row.cost is not None for row in rows)
+            else "UNAVAILABLE"
+        ) if kind == "material" else "not_applicable",
         "identity_digest": hashlib.sha256(
             "\n".join(row.item_code for row in rows).encode()
         ).hexdigest(),
         "created_at": datetime.now(timezone.utc).isoformat(),
         "historical_catalog_fallback": False,
+        **formula_manifest,
     }
     return CatalogWorkbook(
         kind=kind,
@@ -231,8 +301,12 @@ def load_catalog_workbook(path: Path, *, kind: CatalogKind) -> CatalogWorkbook:
 
 def build_active_catalog_manifest(*, services: Path, materials: Path) -> dict[str, object]:
     """Build a source-bound manifest for the two active catalog workbooks."""
-    service_catalog = load_catalog_workbook(services, kind="service")
-    material_catalog = load_catalog_workbook(materials, kind="material")
+    service_catalog = load_catalog_workbook(
+        services, kind="service", expected_sheet_name="Services"
+    )
+    material_catalog = load_catalog_workbook(
+        materials, kind="material", expected_sheet_name="Parts List"
+    )
     return {
         "contract_version": "twelvehats-active-catalog/v1",
         "active_source_policy": "EXPLICIT_SOURCES_ONLY",
@@ -247,3 +321,147 @@ def build_active_catalog_manifest(*, services: Path, materials: Path) -> dict[st
             ).encode()
         ).hexdigest(),
     }
+
+
+def build_candidate_packet_from_workbooks(
+    *, services: Path, materials: Path
+) -> tuple[dict[str, object], dict[str, object]]:
+    """Adapt the active workbooks into the governed candidate-admission packet.
+
+    The returned packet is draft/review authority only.  It does not activate a
+    price or publish a catalog item.  Material rows without acquisition cost
+    remain source-required; their reference prices are retained separately.
+    """
+    service_catalog = load_catalog_workbook(
+        services, kind="service", expected_sheet_name="Services"
+    )
+    material_catalog = load_catalog_workbook(
+        materials, kind="material", expected_sheet_name="Parts List"
+    )
+    source_manifest = build_active_catalog_manifest(services=services, materials=materials)
+
+    categories = sorted(
+        {
+            row.category
+            for row in service_catalog.rows
+            if row.offered
+        }
+        | {row.category for row in material_catalog.rows}
+    )
+    category_rows = tuple(
+        {
+            "position": position,
+            "candidate_identity": f"category:{category.casefold()}",
+            "source_name": category,
+        }
+        for position, category in enumerate(categories, start=1)
+    )
+    service_rows = [row for row in service_catalog.rows if row.offered]
+    service_candidates = tuple(
+        {
+            "candidate_identity": (
+                f"service:{service_catalog.source_sha256[:16]}:{row.item_code}"
+            ),
+            "service_code": row.item_code,
+            "name": row.name,
+            "customer_description": row.description,
+            "internal_notes": None,
+            "category": {"source_name": row.category},
+            "material_cost_evidence": {
+                "amount": None,
+                "status": "UNAVAILABLE",
+            },
+            "labor": {
+                "hours": str(row.labor_hours) if row.labor_hours is not None else None,
+            },
+            "price_candidates": {
+                "reference_price": (
+                    str(row.suggested_price)
+                    if row.suggested_price is not None
+                    else None
+                )
+            },
+            "source": {
+                "source_key": "active_catalog_service",
+                "sheet": service_catalog.sheet_name,
+                "row": row.source_row,
+                "source_digest": service_catalog.source_sha256,
+            },
+        }
+        for row in service_rows
+    )
+    material_candidates = tuple(
+        {
+            "candidate_identity": (
+                f"material:{material_catalog.source_sha256[:16]}:{row.item_code}"
+            ),
+            "source_name": row.category,
+            "description": row.name,
+            "category_hierarchy": [row.category],
+            "vendor_sku": row.item_code,
+            "unit": row.unit_of_measure,
+            "cost_evidence": (
+                {"amount": str(row.cost), "status": "VERIFIED"}
+                if row.cost is not None
+                else None
+            ),
+            "customer_price": (
+                str(row.suggested_price)
+                if row.suggested_price is not None
+                else None
+            ),
+            "taxable_source_value": None,
+            "review_state": (
+                "OWNER_REVIEW_REQUIRED"
+                if row.cost is not None
+                else "SOURCE_REQUIRED"
+            ),
+            "reference_price_evidence": (
+                {"amount": str(row.suggested_price), "status": "PUBLIC_REFERENCE_ONLY"}
+                if row.suggested_price is not None
+                else None
+            ),
+            "source": {
+                "source_key": "active_catalog_material",
+                "sheet": material_catalog.sheet_name,
+                "row": row.source_row,
+                "source_digest": material_catalog.source_sha256,
+            },
+        }
+        for row in material_catalog.rows
+    )
+    readiness = {
+        "service_audits": [
+            {
+                "candidate_identity": candidate["candidate_identity"],
+                "service_code": candidate["service_code"],
+                "gates": {"SOURCE_CONFLICT": False},
+                "tax_decision_group": "OWNER_REVIEW_REQUIRED",
+            }
+            for candidate in service_candidates
+        ]
+    }
+    configuration = {
+        "candidate_configuration_version": "subscriber-catalog-"
+        + str(source_manifest["source_manifest_sha256"])[:16],
+        "catalog_source_manifest": source_manifest,
+        "categories": category_rows,
+        "service_candidates": service_candidates,
+        "vendor_material_import": {
+            "candidates": material_candidates,
+            "unique_candidate_identity_count": len(material_candidates),
+        },
+        "source_registrations": [
+            {
+                "source_key": "active_catalog_service",
+                "dataset": "service",
+                "sha256": service_catalog.source_sha256,
+            },
+            {
+                "source_key": "active_catalog_material",
+                "dataset": "material",
+                "sha256": material_catalog.source_sha256,
+            },
+        ],
+    }
+    return configuration, readiness

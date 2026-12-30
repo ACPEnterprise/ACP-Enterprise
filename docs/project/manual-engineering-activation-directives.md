@@ -174,3 +174,47 @@ execution is authorized.
 Laptop Master continues its reserved All County workflow assignments and may
 integrate only independently reviewed OM1/OM2 branches. Worker Control
 activation recovery proceeds separately and does not block safe isolated work.
+
+## Directive 90044 — Universal catalog independence
+
+The TwelveHats engine is catalog-independent. Subscriber catalog rows are fuel
+for normalized engine contracts, not application architecture. Admission,
+pricing, intelligence, and qualification logic must not require a fixed number
+of services or materials, specific identities, categories, labor rates, or
+All-County pricing values. The historical `218/361` packet is not an active
+contract, and the current All County `591/849` source population must not be
+turned into a new universal count requirement.
+
+For All County, the active catalog source is explicitly limited to the two
+owner-supplied workbooks:
+
+- `~/Desktop/Plumbing Parts Price List.xlsx`
+- `~/Desktop/Plumbing Services List.xlsx`
+
+Earlier catalogs remain historical reference only. They must not participate in
+active catalog search, standard costing, service selection, or new estimate
+calculation. If an active workbook is unavailable or a required value is
+missing, the engine must report the governed deficiency and never fall back to
+historical data or coerce an unknown amount to zero. Existing transactions keep
+their original pricing snapshots.
+
+## Directive 90055 — Source manifests and intelligence independence
+
+Each subscriber catalog must be validated through its own source adapter and
+manifest, including source identity, worksheet/schema binding, row identities,
+formula/cache coverage, and data-integrity results. Different spreadsheet
+structures are supported through adapters and mappings; application code must
+not be changed for a subscriber's catalog shape.
+
+Luminary, Beacon, and LIA consume normalized company-specific data through the
+same universal logic engine. They must not depend on All County catalog
+identities, row counts, or hard-coded prices. A valid assessment or calculation
+must continue when unrelated data is absent, while the affected output remains
+clearly marked unavailable, assumed, or owner-review-required.
+
+The active workbook adapter treats `Your cost with tax` as subscriber
+acquisition-cost evidence and `Average price with tax` as public reference
+evidence only. A public reference price is never promoted to a standard cost.
+Source-bound material drafts may be retained for review, but no material price
+authority is activated until the required acquisition-cost and owner-review
+gates pass.

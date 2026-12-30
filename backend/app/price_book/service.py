@@ -152,6 +152,54 @@ class PriceBookService:
             PriceBookServiceItem.company_id == context.company.id
         )
 
+        # If this subscriber has an explicitly admitted active catalog, scope
+        # ordinary catalog reads to its source-bound items. Historical catalog
+        # rows remain in the database for snapshots and reconciliation, but
+        # cannot leak into new selections or costing. The source roles are
+        # generic; no subscriber-specific names or row counts are involved.
+        active_source_roles = {"active_catalog_service", "active_catalog_material"}
+        active_binding_count = int(
+            await session.scalar(
+                select(func.count())
+                .select_from(PriceBookCandidateBinding)
+                .where(
+                    PriceBookCandidateBinding.company_id == context.company.id,
+                    PriceBookCandidateBinding.native_entity_id.is_not(None),
+                    PriceBookCandidateBinding.source_key.in_(active_source_roles),
+                )
+            )
+            or 0
+        )
+        if active_binding_count:
+            active_item_ids_query = select(
+                PriceBookCandidateBinding.native_entity_id
+            ).where(
+                PriceBookCandidateBinding.company_id == context.company.id,
+                PriceBookCandidateBinding.native_entity_id.is_not(None),
+                PriceBookCandidateBinding.source_key.in_(active_source_roles),
+            )
+            active_item_ids = set(
+                (
+                    await session.scalars(active_item_ids_query)
+                ).all()
+            )
+            item_query = item_query.where(
+                PriceBookServiceItem.id.in_(active_item_ids)
+            )
+            active_category_ids = set(
+                (
+                    await session.scalars(
+                        select(PriceBookServiceItem.category_id).where(
+                            PriceBookServiceItem.company_id == context.company.id,
+                            PriceBookServiceItem.id.in_(active_item_ids),
+                        )
+                    )
+                ).all()
+            )
+            categories = tuple(
+                category for category in categories if category.id in active_category_ids
+            )
+
         def category_tree(seed_ids: set[UUID]) -> set[UUID]:
             """Return the selected categories and every visible descendant."""
             expanded = set(seed_ids)

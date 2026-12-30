@@ -196,6 +196,7 @@ async def material_candidate_review_page(
         items.append(
             {
                 "candidate_identity": evidence.get("candidate_identity"),
+                "native_material_item_id": binding.native_entity_id,
                 "source_name": evidence.get("source_name"),
                 "description": evidence.get("description"),
                 "category_hierarchy": evidence.get("category_hierarchy", []),
@@ -225,7 +226,9 @@ async def material_candidate_review_page(
             "duplicate_rows": sum(
                 "DUPLICATE_CANDIDATE" in row.review_flags for row in bindings
             ),
-            "native_materials_created": 0,
+            "native_materials_created": sum(
+                row.native_entity_id is not None for row in bindings
+            ),
         },
         "total": len(filtered),
         "limit": limit,
@@ -502,18 +505,42 @@ async def admit_candidate_plan(
             if status == "held":
                 held_services += 1
             else:
+                native_code = str(candidate["service_code"])
                 item = await session.scalar(
                     select(PriceBookServiceItem).where(
                         PriceBookServiceItem.company_id == company_id,
-                        PriceBookServiceItem.code == candidate["service_code"],
+                        PriceBookServiceItem.code == native_code,
                     )
                 )
+                if item is not None:
+                    same_source_binding = await session.scalar(
+                        select(PriceBookCandidateBinding).where(
+                            PriceBookCandidateBinding.company_id == company_id,
+                            PriceBookCandidateBinding.entity_type == "service",
+                            PriceBookCandidateBinding.native_entity_id == item.id,
+                            PriceBookCandidateBinding.source_key
+                            == "active_catalog_service",
+                            PriceBookCandidateBinding.source_digest
+                            == plan.source_digest,
+                        )
+                    )
+                    if same_source_binding is None:
+                        native_code = (
+                            f"CAT-SVC-{plan.source_digest[:8].upper()}-"
+                            f"{candidate['service_code']}"
+                        )[:80]
+                        item = await session.scalar(
+                            select(PriceBookServiceItem).where(
+                                PriceBookServiceItem.company_id == company_id,
+                                PriceBookServiceItem.code == native_code,
+                            )
+                        )
                 if item is None:
                     item = PriceBookServiceItem(
                         company_id=company_id,
                         branch_id=None,
                         category_id=category.id,
-                        code=candidate["service_code"],
+                        code=native_code,
                         name=candidate["name"],
                         customer_description=candidate["customer_description"],
                         internal_description=candidate.get("internal_notes"),
@@ -563,6 +590,18 @@ async def admit_candidate_plan(
                 )
             )
 
+        created_materials = reused_materials = 0
+        native_materials_before = int(
+            await session.scalar(
+                select(func.count())
+                .select_from(PriceBookServiceItem)
+                .where(
+                    PriceBookServiceItem.company_id == company_id,
+                    PriceBookServiceItem.item_type == "material",
+                )
+            )
+            or 0
+        )
         for material in plan.materials:
             source = cast(dict[str, object], material.get("source", {}))
             source_row = source.get("row")
@@ -570,18 +609,93 @@ async def admit_candidate_plan(
                 raise PriceBookValidation("Material source row is invalid.")
             row = source_row
             duplicate = material.get("review_state") == "DUPLICATE_CANDIDATE"
-            flags = ["SOURCE_REQUIRED", "CUSTOMER_PRICE_REQUIRED"]
-            blockers = ["SOURCE_REQUIRED", "CUSTOMER_PRICE_REQUIRED"]
+            cost_evidence = material.get("cost_evidence")
+            flags: list[str] = []
+            blockers: list[str] = []
+            if not isinstance(cost_evidence, dict) or not cost_evidence.get("amount"):
+                flags.append("SOURCE_REQUIRED")
+                blockers.append("SOURCE_REQUIRED")
+            if not material.get("customer_price"):
+                flags.append("CUSTOMER_PRICE_REQUIRED")
+                blockers.append("CUSTOMER_PRICE_REQUIRED")
             if duplicate:
                 flags.append("DUPLICATE_CANDIDATE")
                 blockers.append("DUPLICATE_CANDIDATE")
+            vendor_sku = re.sub(
+                r"[^A-Z0-9-]+", "-", str(material["vendor_sku"]).upper()
+            ).strip("-")
+            source_prefix = plan.material_source_digest[:8].upper()
+            native_code = f"CAT-MAT-{source_prefix}-{vendor_sku}"[:80]
+            native_id: UUID | None = None
+            if not duplicate:
+                category_name = str(material.get("source_name", "Materials")).strip()
+                category = categories_by_name.get(category_name)
+                if category is None:
+                    raise PriceBookValidation(
+                        "Material candidate category does not reconcile with the packet."
+                    )
+                item = await session.scalar(
+                    select(PriceBookServiceItem).where(
+                        PriceBookServiceItem.company_id == company_id,
+                        PriceBookServiceItem.code == native_code,
+                    )
+                )
+                if item is None:
+                    item = PriceBookServiceItem(
+                        company_id=company_id,
+                        branch_id=None,
+                        category_id=category.id,
+                        code=native_code,
+                        name=str(material["description"]).strip(),
+                        customer_description=str(material["description"]).strip(),
+                        internal_description=(
+                            "Source-bound catalog material draft; acquisition cost "
+                            "and owner approval are required before activation."
+                        ),
+                        item_type="material",
+                        pricing_method="custom",
+                        unit_of_measure=str(material.get("unit", "each")),
+                        status="draft",
+                        created_by_user_id=actor_user_id,
+                    )
+                    session.add(item)
+                    await session.flush()
+                    created_materials += 1
+                    _audit(
+                        session,
+                        company_id=company_id,
+                        actor_user_id=actor_user_id,
+                        entity_type="price_book_material_item",
+                        entity_id=item.id,
+                        action="candidate_admitted",
+                        state={
+                            "code": item.code,
+                            "status": "draft",
+                            "review_flags": sorted(set(flags)),
+                            "source_bound": True,
+                        },
+                    )
+                else:
+                    if (
+                        item.item_type != "material"
+                        or item.name != str(material["description"]).strip()
+                    ):
+                        flags.append("IDENTITY_CONFLICT")
+                        blockers.append("IDENTITY_CONFLICT")
+                    else:
+                        reused_materials += 1
+                if not blockers or set(blockers) <= {
+                    "SOURCE_REQUIRED",
+                    "CUSTOMER_PRICE_REQUIRED",
+                }:
+                    native_id = item.id
             session.add(
                 _binding(
                     run=run,
                     plan=plan,
                     identity=f"material:{material['candidate_identity']}:row:{row}",
                     entity_type="material",
-                    native_id=None,
+                    native_id=native_id,
                     status="held",
                     evidence=material,
                     flags=sorted(flags),
@@ -596,6 +710,9 @@ async def admit_candidate_plan(
             "created_services": created_services,
             "reused_services": reused_services,
             "held_services": held_services,
+            "created_materials": created_materials,
+            "reused_materials": reused_materials,
+            "native_materials_before": native_materials_before,
             "native_categories_before": native_before["categories"],
             "native_services_before": native_before["services"],
             "native_active_versions_before": native_before["active_versions"],

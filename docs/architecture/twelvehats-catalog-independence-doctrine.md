@@ -27,6 +27,14 @@ pricing question. It is never coerced to zero and never substituted from a
 historical catalog. Historical estimate and transaction snapshots retain their
 original source and price policy references.
 
+The active workbook adapter binds the All County source sheets explicitly
+(`Services` and `Parts List`) and emits a source manifest with identity,
+schema, row, formula-cache, and standard-cost status. The material workbook's
+`Your cost with tax` field is acquisition-cost evidence; its `Average price
+with tax` field is retained only as public reference evidence. Where acquisition
+costs are blank, source-bound material drafts may be created for review, but
+they remain held and cannot supply standard costing or an active selling price.
+
 Qualification must run the same engine against materially different catalogs,
 workforce models, markup methods, and financial profiles without application
 code changes.
