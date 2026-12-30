@@ -88,6 +88,8 @@ export async function askEstimateLia(input: {
   provider: string;
   limitations: string[];
   pricing_policy: Record<string, string | null> | null;
+  pricing_policy_status: "active" | "missing" | "incomplete";
+  pricing_policy_message: string | null;
 }> {
   return (await apiClient.post("/api/v1/lia/estimate", input)).data;
 }

@@ -55,6 +55,8 @@ class EstimateAssistantResponse(BaseModel):
     questions: tuple[str, ...]
     matched_price_book_items: tuple[dict[str, str], ...]
     pricing_policy: dict[str, str | None] | None = None
+    pricing_policy_status: Literal["active", "missing", "incomplete"] = "missing"
+    pricing_policy_message: str | None = None
     provider: str = "deterministic_estimate_assistant"
     limitations: tuple[str, ...]
 
@@ -80,7 +82,7 @@ def _decimal(value: object) -> Decimal | None:
 
 async def _approved_pricing_policy(
     session: AsyncSession, context: AuthorizationContext
-) -> tuple[str, dict[str, str | None]] | None:
+) -> tuple[str, dict[str, str | None], str] | None:
     try:
         assessment = await current_assessment(session, context)
     except (AttributeError, TypeError, ValueError):
@@ -104,7 +106,9 @@ async def _approved_pricing_policy(
         "minimum_service_charge": str(inputs.get("minimum_service_charge")) if inputs.get("minimum_service_charge") is not None else None,
         "rounding_method": str(inputs.get("rounding_method") or "nearest_cent"),
     }
-    return str(policy_id), policy
+    if any(policy.get(key) in (None, "") for key in ("labor_recovery_rate", "material_markup_percent")):
+        return str(policy_id), policy, "incomplete"
+    return str(policy_id), policy, "active"
 
 
 def _amount(match: re.Match[str] | None) -> Decimal | None:
@@ -260,7 +264,14 @@ async def build_estimate_assistance(
         ]
     policy_record = await _approved_pricing_policy(session, context)
     policy_reference = policy_record[0] if policy_record else None
-    policy = policy_record[1] if policy_record else None
+    policy_status = policy_record[2] if policy_record else "missing"
+    policy = policy_record[1] if policy_record and policy_status == "active" else None
+    if policy_status == "incomplete":
+        pricing_policy_message = "An approved pricing policy exists, but its hourly labor pricing basis and material markup methodology are incomplete. Open Luminary, complete both fields, save the policy, and approve the new policy version."
+    elif policy_status == "missing":
+        pricing_policy_message = "No complete approved company pricing policy is active. Open Luminary and approve both the hourly labor pricing basis and material markup before calculating an estimate."
+    else:
+        pricing_policy_message = "The active approved company pricing policy was retrieved and used by the deterministic pricing engine."
     priced_lines: list[EstimateAssistantLine] = []
     for line in lines:
         missing = list(line.missing_inputs)
@@ -270,8 +281,16 @@ async def build_estimate_assistance(
         explanation: str | None = None
         title_is_diagnostic = "diagnostic" in line.title.lower()
         if policy is None:
-            if "Approved material markup and labor recovery rate" not in missing:
-                missing.append("An approved company pricing policy")
+            missing = [
+                item for item in missing
+                if "approved material markup" not in item.lower()
+                and "labor recovery rate" not in item.lower()
+                and "approved company pricing policy" not in item.lower()
+            ]
+            if policy_status == "incomplete":
+                missing.extend(("An approved hourly labor pricing basis", "An approved material markup methodology"))
+            else:
+                missing.append("A complete approved company pricing policy")
         elif title_is_diagnostic and policy.get("standard_diagnostic_fee") is not None:
             missing = [
                 item for item in missing
@@ -339,12 +358,14 @@ async def build_estimate_assistance(
         interpretation=(
             "I organized the requested work, applied the active approved company pricing policy, and prepared reviewable priced services."
             if policy is not None
-            else "I organized the requested work into reviewable estimate services. Prices remain pending until verified costs and an approved company pricing policy are supplied."
+            else f"I organized the requested work into reviewable estimate services. {pricing_policy_message}"
         ),
         lines=tuple(lines),
         questions=tuple(dict.fromkeys(questions)),
         matched_price_book_items=matched,
         pricing_policy=policy,
+        pricing_policy_status=policy_status,
+        pricing_policy_message=pricing_policy_message,
         limitations=(
             "This is deterministic estimate assistance; no generative provider was used.",
             "Missing costs and policies are shown as questions and are never converted to zero prices.",

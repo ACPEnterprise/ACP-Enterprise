@@ -807,6 +807,20 @@ async def approve_assessment(
     )
     if row is None or row.lifecycle not in {"draft", "approved"}:
         raise ValueError("planning assessment not found")
+    inputs = row.parameters.get("inputs", {}) if isinstance(row.parameters, dict) else {}
+    missing_policy_inputs = [
+        label
+        for key, label in (
+            ("labor_recovery_rate", "hourly labor pricing basis"),
+            ("material_markup_percent", "material markup methodology"),
+        )
+        if inputs.get(key) in (None, "")
+    ]
+    if missing_policy_inputs:
+        raise ValueError(
+            "Complete the company pricing policy before approval: "
+            + ", ".join(missing_policy_inputs)
+        )
     previous = await session.scalars(
         select(CompanyFinancePolicyVersion).where(
             CompanyFinancePolicyVersion.company_id == context.company.id,

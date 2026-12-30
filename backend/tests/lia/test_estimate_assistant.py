@@ -110,3 +110,40 @@ async def test_approved_luminary_policy_prices_lia_lines(monkeypatch):
     assert result.lines[1].material_selling_price == Decimal("195.00")
     assert result.lines[1].labor_recovery == Decimal("666.00")
     assert "approved company pricing policy" in result.interpretation
+
+
+@pytest.mark.asyncio
+async def test_incomplete_approved_policy_is_not_claimed_as_applied(monkeypatch):
+    branch_id = uuid4()
+    monkeypatch.setattr(
+        "app.lia.estimating.price_book_service.catalog",
+        AsyncMock(return_value=SimpleNamespace(service_items=())),
+    )
+    monkeypatch.setattr(
+        "app.lia.estimating.current_assessment",
+        AsyncMock(
+            return_value={
+                "status": "draft",
+                "assessment_id": str(uuid4()),
+                "inputs": {"labor_recovery_rate": "272", "material_markup_percent": "25"},
+                "approved_policy": {
+                    "assessment_id": str(uuid4()),
+                    "inputs": {"labor_recovery_rate": None, "material_markup_percent": None},
+                },
+            }
+        ),
+    )
+
+    result = await build_estimate_assistance(
+        AsyncMock(),
+        context=_context(branch_id),
+        request=EstimateAssistantRequest(
+            branch_id=branch_id,
+            job_description="Rebuild a water heater. Material cost is $130. Repair labor is two hours.",
+        ),
+    )
+
+    assert result.pricing_policy_status == "incomplete"
+    assert "incomplete" in result.pricing_policy_message.lower()
+    assert "applied the active approved" not in result.interpretation.lower()
+    assert all(line.pricing_status == "PENDING_PRICING" for line in result.lines)
