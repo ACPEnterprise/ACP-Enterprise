@@ -10,7 +10,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.luminary.planning import current_assessment
 from app.platform.permissions.authorization import AuthorizationContext
+from app.platform.permissions.codes import PriceBookPermission
 from app.price_book.pricing import PricingCalculationRequest, calculate_pricing
+from app.price_book.candidate_admission import material_candidate_review_page
 from app.price_book.service import price_book_service
 
 
@@ -163,6 +165,26 @@ async def build_estimate_assistance(
         if _MATERIAL_KEY.search(text)
         else None
     )
+    if material_cost is None and requested_material_key:
+        material_candidates = await material_candidate_review_page(
+            session,
+            company_id=context.company.id,
+            search=requested_material_key,
+            review_flag=None,
+            limit=5,
+            offset=0,
+            costs_visible=context.has_permission(PriceBookPermission.MANAGE),
+        )
+        exact_materials = tuple(
+            item
+            for item in material_candidates["items"]
+            if str(item.get("vendor_sku", "")).casefold()
+            == requested_material_key.casefold()
+        )
+        if len(exact_materials) == 1:
+            evidence = exact_materials[0].get("cost_evidence")
+            if isinstance(evidence, dict) and evidence.get("amount") is not None:
+                material_cost = _decimal(evidence["amount"])
     lines: list[EstimateAssistantLine] = []
     questions: list[str] = []
 

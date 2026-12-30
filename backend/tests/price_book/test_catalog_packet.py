@@ -48,8 +48,12 @@ def test_workbook_adapter_builds_source_bound_admission_packet(tmp_path: Path) -
     assert configuration["catalog_source_manifest"]["active_source_policy"] == "EXPLICIT_SOURCES_ONLY"
     assert (
         configuration["catalog_source_manifest"]["materials"]["standard_cost_status"]
-        == "OWNER_APPROVAL_REQUIRED_REFERENCE_PRICES"
+        == "AUTHORIZED_WORKBOOK_REFERENCE"
     )
+    first_material = configuration["vendor_material_import"]["candidates"][0]
+    assert first_material["cost_evidence"]["status"] == "AUTHORIZED_STANDARD_COST"
+    assert first_material["customer_price"] is None
+    assert first_material["cost_evidence"]["tax_inclusive"] is True
     assert [
         row["source_key"] for row in configuration["source_registrations"]
     ] == ["active_catalog_service", "active_catalog_material"]

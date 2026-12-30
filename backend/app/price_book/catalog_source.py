@@ -281,14 +281,15 @@ def load_catalog_workbook(
             if kind == "material"
             else 0
         ),
+        "standard_cost_authorized_rows": (
+            sum(row.suggested_price is not None for row in rows)
+            if kind == "material"
+            else 0
+        ),
         "standard_cost_status": (
-            "AVAILABLE_ACQUISITION_COST"
-            if any(row.cost is not None for row in rows)
-            else (
-                "OWNER_APPROVAL_REQUIRED_REFERENCE_PRICES"
-                if any(row.suggested_price is not None for row in rows)
-                else "UNAVAILABLE"
-            )
+            "AUTHORIZED_WORKBOOK_REFERENCE"
+            if any(row.suggested_price is not None for row in rows)
+            else "UNAVAILABLE"
         ) if kind == "material" else "not_applicable",
         "identity_digest": hashlib.sha256(
             "\n".join(row.item_code for row in rows).encode()
@@ -423,28 +424,43 @@ def build_candidate_packet_from_workbooks(
             "vendor_sku": row.item_code,
             "unit": row.unit_of_measure,
             "cost_evidence": (
-                {"amount": str(row.cost), "status": "VERIFIED"}
+                {
+                    "amount": str(row.cost),
+                    "status": "VERIFIED_ACQUISITION_COST",
+                    "tax_inclusive": True,
+                }
+                if row.cost is not None
+                else (
+                    {
+                        "amount": str(row.suggested_price),
+                        "status": "AUTHORIZED_STANDARD_COST",
+                        "basis": "owner_authorized_workbook_reference_price",
+                        "tax_inclusive": True,
+                    }
+                    if row.suggested_price is not None
+                    else None
+                )
+            ),
+            "actual_acquisition_cost_evidence": (
+                {"amount": str(row.cost), "status": "VERIFIED", "tax_inclusive": True}
                 if row.cost is not None
                 else None
             ),
             "standard_cost_evidence": (
                 {
                     "amount": str(row.suggested_price),
-                    "status": "OWNER_APPROVAL_REQUIRED",
-                    "basis": "average_price_with_tax_public_reference",
+                    "status": "AUTHORIZED",
+                    "basis": "owner_authorized_workbook_reference_price",
+                    "tax_inclusive": True,
                 }
                 if row.suggested_price is not None
                 else None
             ),
-            "customer_price": (
-                str(row.suggested_price)
-                if row.suggested_price is not None
-                else None
-            ),
+            "customer_price": None,
             "taxable_source_value": None,
             "review_state": (
-                "OWNER_REVIEW_REQUIRED"
-                if row.cost is not None
+                "AUTHORIZED_STANDARD_COST"
+                if row.suggested_price is not None
                 else "SOURCE_REQUIRED"
             ),
             "reference_price_evidence": (

@@ -32,10 +32,10 @@ The active workbook adapter binds the All County source sheets explicitly
 schema, row, formula-cache, and standard-cost status. The material workbook's
 `Your cost with tax` field is acquisition-cost evidence; its `Average price
 with tax` field is retained only as public reference evidence. Where acquisition
-costs are blank, source-bound material drafts may be created for review, but
-they remain held. A reference price may be proposed as a standard-cost
-candidate only with explicit owner approval; it cannot silently supply standard
-costing or an active selling price.
+costs are blank, the owner-authorized workbook reference price is recorded as
+`AUTHORIZED_STANDARD_COST` for standard-cost estimating. It remains distinct
+from actual supplier acquisition cost, and it cannot silently become a customer
+selling price. The 37 rows without a usable workbook price remain unresolved.
 
 Qualification must run the same engine against materially different catalogs,
 workforce models, markup methods, and financial profiles without application

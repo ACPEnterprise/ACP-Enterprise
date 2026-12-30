@@ -212,9 +212,11 @@ identities, row counts, or hard-coded prices. A valid assessment or calculation
 must continue when unrelated data is absent, while the affected output remains
 clearly marked unavailable, assumed, or owner-review-required.
 
-The active workbook adapter treats `Your cost with tax` as subscriber
-acquisition-cost evidence and `Average price with tax` as public reference
-evidence only. A public reference price is never promoted to a standard cost.
-Source-bound material drafts may be retained for review, but no material price
-authority is activated until the required acquisition-cost and owner-review
-gates pass.
+The active workbook adapter keeps `Your cost with tax` as actual acquisition-
+cost evidence and records the owner-authorized `Average price with tax` values
+as `AUTHORIZED_STANDARD_COST` evidence for the 812 usable material rows. These
+standard costs are tax-inclusive workbook inputs for estimating, not actual
+supplier acquisition costs and not customer selling prices. The 37 rows without
+usable prices remain governed exceptions. Source-bound material drafts may be
+searched and costed from authorized standard costs; selling-price activation
+still requires the approved company markup and pricing policy.
