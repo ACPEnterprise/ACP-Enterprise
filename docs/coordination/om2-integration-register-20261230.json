@@ -1,0 +1,99 @@
+{
+  "register_version": "2026-12-30.om2.v1",
+  "owner": "Laptop Master",
+  "workspace": "ACP-Enterprise-QBO-Intelligence-Reconciliation-20261216",
+  "authoritative_baseline": {
+    "sha": "910a6b906391d71d09e2c69c9304861748883e6d",
+    "schema": "s6u8w0y2a4c6",
+    "status": "deployed_beta_baseline_preserved"
+  },
+  "entries": [
+    {
+      "lane": "OM2-B payroll",
+      "development_owner": "OM2-B",
+      "candidate_sha": "8e7516a30912fd48e100e27d4b8c6fc40ce4b80f",
+      "integrated_candidate_sha": "99607cd8c5e2517fbe9d88c98ca31e66643d132e",
+      "baseline_sha": "910a6b906391d71d09e2c69c9304861748883e6d",
+      "handoff": "https://github.com/ACPEnterprise/Payroll-52b79cb6-private-recovery/tree/8e7516a30912fd48e100e27d4b8c6fc40ce4b80f",
+      "recipient_acknowledgment": "Laptop Master retrieved the package and integrated the calculation correction selectively.",
+      "dependencies": [
+        "deployed schema s6u8w0y2a4c6",
+        "protected payroll input authorities",
+        "approved company payroll policy",
+        "independent authenticated rendered qualification"
+      ],
+      "qualification": {
+        "status": "focused_backend_pass_pending_independent_rendered_review",
+        "alembic_upgrade": "pass",
+        "alembic_check": "pass",
+        "tests": "18 passed",
+        "coverage": [
+          "employer Social Security and Medicare",
+          "approved deduction",
+          "missing-authority denial",
+          "schedule and salaried-time admission",
+          "exact replay",
+          "register binding",
+          "calculation persistence"
+        ],
+        "runtime": "disposable PostgreSQL 16 with application ASGI transport; no protected records"
+      },
+      "integration_status": "integrated_on_master_branch",
+      "deployment_status": "not_deployed_waiting_for_candidate_bound_reviewer_receipt"
+    },
+    {
+      "lane": "OM2-A CRM",
+      "development_owner": "OM2-A",
+      "candidate_sha": "634c04017dd29592c47856633bae9a27255108a1",
+      "baseline_sha": null,
+      "handoff": "https://github.com/ACPEnterprise/CRM-2f17bde7-private-transfer/tree/29408cbe4aacc1d0bffcfb0dc83cf939cfa6dba7/qualification-634c0401",
+      "recipient_acknowledgment": "Laptop Master retrieved the qualification directory and verified the published handoff metadata.",
+      "dependencies": [
+        "current Beta migration lineage",
+        "service-location estimate references",
+        "independent integration migration rehearsal"
+      ],
+      "qualification": {
+        "status": "isolated_qualified_admit_to_controlled_integration_review",
+        "evidence": "three PostgreSQL migration paths and authenticated synthetic workflow passed",
+        "scope_limit": "synthetic tenant; protected All County admission not claimed"
+      },
+      "integration_status": "acknowledged_not_merged",
+      "deployment_status": "not_deployed"
+    },
+    {
+      "lane": "OM2-C accounting and financial intelligence",
+      "development_owner": "OM2-C",
+      "candidate_sha": "86deabf9f5ba2d2df8c69c7c8fa68b86794937c2",
+      "parent_candidate_sha": "0f276aa5ff89852638d80c7cb271048f1842efb4",
+      "baseline_sha": null,
+      "handoff": "https://github.com/ACPEnterprise/OM2C-Accounting-Recovery-f6c6-20261230/tree/main/owner-finance",
+      "recipient_acknowledgment": "Laptop Master retrieved the owner-finance handoff and its custody issue.",
+      "dependencies": [
+        "one coherent accounting migration lineage",
+        "protected QBO host custody",
+        "accounting basis confirmation",
+        "transaction-level receivable and payment reconciliation"
+      ],
+      "qualification": {
+        "status": "synthetic_controlled_pass_protected_evidence_admission_open",
+        "results": "43 financial questions passed; 10 observed, 10 projected, 23 explicitly incomplete",
+        "migration_head_reported": "t7v9x1z3b5d7",
+        "scope_limit": "synthetic authenticated population; no All County monetary conclusion claimed"
+      },
+      "integration_status": "acknowledged_not_merged",
+      "deployment_status": "not_deployed",
+      "custody_request": {
+        "issue": "https://github.com/ACPEnterprise/OM2C-Accounting-Recovery-f6c6-20261230/issues/1",
+        "status": "open",
+        "required_next_step": "approved read-only host custody access or signed custodian aggregate receipt"
+      }
+    }
+  ],
+  "release_control": {
+    "reviewer_task_id": "01a28145-a35a-7193-adb4-e210bc53b12e",
+    "integration_support_task_id": "01a28144-2163-7771-84a5-9abdaa6c415a",
+    "review_receipt": null,
+    "deployment_gate": "do_not_deploy_without_exact_candidate_independent_rendered_pass"
+  }
+}
