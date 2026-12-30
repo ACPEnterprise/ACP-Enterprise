@@ -207,8 +207,10 @@ def load_catalog_workbook(path: Path, *, kind: CatalogKind) -> CatalogWorkbook:
         "row_count": len(rows),
         "offered_or_active_rows": sum(row.offered for row in rows),
         "category_count": len({row.category for row in rows}),
-        "cost_verified_rows": sum(row.cost is not None for row in rows),
-        "cost_unavailable_rows": sum(row.cost is None for row in rows),
+        "acquisition_cost_verified_rows": sum(row.cost is not None for row in rows),
+        "acquisition_cost_unavailable_rows": sum(row.cost is None for row in rows),
+        "reference_price_rows": sum(row.suggested_price is not None for row in rows),
+        "labor_hours_rows": sum(row.labor_hours is not None for row in rows),
         "identity_digest": hashlib.sha256(
             "\n".join(row.item_code for row in rows).encode()
         ).hexdigest(),

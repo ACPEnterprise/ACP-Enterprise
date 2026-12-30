@@ -33,7 +33,8 @@ def test_catalog_adapter_uses_source_derived_counts_and_preserves_missing_cost(t
     material_catalog = load_catalog_workbook(materials, kind="material")
     assert service_catalog.manifest["row_count"] == 2
     assert material_catalog.manifest["row_count"] == 2
-    assert material_catalog.manifest["cost_unavailable_rows"] == 1
+    assert material_catalog.manifest["acquisition_cost_unavailable_rows"] == 1
+    assert material_catalog.manifest["reference_price_rows"] == 2
     assert material_catalog.rows[1].cost is None
     assert material_catalog.rows[1].cost_status == "unavailable"
 
