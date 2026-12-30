@@ -5,6 +5,7 @@ from uuid import uuid4
 import pytest
 
 from app.lia.contracts import LiaRequest, TruthClassification
+from app.lia.estimating import EstimateAssistantLine, EstimateAssistantResponse
 from app.lia.service import LiaService
 
 
@@ -134,3 +135,48 @@ async def test_financial_dispatch_does_not_intercept_payroll_action(monkeypatch)
     assert response.classification is not TruthClassification.DERIVED
     assert "Luminary currently reports" not in response.answer
     planning.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_ordinary_water_heater_request_uses_estimate_assistant(monkeypatch):
+    proposal = EstimateAssistantResponse(
+        conversation_id=uuid4(),
+        interpretation="The active approved company pricing policy was retrieved.",
+        lines=(
+            EstimateAssistantLine(
+                proposal_line_id=uuid4(),
+                title="Water heater repair",
+                customer_description="Replace both heating elements and the anode rod.",
+                quantity=1,
+                unit="each",
+                estimated_labor_hours=2,
+                material_cost_total=130,
+                pricing_status="READY",
+                recommended_selling_price=706.50,
+            ),
+        ),
+        questions=(),
+        matched_price_book_items=(),
+        pricing_policy_status="active",
+        pricing_policy_message="The active approved company pricing policy was retrieved and used.",
+        limitations=("Deterministic qualification; no generative provider was used.",),
+    )
+    estimator = AsyncMock(return_value=proposal)
+    monkeypatch.setattr("app.lia.service.build_estimate_assistance", estimator)
+
+    response = await LiaService().ask(
+        AsyncMock(),
+        context=_context(),
+        request=LiaRequest(
+            question=(
+                "I need to diagnose and rebuild an electric water heater. "
+                "Replace both heating elements and the anode rod."
+            )
+        ),
+    )
+
+    assert response.classification is TruthClassification.DERIVED
+    assert "Water heater repair" in response.answer
+    assert "$706.50" in response.answer
+    assert "Not available" not in response.answer
+    estimator.assert_awaited_once()

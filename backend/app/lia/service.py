@@ -40,6 +40,7 @@ from .conversation import (
     ResponseMode,
     interpret_conversation,
 )
+from .estimating import EstimateAssistantRequest, build_estimate_assistance
 from .owner_answers import compose_owner_answer
 from .payroll_guidance import payroll_guidance_answer
 from .planner import OWNER_BRIEFING_DOMAINS, QuestionIntent, plan_question
@@ -120,6 +121,28 @@ ROUTE_PERMISSIONS = {
     "launch-readiness": "COMPANY_AUDIT_READ",
     "audit": "COMPANY_AUDIT_READ",
 }
+
+
+def _is_natural_estimate_question(question: str) -> bool:
+    """Recognize ordinary job descriptions without requiring a demo phrase.
+
+    `/lia/ask` is the owner-facing conversational surface, so a user should not
+    have to know about the separate estimate endpoint or use the old Good/Better/
+    Best demo wording.  This remains a bounded deterministic intent check; it is
+    deliberately limited to recognizable estimating language and never invents
+    a price on its own.
+    """
+    value = question.casefold()
+    water_heater_repair = "water heater" in value and any(
+        term in value
+        for term in ("diagnos", "rebuild", "element", "anode", "repair", "replace")
+    )
+    general_estimate = any(
+        term in value for term in ("estimate", "quote", "price this", "pricing")
+    ) and any(
+        term in value for term in ("install", "replace", "repair", "service")
+    )
+    return water_heater_repair or general_estimate
 
 
 class LiaService:
@@ -208,6 +231,78 @@ class LiaService:
                     "The request crossed ACP’s protected-information boundary.",
                 ),
             )
+        if _is_natural_estimate_question(question):
+            branch_id = (
+                context.active_branch.id
+                if context.active_branch is not None
+                else next(iter(context.authorized_branch_ids), None)
+            )
+            if branch_id is not None:
+                estimate = await build_estimate_assistance(
+                    session,
+                    context=context,
+                    request=EstimateAssistantRequest(
+                        branch_id=branch_id,
+                        job_description=question,
+                        conversation_id=conversation_id,
+                    ),
+                )
+                lines: list[str] = [
+                    "I organized the requested work into reviewable estimate services using deterministic pricing assistance."
+                ]
+                for line in estimate.lines:
+                    amount = (
+                        f"${line.recommended_selling_price:,.2f}"
+                        if line.recommended_selling_price is not None
+                        else "Pending pricing"
+                    )
+                    detail = f"{line.quantity:g} {line.unit}; {amount}."
+                    if line.pricing_status != "READY" and line.missing_inputs:
+                        detail += " Still needed: " + "; ".join(line.missing_inputs) + "."
+                    lines.append(f"{line.title}: {line.customer_description} ({detail})")
+                if estimate.pricing_policy_message:
+                    lines.append(estimate.pricing_policy_message)
+                if estimate.questions:
+                    lines.append("Questions to complete the estimate: " + "; ".join(estimate.questions))
+                lines.append(
+                    "Review these proposed services in Build Estimate before saving or sending anything. No customer communication or financial transaction occurred."
+                )
+                return self._response(
+                    context=context,
+                    request=request.model_copy(
+                        update={
+                            "context": LiaContext(
+                                domain="estimates",
+                                authorization_version=context.authorization_version,
+                                topic_domains=("estimates",),
+                            )
+                        }
+                    ),
+                    request_id=request_id,
+                    conversation_id=conversation_id,
+                    classification=(
+                        TruthClassification.DERIVED
+                        if any(line.pricing_status == "READY" for line in estimate.lines)
+                        else TruthClassification.INCOMPLETE
+                    ),
+                    answer="\n\n".join(lines),
+                    limitations=estimate.limitations,
+                    navigation=(
+                        NavigationSuggestion(
+                            label="Open Estimates",
+                            internal_path="/estimates",
+                            required_permission=ROUTE_PERMISSIONS["estimates"],
+                            source_identity="LIA.ROUTE.estimates.v2",
+                        ),
+                        NavigationSuggestion(
+                            label="Open Price Book",
+                            internal_path="/price-book",
+                            required_permission=ROUTE_PERMISSIONS["price-book"],
+                            source_identity="LIA.ROUTE.price-book.v1",
+                        ),
+                    ),
+                    safe_next_action="Review the proposed services in Build Estimate.",
+                )
         if is_good_better_best_question(question):
             estimate = await build_water_heater_estimate(session, context=context)
             if estimate is not None:
