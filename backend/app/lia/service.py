@@ -1140,7 +1140,7 @@ class LiaService:
         terms = (
             "revenue", "collection", "collect", "cash received", "receivable", "owed", "expense", "payroll",
             "profitable", "profit", "debt", "loan", "break-even", "break even",
-            "cash flow", "cashflow", "financial", "money", "cost", "outstanding",
+            "cash flow", "cashflow", "financial", "money", "cost", "outstanding", "missing information", "information is missing", "what are we missing",
         )
         if not any(term in question for term in terms):
             return None
@@ -1179,12 +1179,26 @@ class LiaService:
         ar = ar if isinstance(ar, dict) else {}
         debt = source.get("debt_evidence")
         debt = debt if isinstance(debt, dict) else {}
+
+        def display_amount(raw: object) -> str:
+            if isinstance(raw, dict) and raw.get("amount") is not None:
+                return str(raw["amount"])
+            return str(raw)
+
         lines: list[str] = []
         limitations: list[str] = [
             "This deterministic answer uses the best authorized Luminary planning and sealed QuickBooks evidence available to this company.",
         ]
 
-        if (
+        if any(
+            phrase in question
+            for phrase in ("what information is missing", "information is missing", "what are we missing", "missing information", "what do we need to provide")
+        ):
+            lines.append(
+                "The available assessment is useful but incomplete. Missing or unverified items are: collected-cash and bank-deposit history; current bank balance; accounts-payable due dates; current payroll timing and employer burden; and debt balances, payment schedules, and principal-versus-interest allocation."
+            )
+            limitations.append("These items were not treated as zero and require source evidence or owner confirmation before a short-term cash forecast is authoritative.")
+        elif (
             "receivable" in question
             or "owed to us" in question
             or ("outstanding" in question and "balance" in question)
@@ -1207,15 +1221,38 @@ class LiaService:
         elif "collection" in question or "collect" in question or "cash received" in question or "cash" in question or "paid us" in question:
             lines.append("Collected-cash history is not independently available in the active archive. Invoiced revenue and cash collections were not treated as interchangeable.")
             limitations.append("Payment and deposit evidence is required for a collected-cash answer.")
-        elif "monthly" in question and "revenue" in question:
+        elif "revenue" in question and (
+            "monthly" in question
+            or any(month in question for month in ("january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"))
+        ):
             monthly = trace.get("calendar_year_2026_available_records", {})
             monthly = monthly if isinstance(monthly, dict) else {}
             rows = monthly.get("monthly_invoice_cross_check")
             if isinstance(rows, list) and rows:
-                lines.append("Monthly invoice-list revenue cross-check: " + "; ".join(
+                month_numbers = {
+                    name: f"{number:02d}"
+                    for number, name in enumerate(
+                        ("january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"),
+                        start=1,
+                    )
+                }
+                requested_month = next(
+                    (number for name, number in month_numbers.items() if name in question),
+                    None,
+                )
+                selected_rows = [
+                    row for row in rows
+                    if requested_month is None
+                    or str(row.get("month", "")).endswith(f"-{requested_month}")
+                ]
+                if selected_rows:
+                    label = "Monthly invoice-list revenue cross-check" if requested_month is None else "Requested-month invoice-list revenue cross-check"
+                    lines.append(label + ": " + "; ".join(
                     f"{row.get('month')}: {row.get('invoice_total')} ({row.get('invoice_count')} invoices)"
-                    for row in rows if isinstance(row, dict)
-                ) + ".")
+                        for row in selected_rows if isinstance(row, dict)
+                    ) + ".")
+                else:
+                    lines.append("No invoice-list revenue row was available for the requested month; no zero was assumed.")
                 limitations.append("These monthly values are an invoice-list cross-check, not collected cash or a replacement for the QuickBooks P&L control total.")
             else:
                 lines.append("Monthly revenue history is not available from the active source projection; the available P&L total is not silently divided into measured months.")
@@ -1234,10 +1271,15 @@ class LiaService:
             lines.append(f"Annualized operating cost is {money('operating_cost_annualized')}; material COGS is {money('material_cogs_annualized')}, direct labor is {money('direct_labor_annualized')}, and employer burden is {money('employer_burden_annualized')}.")
             source_values = source.get("values")
             if "largest" in question and isinstance(source_values, dict):
+                excluded_labels = ("gross profit", "net operating income", "net income", "sales", "income", "revenue", "profit")
+                expense_labels = ("expense", "cost", "wages", "salary", "salaries", "payroll", "insurance", "rent", "utilities", "marketing", "vehicle", "fuel", "office", "professional", "depreciation", "advertising", "tax")
                 candidates = [
                     (str(key), str(raw))
                     for key, raw in source_values.items()
-                    if raw not in (None, "") and "total" not in str(key).casefold()
+                    if raw not in (None, "")
+                    and "total" not in str(key).casefold()
+                    and not any(label in str(key).casefold() for label in excluded_labels)
+                    and any(label in str(key).casefold() for label in expense_labels)
                 ]
 
                 def numeric_amount(item: tuple[str, str]) -> Decimal:
@@ -1253,7 +1295,7 @@ class LiaService:
             lines.append(f"Monthly fixed debt service in the approved planning model is {money('fixed_debt_service_monthly')}; revenue-based financing deductions are {money('total_revenue_based_deduction_percent')}% of revenue.")
             obligations = debt.get("obligations")
             if isinstance(obligations, list) and obligations:
-                lines.append("Source-observed obligations: " + "; ".join(f"{item.get('lender', 'Lender unavailable')}: balance {item.get('outstanding_balance', 'unavailable')}" for item in obligations if isinstance(item, dict)) + ".")
+                lines.append("Source-observed obligations: " + "; ".join(f"{item.get('lender', 'Lender unavailable')}: balance {display_amount(item.get('outstanding_balance', 'unavailable'))}" for item in obligations if isinstance(item, dict)) + ".")
             limitations.append("Monthly payment terms and principal-versus-interest allocation remain unavailable unless separately confirmed.")
         elif "break" in question or "cover" in question:
             lines.append(f"Operating break-even is {money('break_even_revenue_monthly')} per month. Economic break-even including owner compensation is {money('economic_break_even_revenue_monthly')} per month, and cash-flow break-even is {money('cash_flow_break_even_revenue_monthly')} per month.")

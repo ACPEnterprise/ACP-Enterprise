@@ -57,6 +57,8 @@ async def test_financial_question_uses_luminary_revenue_and_ar_evidence(monkeypa
                         "Small expense": "9.00",
                         "Large expense": "100.00",
                         "Medium expense": "80.00",
+                        "Gross Profit": "900.00",
+                        "Sales of Product Income": "1000.00",
                     },
                 },
             }
@@ -84,12 +86,19 @@ async def test_financial_question_uses_luminary_revenue_and_ar_evidence(monkeypa
     )
     assert expenses.answer.index("Large expense") < expenses.answer.index("Medium expense")
     assert expenses.answer.index("Medium expense") < expenses.answer.index("Small expense")
+    assert "Gross Profit" not in expenses.answer
+    assert "Sales of Product Income" not in expenses.answer
 
     collections = await service.ask(
         AsyncMock(), context=_context(), request=LiaRequest(question="How much cash did we actually collect?")
     )
     assert collections.classification is TruthClassification.DERIVED
     assert "Collected-cash history is not independently available" in collections.answer
+
+    missing = await service.ask(
+        AsyncMock(), context=_context(), request=LiaRequest(question="What financial information is missing?")
+    )
+    assert "bank balance" in missing.answer
 
 
 @pytest.mark.asyncio
