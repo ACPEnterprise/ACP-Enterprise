@@ -27,6 +27,8 @@ vi.mock("../hooks/useWorkdayTime", () => ({
   useCreatePayPeriod: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
   useCurrentPayPeriod: vi.fn(() => ({ data: period, isPending: false })),
   useManualTimeEntry: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
+  useSubmitTimeEntry: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
+  useApproveTimeEntry: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
   usePayPeriods: vi.fn(() => ({ data: [period], isPending: false })),
   useTimeCorrection: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
   useSealPayrollTimeInput: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
@@ -57,6 +59,21 @@ describe("PayrollRoute", () => {
 
   it("opens compact daily hours with weekday columns and timeclock-prefilled values", async () => {
     renderRoute("/payroll?period=period-1"); fireEvent.click(screen.getByLabelText("Select all employees")); fireEvent.click(screen.getByRole("button", { name: "Review hours" })); expect(screen.getByText("Step 3 — Review hours")).toBeVisible(); await waitFor(() => expect(screen.getByLabelText("Alex Donahue hours 2026-12-14")).toHaveValue(8)); expect(screen.getByText("Mon")).toBeVisible(); expect(screen.getByText("Sun")).toBeVisible(); expect(screen.getByLabelText(/Michael Fouse hours 2026-12-14/)).toHaveValue(null); expect(screen.getAllByPlaceholderText("Missing").length).toBeGreaterThan(0); expect(screen.getByRole("button", { name: "Calculate Payroll" })).toBeVisible();
+  });
+
+  it("derives the seven day columns from the selected pay period", () => {
+    const sundayPeriod = { ...period, period_start: "2026-12-20", period_end: "2026-12-26" };
+    vi.mocked(useCurrentPayPeriod).mockReturnValue({ data: sundayPeriod, isPending: false } as never);
+    vi.mocked(usePayPeriods).mockReturnValue({ data: [sundayPeriod], isPending: false } as never);
+    vi.mocked(usePayrollPeriodOperations).mockReturnValue({ data: { employees }, isPending: false, isError: false } as never);
+    renderRoute("/payroll?period=period-1");
+    fireEvent.click(screen.getByLabelText("Select all employees"));
+    fireEvent.click(screen.getByRole("button", { name: "Review hours" }));
+    expect(screen.getByLabelText("Alex Donahue hours 2026-12-20")).toBeVisible();
+    expect(screen.getByLabelText("Alex Donahue hours 2026-12-26")).toBeVisible();
+    expect(screen.getByText("Sun")).toBeVisible();
+    expect(screen.getByText("Sat")).toBeVisible();
+    expect(screen.queryByLabelText("Alex Donahue hours 2026-12-14")).not.toBeInTheDocument();
   });
 
   it("keeps history separate from current payroll", () => {

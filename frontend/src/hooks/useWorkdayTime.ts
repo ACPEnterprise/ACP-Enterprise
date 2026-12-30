@@ -76,6 +76,14 @@ export function useSubmitOwnTimeEntry() {
   });
 }
 
+export function useSubmitTimeEntry() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (revisionId: string) => submitTimeEntry(revisionId),
+    onSettled: async () => refreshSupervisorTimeAuthority(client),
+  });
+}
+
 export function useApproveTimeEntry() {
   const client = useQueryClient();
   return useMutation({

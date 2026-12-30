@@ -589,6 +589,14 @@ class WorkdayTimeService:
         owns_time = employee is not None and employee.id == prior.employee_id
         if owns_time:
             self._require_permission(context, TimekeepingPermission.OWN_PUNCH)
+        elif prior.state == TimeEntryState.CORRECTED.value and context.has_permission(
+            TimekeepingPermission.CORRECT
+        ):
+            # A supervisor correction of an employee punch is a governed
+            # successor revision. The correcting supervisor may submit that
+            # successor for the normal approval step; approval remains a
+            # separate permission and self-approval is still rejected below.
+            pass
         elif (
             prior.provenance != TimeEntryProvenance.AUTHORIZED_MANUAL_ENTRY.value
             or not context.has_permission(TimekeepingPermission.MANUAL_ENTRY)

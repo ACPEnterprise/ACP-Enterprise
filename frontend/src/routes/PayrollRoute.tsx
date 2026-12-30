@@ -4,7 +4,7 @@ import axios from "axios";
 
 import { useHasPermission } from "../auth";
 import { useHistoricalPayroll, usePayrollPeriodOperations, usePayrollRunActions, usePayrollOperatingRegisters } from "../hooks/usePayroll";
-import { useAdminTimecardOperations, useCreatePayPeriod, useCurrentPayPeriod, useManualTimeEntry, usePayPeriods, useSealPayrollTimeInput, useTimeCorrection } from "../hooks/useWorkdayTime";
+import { useAdminTimecardOperations, useApproveTimeEntry, useCreatePayPeriod, useCurrentPayPeriod, useManualTimeEntry, usePayPeriods, useSealPayrollTimeInput, useSubmitTimeEntry, useTimeCorrection } from "../hooks/useWorkdayTime";
 import { PayrollEmployeeSetup } from "../components/payroll/PayrollEmployeeSetup";
 import { PayrollPolicySetup } from "../components/payroll/PayrollPolicySetup";
 import { Alert, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Field, Input, Spinner } from "../ui";
@@ -77,6 +77,8 @@ function HoursWorkspace({ period, employees, selectedIds, onBack, onCalculate, c
   const timecards = useAdminTimecardOperations(period.id, true);
   const correction = useTimeCorrection();
   const manual = useManualTimeEntry();
+  const submit = useSubmitTimeEntry();
+  const approve = useApproveTimeEntry();
   const seal = useSealPayrollTimeInput();
   const [hours, setHours] = useState<Record<string, string>>({});
   const [baseline, setBaseline] = useState<Record<string, string>>({});
@@ -116,29 +118,46 @@ function HoursWorkspace({ period, employees, selectedIds, onBack, onCalculate, c
     });
   }, [timecards.data, selectedIds, period.id]);
   const totalFor = (employeeId: string) => days.reduce((total, day) => total + Number(hours[`${employeeId}:${day}`] || 0), 0);
-  const saveHours = async () => {
+  const submitAndApprove = async (revisionId: string) => {
+    const submitted = await submit.mutateAsync(revisionId);
+    await approve.mutateAsync(submitted.revision_id);
+  };
+  const persistHours = async (approveForPayroll = false) => {
     setMessage("");
     try {
       for (const employee of selectedEmployees) for (const day of days) {
         const key = `${employee.employee_id}:${day}`;
-        if (hours[key] === baseline[key] || hours[key] === "") continue;
-        const minutes = Math.round(Number(hours[key]) * 60);
         const timecard = cardFor(employee.employee_id);
         const record = timecard?.days.find((entry) => entry.work_date === day);
         const interval = record?.intervals[0];
+        if (hours[key] === baseline[key]) {
+          if (approveForPayroll && interval && interval.entry_state.toLowerCase() !== "approved") {
+            await submitAndApprove(interval.revision_id);
+          }
+          continue;
+        }
+        if (hours[key] === "") continue;
+        const minutes = Math.round(Number(hours[key]) * 60);
+        let revisionId: string;
         if (interval) {
-          await correction.mutateAsync({ revisionId: interval.revision_id, input: { start_at: null, end_at: null, approved_duration_minutes: minutes, reason: "Office payroll review correction", correction_kind: "missing_interval" } });
+          const corrected = await correction.mutateAsync({ revisionId: interval.revision_id, input: { start_at: null, end_at: null, approved_duration_minutes: minutes, reason: "Office payroll review correction", correction_kind: "missing_interval" } });
+          revisionId = corrected.revision_id;
         } else {
-          await manual.mutateAsync({ employee_id: employee.employee_id, work_date: day, timezone: period.timezone, approved_duration_minutes: minutes, reason: "Office payroll review entry" });
+          const entered = await manual.mutateAsync({ employee_id: employee.employee_id, work_date: day, timezone: period.timezone, approved_duration_minutes: minutes, reason: "Office payroll review entry" });
+          revisionId = entered.revision_id;
+        }
+        if (approveForPayroll) {
+          await submitAndApprove(revisionId);
         }
       }
       setBaseline({ ...hours }); setMessage("Hours saved with an audit record. Review and calculate when the week is complete.");
     } catch (error) { setMessage(payrollErrorMessage(error, "Hours were not saved. Review the entries and your timekeeping permission, then try again.")); throw error; }
   };
+  const saveHours = async () => persistHours(false);
   const prepareAndCalculate = async () => {
     setMessage("");
     try {
-      await saveHours();
+      await persistHours(canApproveTime);
       if (!canApproveTime) {
         throw new Error("Timekeeping approval permission is required to seal the reviewed hours before payroll calculation.");
       }
