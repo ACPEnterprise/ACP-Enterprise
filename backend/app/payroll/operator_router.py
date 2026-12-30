@@ -1169,6 +1169,63 @@ async def calculate_run(
             )
         ).all()
     )
+    prior_result_identities: dict[UUID, tuple[str | None, str | None]] = {}
+    if run.supersedes_run_id is not None:
+        prior_members = tuple(
+            (
+                await session.scalars(
+                    select(PayrollRunMemberRecord).where(
+                        PayrollRunMemberRecord.company_id == context.company.id,
+                        PayrollRunMemberRecord.run_id == run.supersedes_run_id,
+                    )
+                )
+            ).all()
+        )
+        prior_gross_ids = [
+            item.gross_result_id for item in prior_members if item.gross_result_id
+        ]
+        prior_tax_ids = [
+            item.tax_result_id for item in prior_members if item.tax_result_id
+        ]
+        prior_gross_rows = (
+            tuple(
+                (
+                    await session.scalars(
+                        select(PayrollGrossCalculationResultRecord).where(
+                            PayrollGrossCalculationResultRecord.company_id
+                            == context.company.id,
+                            PayrollGrossCalculationResultRecord.id.in_(prior_gross_ids),
+                        )
+                    )
+                ).all()
+            )
+            if prior_gross_ids
+            else ()
+        )
+        prior_tax_rows = (
+            tuple(
+                (
+                    await session.scalars(
+                        select(PayrollTaxDeductionResultRecord).where(
+                            PayrollTaxDeductionResultRecord.company_id
+                            == context.company.id,
+                            PayrollTaxDeductionResultRecord.id.in_(prior_tax_ids),
+                        )
+                    )
+                ).all()
+            )
+            if prior_tax_ids
+            else ()
+        )
+        gross_identity_by_id = {item.id: item.result_identity for item in prior_gross_rows}
+        tax_identity_by_id = {item.id: item.result_identity for item in prior_tax_rows}
+        prior_result_identities = {
+            item.employee_id: (
+                gross_identity_by_id.get(item.gross_result_id),
+                tax_identity_by_id.get(item.tax_result_id),
+            )
+            for item in prior_members
+        }
     blockers = _run_blockers(run, members)
     for member in members:
         resolution = await resolve_tax_deduction_requirements(
@@ -1210,6 +1267,9 @@ async def calculate_run(
         for member in members:
             if member.gross_result_id is not None:
                 continue
+            prior_gross_identity, prior_tax_identity = prior_result_identities.get(
+                member.employee_id, (None, None)
+            )
             policy = await authority.resolve_policy(
                 session, company_id=context.company.id, as_of_date=period.period_start
             )
@@ -1333,6 +1393,7 @@ async def calculate_run(
                     currency=run.currency,
                     calculated_at=datetime.now(timezone.utc),
                     additional_earnings=additional_earnings,
+                    supersedes_result_id=prior_gross_identity,
                 )
             except GrossPayCalculationError as error:
                 raise HTTPException(
@@ -1464,6 +1525,7 @@ async def calculate_run(
                     tax_instructions=federal.tax_instructions,
                     deduction_instructions=federal.deduction_instructions,
                     calculated_at=datetime.now(timezone.utc),
+                    supersedes_result_id=prior_tax_identity,
                 )
             except TaxDeductionCalculationError as error:
                 raise HTTPException(
