@@ -139,7 +139,7 @@ async def test_incomplete_approved_policy_is_not_claimed_as_applied(monkeypatch)
         context=_context(branch_id),
         request=EstimateAssistantRequest(
             branch_id=branch_id,
-            job_description="Rebuild a water heater. Material cost is $130. Repair labor is two hours.",
+            job_description="Rebuild a water heater with heating elements. Material cost is $130. Repair labor is two hours.",
         ),
     )
 
@@ -177,7 +177,7 @@ async def test_approved_material_override_is_carried_into_lia_pricing(monkeypatc
         context=_context(branch_id),
         request=EstimateAssistantRequest(
             branch_id=branch_id,
-            job_description="Rebuild a water heater. Material cost is $130. Repair labor is two hours.",
+            job_description="Rebuild a water heater with heating elements. Material cost is $130. Repair labor is two hours.",
         ),
     )
 
@@ -228,3 +228,48 @@ async def test_material_code_override_survives_lia_estimate_proposal(monkeypatch
     assert repair.material_specific_markup_percent == Decimal("100")
     assert repair.material_selling_price == Decimal("260.00")
     assert repair.recommended_selling_price == Decimal("804.00")
+
+
+@pytest.mark.asyncio
+async def test_exact_material_lookup_uses_authorized_standard_cost_not_acquisition_cost(monkeypatch):
+    branch_id = uuid4()
+    context = _context(branch_id)
+    context.has_permission = lambda _permission: True
+    monkeypatch.setattr(
+        "app.lia.estimating.price_book_service.catalog",
+        AsyncMock(return_value=SimpleNamespace(service_items=())),
+    )
+    monkeypatch.setattr(
+        "app.lia.estimating.material_candidate_review_page",
+        AsyncMock(
+            return_value={
+                "items": [{
+                    "vendor_sku": "WH-ELEMENT-ANODE",
+                    "cost_evidence": {"amount": "99", "status": "VERIFIED_ACQUISITION_COST"},
+                    "standard_cost_evidence": {"amount": "130", "status": "AUTHORIZED"},
+                }],
+            }
+        ),
+    )
+    monkeypatch.setattr(
+        "app.lia.estimating.current_assessment",
+        AsyncMock(
+            return_value={
+                "status": "approved",
+                "assessment_id": str(uuid4()),
+                "inputs": {"labor_recovery_rate": "272", "material_markup_percent": "25", "standard_diagnostic_fee": "89"},
+            }
+        ),
+    )
+
+    result = await build_estimate_assistance(
+        AsyncMock(),
+        context=context,
+        request=EstimateAssistantRequest(
+            branch_id=branch_id,
+            job_description="Rebuild a water heater, material code WH-ELEMENT-ANODE. Repair labor is two hours.",
+        ),
+    )
+
+    assert result.lines[1].material_cost_total == Decimal("130")
+    assert result.lines[1].material_selling_price == Decimal("162.50")
