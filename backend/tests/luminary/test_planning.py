@@ -1,4 +1,10 @@
 from decimal import Decimal
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
+from uuid import uuid4
+
+import pytest
+from app.scheduling import models as scheduling_models
 
 from app.luminary import planning
 
@@ -99,6 +105,48 @@ def test_default_planning_context_uses_owner_confirmed_workforce() -> None:
 
     assert request.planning_revenue_annual == Decimal("1100000")
     assert request.technician_count == Decimal("3")
+
+
+@pytest.mark.asyncio
+async def test_save_and_current_assessment_preserve_planning_revenue(monkeypatch) -> None:
+    _ = scheduling_models.Appointment
+    monkeypatch.setattr(
+        planning,
+        "_source_rows",
+        lambda **_: (
+            {
+                "Total Income": Decimal("1000"),
+                "Total COGS": Decimal("100"),
+                "Total Expenses": Decimal("300"),
+            },
+            _report(),
+        ),
+    )
+    monkeypatch.setattr(planning, "_source_revenue_trace", lambda **_: None)
+    session = SimpleNamespace(
+        scalar=AsyncMock(return_value=0),
+        scalars=AsyncMock(),
+        add=MagicMock(),
+        flush=AsyncMock(),
+    )
+    context = SimpleNamespace(
+        company=SimpleNamespace(id=uuid4(), code="ACP"),
+        user=SimpleNamespace(id=uuid4()),
+    )
+    request = planning.PlanningAssessmentRequest(
+        planning_revenue_annual=Decimal("1100000"),
+        technician_count=Decimal("3"),
+    )
+
+    saved = await planning.save_assessment(session, context, request)
+    row = session.add.call_args.args[0]
+    session.scalars.return_value = SimpleNamespace(all=lambda: [row])
+
+    reloaded = await planning.current_assessment(session, context)
+
+    assert saved["inputs"]["planning_revenue_annual"] == "1100000.00"
+    assert reloaded["inputs"]["planning_revenue_annual"] == "1100000.00"
+    assert reloaded["results"]["planning_revenue_annual"] == "1100000.00"
 
 
 def test_partial_source_control_totals_remain_conditional(monkeypatch) -> None:
