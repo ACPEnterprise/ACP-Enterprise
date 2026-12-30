@@ -2,8 +2,8 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PayrollRoute } from "./PayrollRoute";
-import { usePayrollPeriodOperations } from "../hooks/usePayroll";
-import { useCurrentPayPeriod, usePayPeriods } from "../hooks/useWorkdayTime";
+import { usePayrollOperatingRegisters, usePayrollPeriodOperations, usePayrollRunActions } from "../hooks/usePayroll";
+import { useCurrentPayPeriod, usePayPeriods, useSealPayrollTimeInput } from "../hooks/useWorkdayTime";
 
 const permissions = vi.hoisted(() => ({ values: new Set<string>() }));
 const period = { id: "period-1", period_start: "2026-12-14", period_end: "2026-12-20", processing_date: "2026-12-21", payday: "2026-12-25", timezone: "America/New_York", schedule_definition_id: "company.weekly.sunday.0000.v1", schedule_version: 1 };
@@ -35,7 +35,7 @@ vi.mock("../hooks/useWorkdayTime", () => ({
 function renderRoute(path = "/payroll") { return render(<MemoryRouter initialEntries={[path]}><PayrollRoute /></MemoryRouter>); }
 
 describe("PayrollRoute", () => {
-  beforeEach(() => { permissions.values = new Set(["COMPANY_PAYROLL_REPORTING_READ", "COMPANY_TIMEKEEPING_ADMIN_READ", "COMPANY_PAYROLL_RUN_ASSEMBLE", "COMPANY_PAYROLL_CALCULATION_EXECUTE"]); vi.mocked(usePayrollPeriodOperations).mockReturnValue({ data: { employees }, isPending: false, isError: false } as never); });
+  beforeEach(() => { permissions.values = new Set(["COMPANY_PAYROLL_REPORTING_READ", "COMPANY_TIMEKEEPING_ADMIN_READ", "COMPANY_PAYROLL_RUN_ASSEMBLE", "COMPANY_PAYROLL_CALCULATION_EXECUTE"]); vi.mocked(useCurrentPayPeriod).mockReturnValue({ data: period, isPending: false } as never); vi.mocked(usePayPeriods).mockReturnValue({ data: [period], isPending: false } as never); vi.mocked(usePayrollOperatingRegisters).mockReturnValue({ data: [], refetch: vi.fn() } as never); vi.mocked(usePayrollPeriodOperations).mockReturnValue({ data: { employees }, isPending: false, isError: false } as never); });
 
   it("fails closed without payroll read authority", () => {
     permissions.values.clear(); renderRoute(); expect(screen.getByText("You are not authorized to view Payroll.")).toBeVisible();
@@ -55,8 +55,8 @@ describe("PayrollRoute", () => {
     expect(screen.getByLabelText("Include Alex Donahue")).toBeVisible();
   });
 
-  it("opens daily hours with blanks for missing time and a calculate action", async () => {
-    renderRoute("/payroll?period=period-1"); fireEvent.click(screen.getByLabelText("Select all employees")); fireEvent.click(screen.getByRole("button", { name: "Review hours" })); expect(screen.getByText("Step 3 — Review hours")).toBeVisible(); await waitFor(() => expect(screen.getByLabelText("Alex Donahue hours 2026-12-14")).toHaveValue(8)); expect(screen.getByLabelText(/Michael Fouse hours 2026-12-14/)).toHaveValue(null); expect(screen.getAllByText(/Missing/).length).toBeGreaterThan(0); expect(screen.getByRole("button", { name: "Calculate Payroll" })).toBeVisible();
+  it("opens compact daily hours with weekday columns and timeclock-prefilled values", async () => {
+    renderRoute("/payroll?period=period-1"); fireEvent.click(screen.getByLabelText("Select all employees")); fireEvent.click(screen.getByRole("button", { name: "Review hours" })); expect(screen.getByText("Step 3 — Review hours")).toBeVisible(); await waitFor(() => expect(screen.getByLabelText("Alex Donahue hours 2026-12-14")).toHaveValue(8)); expect(screen.getByText("Mon")).toBeVisible(); expect(screen.getByText("Sun")).toBeVisible(); expect(screen.getByLabelText(/Michael Fouse hours 2026-12-14/)).toHaveValue(null); expect(screen.getAllByPlaceholderText("Missing").length).toBeGreaterThan(0); expect(screen.getByRole("button", { name: "Calculate Payroll" })).toBeVisible();
   });
 
   it("keeps history separate from current payroll", () => {
@@ -70,5 +70,36 @@ describe("PayrollRoute", () => {
     renderRoute();
     expect(screen.getByText("No payroll week exists yet.")).toBeVisible();
     expect(screen.queryByText("Loading payroll weeks")).not.toBeInTheDocument();
+  });
+
+  it("seals selected time and renders the refreshed register immediately", async () => {
+    permissions.values.add("COMPANY_TIMEKEEPING_APPROVE");
+    const assemble = vi.fn().mockResolvedValue({ run_id: "run-1" });
+    const calculate = vi.fn().mockResolvedValue({ status: "calculated" });
+    const seal = vi.fn().mockResolvedValue({ snapshot_id: "snapshot-1" });
+    const register = { run_id: "run-1", period_start: period.period_start, period_end: period.period_end, processing_date: period.processing_date, payday: period.payday, lifecycle: "calculated", review_state: "pending", currency: "USD", members: [{ employee_id: "employee-1", employee_name: "Alex Donahue", employee_number: "EMP-1", earnings: [], blockers: [], gross: "100.00", employee_taxes: "10.00", deductions: "0.00", net_pay: "90.00", employer_liabilities: "12.00", calculation_digest: "digest-1", regular_minutes: 480, overtime_minutes: 0 }], liability_totals: {}, manual_tax_filing_payment_required: true, run_digest: "run-digest" };
+    vi.mocked(usePayrollRunActions).mockReturnValue({ assemble: { isPending: false, mutateAsync: assemble }, calculate: { isPending: false, mutateAsync: calculate }, review: { mutateAsync: vi.fn() }, acceptReview: { mutateAsync: vi.fn() }, approve: { mutateAsync: vi.fn() }, close: { mutateAsync: vi.fn() } } as never);
+    vi.mocked(usePayrollOperatingRegisters).mockReturnValue({ data: [], refetch: vi.fn().mockResolvedValue({ data: [register] }) } as never);
+    vi.mocked(useSealPayrollTimeInput).mockReturnValue({ mutateAsync: seal, isPending: false } as never);
+    renderRoute("/payroll?period=period-1");
+    fireEvent.click(screen.getByLabelText("Select all employees"));
+    fireEvent.click(screen.getByRole("button", { name: "Review hours" }));
+    fireEvent.click(screen.getByRole("button", { name: "Calculate Payroll" }));
+    await waitFor(() => expect(screen.getByText("Step 4 — Payroll summary")).toBeVisible());
+    expect(seal).toHaveBeenCalledTimes(2);
+    expect(calculate).toHaveBeenCalledWith(expect.objectContaining({ runId: "run-1" }));
+    expect(screen.getByText("$100.00")).toBeVisible();
+  });
+
+  it("keeps the hours screen and explains when the calculated register is unavailable", async () => {
+    permissions.values.add("COMPANY_TIMEKEEPING_APPROVE");
+    vi.mocked(usePayrollRunActions).mockReturnValue({ assemble: { isPending: false, mutateAsync: vi.fn().mockResolvedValue({ run_id: "run-2" }) }, calculate: { isPending: false, mutateAsync: vi.fn().mockResolvedValue({ status: "calculated" }) }, review: { mutateAsync: vi.fn() }, acceptReview: { mutateAsync: vi.fn() }, approve: { mutateAsync: vi.fn() }, close: { mutateAsync: vi.fn() } } as never);
+    vi.mocked(usePayrollOperatingRegisters).mockReturnValue({ data: [], refetch: vi.fn().mockResolvedValue({ data: [] }) } as never);
+    renderRoute("/payroll?period=period-1");
+    fireEvent.click(screen.getByLabelText("Select all employees"));
+    fireEvent.click(screen.getByRole("button", { name: "Review hours" }));
+    fireEvent.click(screen.getByRole("button", { name: "Calculate Payroll" }));
+    await waitFor(() => expect(screen.getByText(/payroll register did not load/i)).toBeVisible());
+    expect(screen.getByText("Step 3 — Review hours")).toBeVisible();
   });
 });
