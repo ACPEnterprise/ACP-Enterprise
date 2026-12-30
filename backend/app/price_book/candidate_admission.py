@@ -28,6 +28,25 @@ def canonical_digest(value: object) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
+def candidate_packet_digest(configuration: dict[str, Any]) -> str:
+    """Digest packet authority while excluding non-authoritative timestamps."""
+    packet = dict(configuration)
+    source_manifest = packet.get("catalog_source_manifest")
+    if isinstance(source_manifest, dict):
+        packet["catalog_source_manifest"] = {
+            key: {
+                child_key: child_value
+                for child_key, child_value in child.items()
+                if child_key != "created_at"
+            }
+            if isinstance(child, dict)
+            else child
+            for key, child in source_manifest.items()
+            if key not in {"created_at"}
+        }
+    return canonical_digest(packet)
+
+
 def category_code(position: int, name: str) -> str:
     slug = re.sub(r"[^A-Z0-9]+", "-", name.upper()).strip("-")
     return f"PB-{position:02d}-{slug}"[:80]
@@ -361,7 +380,7 @@ def classify_packet(
     }
     return CandidatePlan(
         configuration_version=str(configuration["candidate_configuration_version"]),
-        packet_digest=packet_digest or canonical_digest(configuration),
+        packet_digest=packet_digest or candidate_packet_digest(configuration),
         readiness_digest=readiness_digest or canonical_digest(readiness),
         source_digest=str(flat_rate["sha256"]),
         material_source_digest=str(material_source["sha256"]),

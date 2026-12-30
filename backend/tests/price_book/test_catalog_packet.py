@@ -46,7 +46,10 @@ def test_workbook_adapter_builds_source_bound_admission_packet(tmp_path: Path) -
         for item in configuration["vendor_material_import"]["candidates"]
     )
     assert configuration["catalog_source_manifest"]["active_source_policy"] == "EXPLICIT_SOURCES_ONLY"
-    assert configuration["catalog_source_manifest"]["materials"]["standard_cost_status"] == "UNAVAILABLE"
+    assert (
+        configuration["catalog_source_manifest"]["materials"]["standard_cost_status"]
+        == "OWNER_APPROVAL_REQUIRED_REFERENCE_PRICES"
+    )
     assert [
         row["source_key"] for row in configuration["source_registrations"]
     ] == ["active_catalog_service", "active_catalog_material"]
@@ -59,6 +62,13 @@ def test_workbook_adapter_builds_source_bound_admission_packet(tmp_path: Path) -
         second_configuration["candidate_configuration_version"]
         == configuration["candidate_configuration_version"]
     )
+    second_plan = classify_packet(
+        second_configuration,
+        build_candidate_packet_from_workbooks(
+            services=services, materials=materials
+        )[1],
+    )
+    assert second_plan.packet_digest == plan.packet_digest
 
 
 def test_active_workbooks_reject_historical_sheet_substitution(tmp_path: Path) -> None:

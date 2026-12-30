@@ -276,9 +276,19 @@ def load_catalog_workbook(
         "reference_price_semantics": (
             "public_reference_only" if kind == "material" else "not_applicable"
         ),
+        "standard_cost_candidate_rows": (
+            sum(row.suggested_price is not None for row in rows)
+            if kind == "material"
+            else 0
+        ),
         "standard_cost_status": (
-            "AVAILABLE" if any(row.cost is not None for row in rows)
-            else "UNAVAILABLE"
+            "AVAILABLE_ACQUISITION_COST"
+            if any(row.cost is not None for row in rows)
+            else (
+                "OWNER_APPROVAL_REQUIRED_REFERENCE_PRICES"
+                if any(row.suggested_price is not None for row in rows)
+                else "UNAVAILABLE"
+            )
         ) if kind == "material" else "not_applicable",
         "identity_digest": hashlib.sha256(
             "\n".join(row.item_code for row in rows).encode()
@@ -415,6 +425,15 @@ def build_candidate_packet_from_workbooks(
             "cost_evidence": (
                 {"amount": str(row.cost), "status": "VERIFIED"}
                 if row.cost is not None
+                else None
+            ),
+            "standard_cost_evidence": (
+                {
+                    "amount": str(row.suggested_price),
+                    "status": "OWNER_APPROVAL_REQUIRED",
+                    "basis": "average_price_with_tax_public_reference",
+                }
+                if row.suggested_price is not None
                 else None
             ),
             "customer_price": (

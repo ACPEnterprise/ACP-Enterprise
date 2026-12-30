@@ -59,7 +59,10 @@ def _detail_shape(path: Path) -> tuple[str, str | None]:
 
 
 def qualify_current_provider_package(
-    root: Path, *, expected_company_id: str | None = None
+    root: Path,
+    *,
+    expected_company_id: str | None = None,
+    expected_source_provider: str = "housecall_pro",
 ) -> dict[str, object]:
     """Return a secret-free, read-only qualification receipt for ``root``."""
 
@@ -88,6 +91,12 @@ def qualify_current_provider_package(
             errors.append("source_package_not_read_only")
         if manifest.get("policy") != "GET_ONLY":
             errors.append("source_package_policy_not_get_only")
+        if manifest.get("source_provider") != expected_source_provider:
+            errors.append("source_package_provider_mismatch")
+        if not isinstance(manifest.get("company_binding"), str) or not str(
+            manifest.get("company_binding")
+        ).strip():
+            errors.append("source_package_company_binding_missing")
         if expected_company_id is not None and str(manifest.get("company_id")) != str(
             expected_company_id
         ):

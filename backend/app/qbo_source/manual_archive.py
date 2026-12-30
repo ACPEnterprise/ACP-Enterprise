@@ -195,12 +195,17 @@ def project_manual_archive(*, root: Path, basis: str) -> dict[str, object]:
             "open_invoice_count": sum(
                 1
                 for item in invoices
-                if Decimal(str(item["open_balance"]["amount"] or 0)) > 0
+                if item["open_balance"]["amount"] is not None
+                and Decimal(str(item["open_balance"]["amount"])) > 0
             ),
             "closed_invoice_count": sum(
                 1
                 for item in invoices
-                if Decimal(str(item["open_balance"]["amount"] or 0)) <= 0
+                if item["open_balance"]["amount"] is not None
+                and Decimal(str(item["open_balance"]["amount"])) <= 0
+            ),
+            "unavailable_invoice_count": sum(
+                1 for item in invoices if item["open_balance"]["amount"] is None
             ),
             "current": _amount(None),
             "overdue": _amount(None),

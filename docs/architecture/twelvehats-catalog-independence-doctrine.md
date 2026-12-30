@@ -33,7 +33,9 @@ schema, row, formula-cache, and standard-cost status. The material workbook's
 `Your cost with tax` field is acquisition-cost evidence; its `Average price
 with tax` field is retained only as public reference evidence. Where acquisition
 costs are blank, source-bound material drafts may be created for review, but
-they remain held and cannot supply standard costing or an active selling price.
+they remain held. A reference price may be proposed as a standard-cost
+candidate only with explicit owner approval; it cannot silently supply standard
+costing or an active selling price.
 
 Qualification must run the same engine against materially different catalogs,
 workforce models, markup methods, and financial profiles without application
