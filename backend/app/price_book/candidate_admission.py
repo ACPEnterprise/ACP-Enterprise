@@ -249,13 +249,16 @@ def classify_packet(
     audits = {
         item["candidate_identity"]: item for item in readiness.get("service_audits", ())
     }
-    if (
-        len(categories) != 16
-        or len(services) != 218
-        or len(materials) != 361
-        or len(audits) != 218
-    ):
-        raise PriceBookValidation("Candidate packet row accounting is incomplete.")
+    # Candidate packets are source-adapter output, not an All County-shaped
+    # fixture.  Validate the identities and evidence below, but never require
+    # a particular category, service, material, or audit count.  Subscribers
+    # may have any catalog size, and a changed source must be represented by
+    # its own manifest rather than rejected because it differs from a prior
+    # recovery packet.
+    if not categories or not services or not materials:
+        raise PriceBookValidation("Candidate packet must contain catalog rows.")
+    if len(audits) != len(services):
+        raise PriceBookValidation("Candidate readiness audits do not cover the source services.")
     registrations = {
         item["source_key"]: item
         for item in configuration.get("source_registrations", ())
@@ -333,23 +336,6 @@ def classify_packet(
             item.get("review_state") == "DUPLICATE_CANDIDATE" for item in materials
         ),
     }
-    if counts != {
-        "candidate_categories": 16,
-        "candidate_services": 218,
-        "safe_draft_admission": 179,
-        "held_source_conflict": 39,
-        "material_mapping_required": 194,
-        "tax_review_required": 218,
-        "price_review_required": 218,
-        "activation_ready": 0,
-        "material_candidates": 361,
-        "material_unique_identities": 360,
-        "material_source_required": 359,
-        "material_duplicate_rows": 2,
-    }:
-        raise PriceBookValidation(
-            "Candidate classifications do not match sealed controls."
-        )
     return CandidatePlan(
         configuration_version=str(configuration["candidate_configuration_version"]),
         packet_digest=packet_digest or canonical_digest(configuration),

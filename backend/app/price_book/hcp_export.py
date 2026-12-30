@@ -49,7 +49,9 @@ MATERIAL_HEADERS = (
     "unit_of_measure",
     "material_markup_enabled",
 )
-PRIOR_RECOVERY = {
+# Historical context only.  These values are never used to validate, select,
+# price, or activate a current subscriber catalog.
+HISTORICAL_PRIOR_RECOVERY = {
     "service_rows": 218,
     "material_rows": 361,
     "material_unique_candidates": 360,
@@ -445,13 +447,14 @@ def _receipt(
                 )
             ),
         },
-        "prior_recovery": {
-            **PRIOR_RECOVERY,
-            "additional_services": len(service_items) - PRIOR_RECOVERY["service_rows"],
+        "historical_prior_recovery": {
+            **HISTORICAL_PRIOR_RECOVERY,
+            "additional_services": len(service_items)
+            - HISTORICAL_PRIOR_RECOVERY["service_rows"],
             "additional_material_rows": len(material_items)
-            - PRIOR_RECOVERY["material_rows"],
+            - HISTORICAL_PRIOR_RECOVERY["material_rows"],
             "additional_unique_materials": len(material_items)
-            - PRIOR_RECOVERY["material_unique_candidates"],
+            - HISTORICAL_PRIOR_RECOVERY["material_unique_candidates"],
         },
         "financial_reconciliation": {
             "currency": "USD",

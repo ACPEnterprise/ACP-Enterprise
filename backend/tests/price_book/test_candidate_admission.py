@@ -119,6 +119,32 @@ def test_sealed_candidate_packet_classifies_every_row() -> None:
     assert all(item["activation_blockers"] for item in plan.services)
 
 
+def test_candidate_packet_validation_is_source_derived_not_count_bound() -> None:
+    configuration = json.loads(CONFIGURATION.read_text())
+    readiness = json.loads(READINESS.read_text())
+    configuration["categories"] = configuration["categories"][:2]
+    configuration["service_candidates"] = configuration["service_candidates"][:3]
+    configuration["vendor_material_import"]["candidates"] = configuration[
+        "vendor_material_import"
+    ]["candidates"][:4]
+    configuration["vendor_material_import"]["unique_candidate_identity_count"] = 4
+    identities = {
+        candidate["candidate_identity"]
+        for candidate in configuration["service_candidates"]
+    }
+    readiness["service_audits"] = [
+        audit
+        for audit in readiness["service_audits"]
+        if audit["candidate_identity"] in identities
+    ]
+
+    plan = classify_packet(configuration, readiness)
+
+    assert plan.counts["candidate_categories"] == 2
+    assert plan.counts["candidate_services"] == 3
+    assert plan.counts["material_candidates"] == 4
+
+
 @pytest.mark.asyncio
 async def test_admission_is_draft_only_replay_safe_and_searchable(
     price_book_fixture,
