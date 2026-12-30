@@ -493,6 +493,7 @@ class MaterialCandidateReviewItem(PriceBookSchema):
     vendor_sku: str | None
     unit: str | None
     cost_evidence: dict[str, object] | None
+    standard_cost_evidence: dict[str, object] | None
     customer_price: str | None
     taxable_source_value: bool | None
     admission_status: str

@@ -139,6 +139,12 @@ export interface PriceBookMaterialCandidateReviewItem {
     basis?: string;
     tax_inclusive?: boolean;
   } | null;
+  standard_cost_evidence?: {
+    amount?: string;
+    status?: string;
+    basis?: string;
+    tax_inclusive?: boolean;
+  } | null;
   customer_price: string | null;
   taxable_source_value: boolean | null;
   admission_status: "held";

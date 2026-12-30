@@ -224,6 +224,9 @@ async def material_candidate_review_page(
                 "cost_evidence": evidence.get("cost_evidence")
                 if costs_visible
                 else None,
+                "standard_cost_evidence": evidence.get("standard_cost_evidence")
+                if costs_visible
+                else None,
                 "customer_price": evidence.get("customer_price"),
                 "taxable_source_value": evidence.get("taxable_source_value"),
                 "admission_status": binding.admission_status,
