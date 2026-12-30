@@ -102,4 +102,22 @@ describe("PayrollRoute", () => {
     await waitFor(() => expect(screen.getByText(/payroll register did not load/i)).toBeVisible());
     expect(screen.getByText("Step 3 — Review hours")).toBeVisible();
   });
+
+  it("keeps hook order stable across settings, hours, and summary transitions", async () => {
+    permissions.values.add("COMPANY_TIMEKEEPING_APPROVE");
+    const register = { run_id: "transition-run", period_start: period.period_start, period_end: period.period_end, processing_date: period.processing_date, payday: period.payday, lifecycle: "calculated", review_state: "pending", currency: "USD", members: [{ employee_id: "employee-1", employee_name: "Alex Donahue", employee_number: "EMP-1", earnings: [], blockers: [], gross: "100.00", employee_taxes: "10.00", deductions: "0.00", net_pay: "90.00", employer_liabilities: "12.00", calculation_digest: "digest-transition", regular_minutes: 480, overtime_minutes: 0 }], liability_totals: {}, manual_tax_filing_payment_required: true, run_digest: "transition-digest" };
+    vi.mocked(usePayrollRunActions).mockReturnValue({ assemble: { isPending: false, mutateAsync: vi.fn().mockResolvedValue({ run_id: "transition-run" }) }, calculate: { isPending: false, mutateAsync: vi.fn().mockResolvedValue({ status: "calculated" }) }, review: { mutateAsync: vi.fn() }, acceptReview: { mutateAsync: vi.fn() }, approve: { mutateAsync: vi.fn() }, close: { mutateAsync: vi.fn() } } as never);
+    vi.mocked(usePayrollOperatingRegisters).mockReturnValue({ data: [], refetch: vi.fn().mockResolvedValue({ data: [register] }) } as never);
+    renderRoute("/payroll?period=period-1");
+    fireEvent.click(screen.getByRole("button", { name: "Payroll Settings" }));
+    expect(screen.getByRole("heading", { name: "Payroll Settings" })).toBeVisible();
+    fireEvent.click(screen.getByRole("link", { name: /Back to Payroll/ }));
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Payroll" })).toBeVisible());
+    fireEvent.click(screen.getByLabelText("Select all employees"));
+    fireEvent.click(screen.getByRole("button", { name: "Review hours" }));
+    expect(screen.getByText("Step 3 — Review hours")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Calculate Payroll" }));
+    await waitFor(() => expect(screen.getByText("Step 4 — Payroll summary")).toBeVisible());
+    expect(screen.getByText("$100.00")).toBeVisible();
+  });
 });
