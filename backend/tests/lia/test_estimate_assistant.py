@@ -186,3 +186,45 @@ async def test_approved_material_override_is_carried_into_lia_pricing(monkeypatc
     assert repair.material_category_markup_percent == Decimal("50")
     assert repair.material_selling_price == Decimal("195.00")
     assert repair.recommended_selling_price == Decimal("739.00")
+
+
+@pytest.mark.asyncio
+async def test_material_code_override_survives_lia_estimate_proposal(monkeypatch):
+    branch_id = uuid4()
+    monkeypatch.setattr(
+        "app.lia.estimating.price_book_service.catalog",
+        AsyncMock(return_value=SimpleNamespace(service_items=())),
+    )
+    monkeypatch.setattr(
+        "app.lia.estimating.current_assessment",
+        AsyncMock(
+            return_value={
+                "status": "approved",
+                "assessment_id": str(uuid4()),
+                "inputs": {
+                    "labor_recovery_rate": "272",
+                    "material_markup_percent": "25",
+                    "standard_diagnostic_fee": "89",
+                    "material_specific_markup_overrides": {"WH-ELEMENT-ANODE": "100"},
+                },
+            }
+        ),
+    )
+
+    result = await build_estimate_assistance(
+        AsyncMock(),
+        context=_context(branch_id),
+        request=EstimateAssistantRequest(
+            branch_id=branch_id,
+            job_description=(
+                "Rebuild a water heater, material code WH-ELEMENT-ANODE. "
+                "Material cost is $130. Repair labor is two hours."
+            ),
+        ),
+    )
+
+    repair = result.lines[1]
+    assert repair.material_key == "WH-ELEMENT-ANODE"
+    assert repair.material_specific_markup_percent == Decimal("100")
+    assert repair.material_selling_price == Decimal("260.00")
+    assert repair.recommended_selling_price == Decimal("804.00")

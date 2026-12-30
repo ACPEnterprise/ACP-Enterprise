@@ -76,6 +76,10 @@ _HOURS = re.compile(
     r"(?:labor|repair labor|estimated labor)\D*(\d+(?:\.\d+)?|one|two|three|four|five)\s*hours?",
     re.IGNORECASE,
 )
+_MATERIAL_KEY = re.compile(
+    r"(?:material\s+(?:code|sku|key)|sku|part\s+(?:number|no)|assembly\s+(?:code|key))\s*[:#]?\s*([A-Za-z0-9._-]+)",
+    re.IGNORECASE,
+)
 
 
 def _decimal(value: object) -> Decimal | None:
@@ -154,6 +158,7 @@ async def build_estimate_assistance(
     lower = text.lower()
     material_cost = _amount(_MONEY.search(text))
     labor_hours = _amount(_HOURS.search(text))
+    requested_material_key = (_MATERIAL_KEY.search(text).group(1) if _MATERIAL_KEY.search(text) else None)
     lines: list[EstimateAssistantLine] = []
     questions: list[str] = []
 
@@ -177,7 +182,7 @@ async def build_estimate_assistance(
                 unit="each",
                 material_cost_total=material,
                 estimated_labor_hours=hours,
-                material_key=material_key or re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-"),
+                material_key=material_key,
                 material_category=material_category,
                 missing_inputs=missing,
                 pricing_status="READY" if not missing else "PENDING_PRICING",
@@ -205,6 +210,7 @@ async def build_estimate_assistance(
             quantity=Decimal(1),
             material=material_cost,
             hours=labor_hours,
+            material_key=requested_material_key or "electric-water-heater-rebuild",
             material_category="water-heater",
             missing=repair_missing,
         )
@@ -218,11 +224,15 @@ async def build_estimate_assistance(
         add_line(
             "Utility sink replacement",
             "Supply and replace the utility sink at the customer location.",
+            material_key=requested_material_key or "utility-sink-replacement",
+            material_category="plumbing",
             missing=("Verified sink material cost", "Estimated installation labor hours"),
         )
         add_line(
             "Faucet installation",
             "Supply and install the selected faucet for the utility sink.",
+            material_key=requested_material_key or "utility-faucet-installation",
+            material_category="plumbing",
             missing=("Verified faucet material cost", "Estimated installation labor hours"),
         )
         if "hot water" in lower or "supply line" in lower:
@@ -230,6 +240,7 @@ async def build_estimate_assistance(
                 "New hot water supply line",
                 "Supply and install a new hot water supply line for the utility sink.",
                 missing=("Verified supply-line material cost", "Estimated installation labor hours"),
+                material_key=requested_material_key or "hot-water-supply-line",
                 material_category="plumbing",
             )
         questions.append("What fixture and connection conditions should the estimate allow for?")
@@ -237,6 +248,8 @@ async def build_estimate_assistance(
         add_line(
             "Drain cleaning service",
             "Diagnose and clear the affected drain using the approved service method.",
+            material_key=requested_material_key or "drain-cleaning",
+            material_category="plumbing",
             missing=("Estimated labor hours or approved service price",),
         )
         questions.append("Which drain is affected and how accessible is it?")
@@ -244,6 +257,8 @@ async def build_estimate_assistance(
         add_line(
             "Toilet replacement",
             "Remove the existing toilet and install the selected replacement with required connections.",
+            material_key=requested_material_key or "toilet-replacement",
+            material_category="plumbing",
             missing=("Verified toilet material cost", "Estimated installation labor hours"),
         )
         questions.append("Is the replacement toilet already selected or should the estimate include a fixture allowance?")
@@ -251,6 +266,8 @@ async def build_estimate_assistance(
         add_line(
             "Water service repair",
             "Inspect and repair the water service issue after the repair scope is confirmed.",
+            material_key=requested_material_key or "water-service-repair",
+            material_category="plumbing",
             missing=("Repair material cost", "Estimated labor hours", "Access or excavation requirements"),
         )
         questions.append("Where is the service failure located and is excavation required?")
@@ -258,6 +275,7 @@ async def build_estimate_assistance(
         add_line(
             "Custom service",
             "Provide the requested service after confirming the scope, materials, and labor with the customer.",
+            material_key=requested_material_key or "custom-service",
             missing=("Service materials", "Estimated labor hours", "Approved selling price or pricing inputs"),
         )
         questions.append("What materials and labor scope should be included?")
