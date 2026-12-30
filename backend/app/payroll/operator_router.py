@@ -215,6 +215,7 @@ class AssembleInput(BaseModel):
     employee_ids: list[UUID] = Field(min_length=1)
     members: list[RunMemberInput] = Field(min_length=1)
     currency: str = Field(pattern=r"^[A-Z]{3}$")
+    supersedes_run_identity: str | None = Field(default=None, min_length=1, max_length=255)
 
 
 class ReviewInput(BaseModel):
@@ -953,6 +954,7 @@ async def assemble_run(
             ),
             currency=payload.currency,
             assembled_at=datetime.now(timezone.utc),
+            supersedes_run_identity=payload.supersedes_run_identity,
         )
         value = await service.persist_candidate(
             session, context=context, candidate=candidate
@@ -961,6 +963,7 @@ async def assemble_run(
             "run_id": value.id,
             "lifecycle": value.lifecycle,
             "run_digest": value.run_digest,
+            "run_identity": value.run_identity,
         }
     except (PayrollConflictError, ValueError) as error:
         raise HTTPException(422, str(error)) from error

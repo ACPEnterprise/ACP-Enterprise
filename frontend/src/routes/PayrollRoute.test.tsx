@@ -120,6 +120,26 @@ describe("PayrollRoute", () => {
     expect(screen.getByText("Step 3 — Review hours")).toBeVisible();
   });
 
+  it("retries the assembled run instead of creating a duplicate after a governed calculation blocker", async () => {
+    permissions.values.add("COMPANY_TIMEKEEPING_APPROVE");
+    const assemble = vi.fn().mockResolvedValue({ run_id: "run-retry", run_identity: "payroll-run:retry" });
+    const calculate = vi.fn()
+      .mockRejectedValueOnce(new Error("commission-only calculation requires approved commission earnings"))
+      .mockResolvedValueOnce({ status: "calculated" });
+    const register = { run_id: "run-retry", period_start: period.period_start, period_end: period.period_end, processing_date: period.processing_date, payday: period.payday, lifecycle: "calculated", review_state: "pending", currency: "USD", members: [{ employee_id: "employee-1", employee_name: "Alex Donahue", employee_number: "EMP-1", earnings: [], blockers: [], gross: "100.00", employee_taxes: "10.00", deductions: "0.00", net_pay: "90.00", employer_liabilities: "12.00", calculation_digest: "digest-retry", regular_minutes: 480, overtime_minutes: 0 }], liability_totals: {}, manual_tax_filing_payment_required: true, run_digest: "run-digest-retry" };
+    vi.mocked(usePayrollRunActions).mockReturnValue({ assemble: { isPending: false, mutateAsync: assemble }, calculate: { isPending: false, mutateAsync: calculate }, review: { mutateAsync: vi.fn() }, acceptReview: { mutateAsync: vi.fn() }, approve: { mutateAsync: vi.fn() }, close: { mutateAsync: vi.fn() } } as never);
+    vi.mocked(usePayrollOperatingRegisters).mockReturnValue({ data: [], refetch: vi.fn().mockResolvedValue({ data: [register] }) } as never);
+    renderRoute("/payroll?period=period-1");
+    fireEvent.click(screen.getByLabelText("Select all employees"));
+    fireEvent.click(screen.getByRole("button", { name: "Review hours" }));
+    fireEvent.click(screen.getByRole("button", { name: "Calculate Payroll" }));
+    await waitFor(() => expect(screen.getByText(/commission-only calculation requires/i)).toBeVisible());
+    fireEvent.click(screen.getByRole("button", { name: "Calculate Payroll" }));
+    await waitFor(() => expect(screen.getByText("Step 4 — Payroll summary")).toBeVisible());
+    expect(assemble).toHaveBeenCalledTimes(1);
+    expect(calculate).toHaveBeenCalledTimes(2);
+  });
+
   it("keeps hook order stable across settings, hours, and summary transitions", async () => {
     permissions.values.add("COMPANY_TIMEKEEPING_APPROVE");
     const register = { run_id: "transition-run", period_start: period.period_start, period_end: period.period_end, processing_date: period.processing_date, payday: period.payday, lifecycle: "calculated", review_state: "pending", currency: "USD", members: [{ employee_id: "employee-1", employee_name: "Alex Donahue", employee_number: "EMP-1", earnings: [], blockers: [], gross: "100.00", employee_taxes: "10.00", deductions: "0.00", net_pay: "90.00", employer_liabilities: "12.00", calculation_digest: "digest-transition", regular_minutes: 480, overtime_minutes: 0 }], liability_totals: {}, manual_tax_filing_payment_required: true, run_digest: "transition-digest" };

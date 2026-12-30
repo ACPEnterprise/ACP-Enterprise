@@ -191,6 +191,8 @@ export function PayrollRoute() {
   const [step, setStep] = useState<"week" | "employees" | "hours" | "summary">("week");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [runId, setRunId] = useState<string | null>(null);
+  const [runIdentity, setRunIdentity] = useState<string | null>(null);
+  const [runEmployeeIds, setRunEmployeeIds] = useState<string[]>([]);
   const [calculatedRegister, setCalculatedRegister] = useState<PayrollOperatingRegister | null>(null);
   const [error, setError] = useState("");
   const selectedPeriodId = params.get("period") ?? "";
@@ -216,12 +218,54 @@ export function PayrollRoute() {
   if (operations.isError && effectivePeriodId) return <Alert variant="danger">The selected payroll week could not be loaded. No payroll value was inferred.</Alert>;
   const employees = operations.data?.employees ?? [];
   const runRegister = calculatedRegister?.run_id === runId ? calculatedRegister : registers.data?.find((register) => register.run_id === runId);
-  const selectPeriod = (id: string) => { const next = new URLSearchParams(params); if (id) next.set("period", id); else next.delete("period"); setParams(next); setStep("week"); setSelected(new Set()); setRunId(null); setCalculatedRegister(null); };
+  const selectPeriod = (id: string) => { const next = new URLSearchParams(params); if (id) next.set("period", id); else next.delete("period"); setParams(next); setStep("week"); setSelected(new Set()); setRunId(null); setRunIdentity(null); setRunEmployeeIds([]); setCalculatedRegister(null); };
   const submitCreatePeriod = async (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); const data = new FormData(event.currentTarget); try { const created = await createPeriod.mutateAsync({ pay_frequency: "weekly", period_start: String(data.get("period_start")), period_end: String(data.get("period_end")), processing_date: String(data.get("processing_date")), payday: String(data.get("payday")) }); selectPeriod(created.id); } catch { setError("The payroll week was not created. Check the dates and your payroll permission."); } };
-  const calculate = async () => { setError(""); if (!effectivePeriodId || !selected.size || !canAssemble || !canCalculate) { const message = "Select at least one employee and confirm your payroll permissions before calculating."; setError(message); throw new Error(message); } try { const assembled = await runActions.assemble.mutateAsync({ pay_period_id: effectivePeriodId, employee_ids: [...selected], members: [...selected].map((employee_id) => ({ employee_id, disposition: "pending_calculation" as const })), currency: "USD" }); const id = String((assembled as { run_id: string }).run_id); await runActions.calculate.mutateAsync({ runId: id, idempotencyKey: crypto.randomUUID() }); const refreshed = await registers.refetch?.(); const register = refreshed?.data?.find((item) => item.run_id === id) ?? registers.data?.find((item) => item.run_id === id); if (!register) throw new Error("Payroll calculated, but the payroll register did not load. Refresh Payroll before reviewing or approving this run."); setRunId(id); setCalculatedRegister(register); setStep("summary"); } catch (error) { const message = payrollErrorMessage(error, "Payroll could not be calculated. Resolve the information requested in Payroll Settings and try again."); setError(message); throw new Error(message); } };
+  const calculate = async () => {
+    setError("");
+    if (!effectivePeriodId || !selected.size || !canAssemble || !canCalculate) {
+      const message = "Select at least one employee and confirm your payroll permissions before calculating.";
+      setError(message);
+      throw new Error(message);
+    }
+    try {
+      const selectedIds = [...selected].sort();
+      const existingPopulation = [...runEmployeeIds].sort();
+      let id = runId;
+      if (!id || existingPopulation.join(",") !== selectedIds.join(",")) {
+        const assembled = await runActions.assemble.mutateAsync({
+          pay_period_id: effectivePeriodId,
+          employee_ids: selectedIds,
+          members: selectedIds.map((employee_id) => ({ employee_id, disposition: "pending_calculation" as const })),
+          currency: "USD",
+          ...(runIdentity && existingPopulation.length > 0 ? { supersedes_run_identity: runIdentity } : {}),
+        });
+        id = String((assembled as { run_id: string }).run_id);
+        setRunId(id);
+        setRunIdentity(String((assembled as { run_identity?: string }).run_identity ?? ""));
+        setRunEmployeeIds(selectedIds);
+      }
+      await runActions.calculate.mutateAsync({ runId: id, idempotencyKey: crypto.randomUUID() });
+      const refreshed = await registers.refetch?.();
+      const register = refreshed?.data?.find((item) => item.run_id === id) ?? registers.data?.find((item) => item.run_id === id);
+      if (!register) throw new Error("Payroll calculated, but the payroll register did not load. Refresh Payroll before reviewing or approving this run.");
+      setCalculatedRegister(register);
+      setStep("summary");
+    } catch (error) {
+      const message = payrollErrorMessage(error, "Payroll could not be calculated. Resolve the information requested in Payroll Settings and try again.");
+      setError(message);
+      throw new Error(message);
+    }
+  };
   const runPayroll = async () => { if (!runId || !canReview || !canApprove) { setError("Required payroll review or approval authority is not available."); return; } try { await runActions.review.mutateAsync({ runId, reason: "Office payroll summary reviewed" }); await runActions.acceptReview.mutateAsync({ runId, reason: "Office payroll summary accepted" }); await runActions.approve.mutateAsync({ runId, reason: "Office payroll approved" }); await runActions.close.mutateAsync({ runId, reason: "Payroll run confirmed by authorized office manager", idempotencyKey: crypto.randomUUID() }); setError(""); } catch { setError("Payroll was not finalized. No payment, filing, remittance, or accounting posting was performed."); } };
   if (settings) return <PayrollSettingsWorkspace employees={employees} periodId={effectivePeriodId} />;
   if (step === "hours" && period) return <HoursWorkspace period={period} employees={employees} selectedIds={selected} onBack={() => setStep("employees")} onCalculate={calculate} canApproveTime={canApproveTime} />;
   if (step === "summary") return <PayrollSummary register={runRegister} onBack={() => setStep("hours")} onRun={() => void runPayroll()} />;
-  return <div className="mx-auto max-w-5xl space-y-5 pb-12"><header><p className="text-sm font-semibold text-action-primary">Financial Operations</p><h1 className="mt-1 text-2xl font-bold sm:text-3xl">Payroll</h1><p className="mt-2 text-content-muted">Run one ordinary weekly payroll from the company’s saved schedule and employee settings.</p></header>{error && <Alert variant="danger">{error}</Alert>}<Card className="primary-work-panel"><CardHeader><CardTitle>Step 1 — Select payroll week</CardTitle><CardDescription>What week do you want to run payroll for? Saved payroll policy and available pay periods are loaded automatically.</CardDescription></CardHeader><CardContent className="space-y-4"><Field label="Payroll week"><select aria-label="Payroll week" className="w-full rounded-lg border border-stroke bg-surface p-3" value={effectivePeriodId ?? ""} onChange={(event) => selectPeriod(event.target.value)}><option value="">Select a week</option>{(periods.data ?? []).map((item) => <option key={item.id} value={item.id}>{item.period_start} – {item.period_end} · pay date {item.payday}</option>)}</select></Field>{!period && <><p className="text-sm text-content-muted">No payroll week exists yet.</p>{canManagePeriods && <form className="grid gap-3 rounded-lg border border-stroke p-4 md:grid-cols-2" onSubmit={submitCreatePeriod}><h3 className="md:col-span-2 font-semibold">Create payroll week</h3><Field label="Week starts"><Input name="period_start" type="date" required /></Field><Field label="Week ends"><Input name="period_end" type="date" required /></Field><Field label="Processing date"><Input name="processing_date" type="date" required /></Field><Field label="Pay date"><Input name="payday" type="date" required /></Field><Button type="submit" disabled={createPeriod.isPending}>Create Pay Period</Button></form>}</>}</CardContent></Card>{period && <><EmployeeSelector employees={employees} selected={selected} setSelected={setSelected} /><div className="flex flex-wrap gap-3"><Button type="button" disabled={!selected.size} onClick={() => setStep("hours")}>Review hours</Button><Button type="button" variant="outline" onClick={() => openView("history")}>Payroll History</Button></div></>}<div className="border-t border-stroke pt-5 text-right"><Button type="button" variant="ghost" onClick={() => openView("settings")}>Payroll Settings</Button></div></div>;
+  const setSelection = (next: Set<string>) => {
+    const nextIds = [...next].sort();
+    if (nextIds.join(",") !== [...runEmployeeIds].sort().join(",")) {
+      setCalculatedRegister(null);
+    }
+    setSelected(next);
+  };
+  return <div className="mx-auto max-w-5xl space-y-5 pb-12"><header><p className="text-sm font-semibold text-action-primary">Financial Operations</p><h1 className="mt-1 text-2xl font-bold sm:text-3xl">Payroll</h1><p className="mt-2 text-content-muted">Run one ordinary weekly payroll from the company’s saved schedule and employee settings.</p></header>{error && <Alert variant="danger">{error}</Alert>}<Card className="primary-work-panel"><CardHeader><CardTitle>Step 1 — Select payroll week</CardTitle><CardDescription>What week do you want to run payroll for? Saved payroll policy and available pay periods are loaded automatically.</CardDescription></CardHeader><CardContent className="space-y-4"><Field label="Payroll week"><select aria-label="Payroll week" className="w-full rounded-lg border border-stroke bg-surface p-3" value={effectivePeriodId ?? ""} onChange={(event) => selectPeriod(event.target.value)}><option value="">Select a week</option>{(periods.data ?? []).map((item) => <option key={item.id} value={item.id}>{item.period_start} – {item.period_end} · pay date {item.payday}</option>)}</select></Field>{!period && <><p className="text-sm text-content-muted">No payroll week exists yet.</p>{canManagePeriods && <form className="grid gap-3 rounded-lg border border-stroke p-4 md:grid-cols-2" onSubmit={submitCreatePeriod}><h3 className="md:col-span-2 font-semibold">Create payroll week</h3><Field label="Week starts"><Input name="period_start" type="date" required /></Field><Field label="Week ends"><Input name="period_end" type="date" required /></Field><Field label="Processing date"><Input name="processing_date" type="date" required /></Field><Field label="Pay date"><Input name="payday" type="date" required /></Field><Button type="submit" disabled={createPeriod.isPending}>Create Pay Period</Button></form>}</>}</CardContent></Card>{period && <><EmployeeSelector employees={employees} selected={selected} setSelected={setSelection} /><div className="flex flex-wrap gap-3"><Button type="button" disabled={!selected.size} onClick={() => setStep("hours")}>Review hours</Button><Button type="button" variant="outline" onClick={() => openView("history")}>Payroll History</Button></div></>}<div className="border-t border-stroke pt-5 text-right"><Button type="button" variant="ghost" onClick={() => openView("settings")}>Payroll Settings</Button></div></div>;
 }
