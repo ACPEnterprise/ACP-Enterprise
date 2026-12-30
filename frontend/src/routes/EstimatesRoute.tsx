@@ -40,6 +40,9 @@ type DraftLine = {
   pricingMode?: "enter" | "calculate";
   materialCostTotal?: string;
   materialMarkupPercent?: string;
+  materialMarkupMethod?: "fixed_percentage" | "tiered_cost";
+  materialMarkupTiers?: Array<{ cost_from: string; cost_to: string | null; multiplier: string }>;
+  minimumMaterialSellingPrice?: string;
   estimatedLaborHours?: string;
   laborRecoveryRate?: string;
   otherDirectCost?: string;
@@ -72,11 +75,16 @@ type EstimateLiaProposal = {
     pricing_policy_reference: string | null;
     pricing_explanation: string | null;
     material_markup_percent: string | null;
+    material_markup_method: "fixed_percentage" | "tiered_cost";
+    material_markup_tiers: Array<{ cost_from: string; cost_to: string | null; multiplier: string }>;
+    minimum_material_selling_price: string | null;
     labor_recovery_rate: string | null;
     minimum_service_charge: string | null;
     rounding_method: string | null;
   }>;
   questions: string[];
+  pricing_policy_status: "active" | "missing" | "incomplete";
+  pricing_policy_message: string | null;
 };
 
 function recoveryMessage(error: unknown) {
@@ -107,10 +115,13 @@ function proposalDraftLine(proposalLine: EstimateLiaProposal["lines"][number], p
     pricingMode: "calculate",
     materialCostTotal: proposalLine.material_cost_total ?? "",
     materialMarkupPercent: proposalLine.material_markup_percent ?? policy?.inputs.material_markup_percent ?? "",
+    materialMarkupMethod: proposalLine.material_markup_method,
+    materialMarkupTiers: proposalLine.material_markup_tiers,
     estimatedLaborHours: proposalLine.estimated_labor_hours ?? "",
     laborRecoveryRate: proposalLine.labor_recovery_rate ?? policy?.inputs.labor_recovery_rate ?? "",
     otherDirectCost: "",
     minimumServiceCharge: proposalLine.minimum_service_charge ?? "",
+    minimumMaterialSellingPrice: proposalLine.minimum_material_selling_price ?? "",
     roundingMethod: proposalLine.rounding_method as DraftLine["roundingMethod"],
     pricingPolicyReference: proposalLine.pricing_policy_reference ?? policy?.assessment_id ?? "",
     pricingStatus: proposalLine.pricing_status === "READY" ? "CALCULATED" : "PENDING_PRICING",
@@ -259,10 +270,13 @@ function EstimateWorkspace({
       pricingMode: "calculate",
       materialCostTotal: proposalLine.material_cost_total ?? "",
       materialMarkupPercent: proposalLine.material_markup_percent ?? approvedPlanningInputs?.material_markup_percent ?? "",
+      materialMarkupMethod: proposalLine.material_markup_method,
+      materialMarkupTiers: proposalLine.material_markup_tiers,
       estimatedLaborHours: proposalLine.estimated_labor_hours ?? "",
       laborRecoveryRate: proposalLine.labor_recovery_rate ?? approvedPlanningInputs?.labor_recovery_rate ?? "",
       otherDirectCost: "",
       minimumServiceCharge: proposalLine.minimum_service_charge ?? approvedPlanningInputs?.minimum_service_charge ?? "",
+      minimumMaterialSellingPrice: proposalLine.minimum_material_selling_price ?? "",
       roundingMethod: proposalLine.rounding_method as DraftLine["roundingMethod"],
       pricingPolicyReference: proposalLine.pricing_policy_reference ?? approvedPlanningId ?? "",
       pricingStatus: proposalLine.pricing_status === "READY" ? "CALCULATED" : "PENDING_PRICING",
@@ -276,6 +290,9 @@ function EstimateWorkspace({
       selling_price: line.unitPrice || undefined,
       material_cost_total: line.materialCostTotal || undefined,
       material_markup_percent: line.materialMarkupPercent || undefined,
+      material_markup_method: line.materialMarkupMethod,
+      material_markup_tiers: line.materialMarkupTiers,
+      minimum_material_selling_price: line.minimumMaterialSellingPrice || undefined,
       estimated_labor_hours: line.estimatedLaborHours || undefined,
       labor_recovery_rate: line.laborRecoveryRate || undefined,
       other_direct_cost: line.otherDirectCost || undefined,
@@ -296,7 +313,7 @@ function EstimateWorkspace({
     try {
       const createdSnapshots = await Promise.all(lines.map((line) => line.itemId
         ? snapshots.snapshot.mutateAsync({ itemId: line.itemId, data: { branch_id: branchId, quantity: line.quantity, currency: "USD", effective_at: new Date().toISOString(), idempotency_key: `estimate-${crypto.randomUUID()}`, custom_unit_price: line.pricingMethod === "custom" ? line.unitPrice : undefined, custom_price_reason: line.pricingMethod === "custom" ? "Customer estimate workspace price" : undefined } })
-        : snapshots.customSnapshot.mutateAsync({ branch_id: branchId, title: line.title, description: line.description || line.title, quantity: line.quantity, unit_price: line.unitPrice, currency: "USD", effective_at: new Date().toISOString(), idempotency_key: `custom-estimate-${crypto.randomUUID()}`, pricing_method: line.pricingMode ?? "enter", material_cost_total: line.materialCostTotal || "0", material_markup_percent: line.materialMarkupPercent || "0", estimated_labor_hours: line.estimatedLaborHours || "0", labor_recovery_rate: line.laborRecoveryRate || "0", other_direct_cost: line.otherDirectCost || "0", minimum_service_charge: line.minimumServiceCharge || "0", rounding_method: line.roundingMethod, pricing_policy_reference: line.pricingPolicyReference || undefined })));
+        : snapshots.customSnapshot.mutateAsync({ branch_id: branchId, title: line.title, description: line.description || line.title, quantity: line.quantity, unit_price: line.unitPrice, currency: "USD", effective_at: new Date().toISOString(), idempotency_key: `custom-estimate-${crypto.randomUUID()}`, pricing_method: line.pricingMode ?? "enter", material_cost_total: line.materialCostTotal || "0", material_markup_percent: line.materialMarkupPercent || "0", material_markup_method: line.materialMarkupMethod, material_markup_tiers: line.materialMarkupTiers, minimum_material_selling_price: line.minimumMaterialSellingPrice || undefined, estimated_labor_hours: line.estimatedLaborHours || "0", labor_recovery_rate: line.laborRecoveryRate || "0", other_direct_cost: line.otherDirectCost || "0", minimum_service_charge: line.minimumServiceCharge || "0", rounding_method: line.roundingMethod, pricing_policy_reference: line.pricingPolicyReference || undefined })));
       const created = await mutations.create.mutateAsync({ branch_id: branchId, customer_id: customerId, service_location_id: selectedCustomer.data?.properties.find((location) => location.is_primary)?.id, proposal_title: title.trim() || lines[0].title, customer_message: notes.trim() || undefined, terms: terms.trim() || undefined, lines: lines.map((line, index) => ({ snapshot_id: createdSnapshots[index].id, title: line.title, description: line.description || undefined })), discount_type: discountType || undefined, discount_value: discountValue || undefined });
       onSaved(created.id);
     } catch (error) { setSaveError(recoveryMessage(error)); }

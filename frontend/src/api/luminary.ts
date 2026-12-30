@@ -450,7 +450,13 @@ export async function getLuminaryOwnerEconomics(
 export interface LuminaryPlanningAssessment {
   assessment_id: string | null;
   status: "candidate" | "draft" | "approved" | "superseded";
-  inputs: Record<string, string | null>;
+  inputs: Record<string, string | null> & {
+    material_markup_method?: "fixed_percentage" | "tiered_cost";
+    material_markup_tiers?: Array<{ cost_from: string; cost_to: string | null; multiplier: string }>;
+    material_specific_markup_overrides?: Record<string, string>;
+    material_category_markup_overrides?: Record<string, string>;
+    minimum_material_selling_price?: string | null;
+  };
   results: Record<string, string | null>;
   sensitivity: Array<{
     efficiency_percent: number;
@@ -532,7 +538,11 @@ export interface LuminaryPlanningAssessment {
   approved_policy?: {
     assessment_id: string;
     status: "approved";
-    inputs: Record<string, string | null>;
+    inputs: Record<string, string | null> & {
+      material_markup_method?: "fixed_percentage" | "tiered_cost";
+      material_markup_tiers?: Array<{ cost_from: string; cost_to: string | null; multiplier: string }>;
+      minimum_material_selling_price?: string | null;
+    };
   };
 }
 
@@ -549,6 +559,11 @@ export interface LuminaryPlanningRequest {
   credit_card_repayment_percent: string;
   labor_recovery_rate?: string | null;
   material_markup_percent?: string | null;
+  material_markup_method?: "fixed_percentage" | "tiered_cost";
+  material_markup_tiers?: Array<{ cost_from: string; cost_to: string; multiplier: string }>;
+  material_specific_markup_overrides?: Record<string, string>;
+  material_category_markup_overrides?: Record<string, string>;
+  minimum_material_selling_price?: string | null;
   standard_diagnostic_fee?: string | null;
   minimum_service_charge?: string | null;
   rounding_method?: string;

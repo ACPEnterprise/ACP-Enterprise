@@ -143,6 +143,9 @@ export async function createCustomEstimateSnapshot(data: {
   pricing_method?: "enter" | "calculate";
   material_cost_total?: string;
   material_markup_percent?: string;
+  material_markup_method?: "fixed_percentage" | "tiered_cost";
+  material_markup_tiers?: Array<{ cost_from: string; cost_to: string | null; multiplier: string }>;
+  minimum_material_selling_price?: string;
   estimated_labor_hours?: string;
   labor_recovery_rate?: string;
   other_direct_cost?: string;
@@ -159,6 +162,9 @@ export async function calculateEstimatePricing(data: {
   selling_price?: string;
   material_cost_total?: string;
   material_markup_percent?: string;
+  material_markup_method?: "fixed_percentage" | "tiered_cost";
+  material_markup_tiers?: Array<{ cost_from: string; cost_to: string | null; multiplier: string }>;
+  minimum_material_selling_price?: string;
   estimated_labor_hours?: string;
   labor_recovery_rate?: string;
   other_direct_cost?: string;

@@ -67,6 +67,15 @@ const money = (item: LuminaryObservation) =>
         style: "currency",
         currency: item.currency,
       }).format(item.value_minor / 100);
+
+const parseMarkupTiers = (value: string) => value.split("\n").map((line) => line.trim()).filter(Boolean).map((line) => {
+  const [costFrom = "0", costTo = "", multiplier = ""] = line.split(",").map((part) => part.trim());
+  return { cost_from: costFrom, cost_to: costTo, multiplier };
+}).filter((tier) => tier.multiplier !== "");
+const parseMarkupOverrides = (value: string) => Object.fromEntries(value.split("\n").map((line) => line.trim()).filter(Boolean).map((line) => {
+  const [key = "", percent = ""] = line.split(",").map((part) => part.trim());
+  return [key, percent] as const;
+}).filter(([key, percent]) => key && percent));
 const minorMoney = (value: number | null, currency: string | null = "USD") =>
   value == null
     ? "Not yet available"
@@ -261,12 +270,20 @@ function PlanningDashboard({ canRead, canAnalyze }: { canRead: boolean; canAnaly
     credit_card_repayment_percent: "18.5",
     labor_recovery_rate: "",
     material_markup_percent: "",
+    material_markup_method: "fixed_percentage",
+    material_markup_tiers: [],
+    material_specific_markup_overrides: {},
+    material_category_markup_overrides: {},
+    minimum_material_selling_price: "",
     standard_diagnostic_fee: "",
     minimum_service_charge: "",
     rounding_method: "nearest_cent",
     debt_obligations: [],
   });
   const [assessment, setAssessment] = useState<LuminaryPlanningAssessment | null>(null);
+  const [markupTiersText, setMarkupTiersText] = useState("");
+  const [materialOverridesText, setMaterialOverridesText] = useState("");
+  const [categoryOverridesText, setCategoryOverridesText] = useState("");
   const navigate = useNavigate();
   useEffect(() => {
     if (!planning.data || assessment) return;
@@ -288,6 +305,11 @@ function PlanningDashboard({ canRead, canAnalyze }: { canRead: boolean; canAnaly
       credit_card_repayment_percent: inputs.credit_card_repayment_percent ?? current.credit_card_repayment_percent,
       labor_recovery_rate: inputs.labor_recovery_rate ?? "",
       material_markup_percent: inputs.material_markup_percent ?? "",
+      material_markup_method: inputs.material_markup_method ?? "fixed_percentage",
+      material_markup_tiers: Array.isArray(inputs.material_markup_tiers) ? inputs.material_markup_tiers as LuminaryPlanningRequest["material_markup_tiers"] : [],
+      material_specific_markup_overrides: inputs.material_specific_markup_overrides ?? {},
+      material_category_markup_overrides: inputs.material_category_markup_overrides ?? {},
+      minimum_material_selling_price: inputs.minimum_material_selling_price ?? "",
       standard_diagnostic_fee: inputs.standard_diagnostic_fee ?? "",
       minimum_service_charge: inputs.minimum_service_charge ?? "",
       rounding_method: inputs.rounding_method ?? "nearest_cent",
@@ -305,6 +327,11 @@ function PlanningDashboard({ canRead, canAnalyze }: { canRead: boolean; canAnaly
         }))
         : current.debt_obligations,
     }));
+    setMarkupTiersText(Array.isArray(inputs.material_markup_tiers)
+      ? inputs.material_markup_tiers.map((tier) => `${tier.cost_from ?? "0"},${tier.cost_to ?? ""},${tier.multiplier ?? ""}`).join("\n")
+      : "");
+    setMaterialOverridesText(Object.entries(inputs.material_specific_markup_overrides ?? {}).map(([key, value]) => `${key},${value ?? ""}`).join("\n"));
+    setCategoryOverridesText(Object.entries(inputs.material_category_markup_overrides ?? {}).map(([key, value]) => `${key},${value ?? ""}`).join("\n"));
   }, [planning.data, assessment]);
   const update = (key: keyof LuminaryPlanningRequest, value: string) =>
     setForm((current) => ({ ...current, [key]: value }));
@@ -337,7 +364,11 @@ function PlanningDashboard({ canRead, canAnalyze }: { canRead: boolean; canAnaly
     const value = await save.mutateAsync({
       ...form,
       labor_recovery_rate: form.labor_recovery_rate || null,
-      material_markup_percent: form.material_markup_percent || null,
+      material_markup_percent: form.material_markup_method === "tiered_cost" ? null : form.material_markup_percent || null,
+      material_markup_tiers: form.material_markup_method === "tiered_cost" ? parseMarkupTiers(markupTiersText) : [],
+      material_specific_markup_overrides: parseMarkupOverrides(materialOverridesText),
+      material_category_markup_overrides: parseMarkupOverrides(categoryOverridesText),
+      minimum_material_selling_price: form.minimum_material_selling_price || null,
     });
     setAssessment(value);
   };
@@ -513,7 +544,25 @@ function PlanningDashboard({ canRead, canAnalyze }: { canRead: boolean; canAnaly
                 <Input aria-label="Custom hourly pricing basis" type="number" min="0" step="0.01" placeholder="Choose your rate" value={form.labor_recovery_rate ?? ""} onChange={(event) => update("labor_recovery_rate", event.target.value)} />
               </Field>
               <Field label="Material markup (%)">
+                <select aria-label="Material markup method" className="w-full rounded-lg border border-stroke bg-surface p-3" value={form.material_markup_method ?? "fixed_percentage"} onChange={(event) => update("material_markup_method", event.target.value)}>
+                  <option value="fixed_percentage">Fixed percentage</option>
+                  <option value="tiered_cost">Recovered cost tiers</option>
+                </select>
+              </Field>
+              {form.material_markup_method === "tiered_cost" ? <Field label="Tier rules (cost from, cost to, multiplier)">
+                <textarea aria-label="Material markup tiers" className="min-h-24 w-full rounded-lg border border-stroke bg-surface p-3" placeholder="0.01,1,10\n1.01,3,8\n5000.01,,1.5" value={markupTiersText} onChange={(event) => setMarkupTiersText(event.target.value)} />
+                <p className="mt-1 text-xs text-content-muted">The preserved All County candidate uses cost multipliers, not percentages. Leave the upper limit blank for the final tier.</p>
+              </Field> : <Field label="Material markup (%)">
                 <Input aria-label="Material markup" type="number" min="0" step="0.01" placeholder="Choose markup" value={form.material_markup_percent ?? ""} onChange={(event) => update("material_markup_percent", event.target.value)} />
+              </Field>}
+              <Field label="Material-specific overrides (optional)">
+                <textarea aria-label="Material markup overrides" className="min-h-20 w-full rounded-lg border border-stroke bg-surface p-3" placeholder="Material code,markup %" value={materialOverridesText} onChange={(event) => setMaterialOverridesText(event.target.value)} />
+              </Field>
+              <Field label="Category overrides (optional)">
+                <textarea aria-label="Category markup overrides" className="min-h-20 w-full rounded-lg border border-stroke bg-surface p-3" placeholder="Category,markup %" value={categoryOverridesText} onChange={(event) => setCategoryOverridesText(event.target.value)} />
+              </Field>
+              <Field label="Minimum material selling price">
+                <Input aria-label="Minimum material selling price" type="number" min="0" step="0.01" placeholder="Optional" value={form.minimum_material_selling_price ?? ""} onChange={(event) => update("minimum_material_selling_price", event.target.value)} />
               </Field>
               <Field label="Standard diagnostic fee">
                 <Input aria-label="Standard diagnostic fee" type="number" min="0" step="0.01" placeholder="Optional" value={form.standard_diagnostic_fee ?? ""} onChange={(event) => update("standard_diagnostic_fee", event.target.value)} />
@@ -533,6 +582,7 @@ function PlanningDashboard({ canRead, canAnalyze }: { canRead: boolean; canAnaly
                 {current.assessment_id && current.status === "draft" ? <Button type="button" variant="secondary" disabled={!canAnalyze || approve.isPending} loading={approve.isPending} onClick={async () => setAssessment(await approve.mutateAsync(current.assessment_id!))}>Approve pricing policy</Button> : null}
               </div>
             </form>
+            <p className="mt-3 text-xs text-content-muted">The recovered tiered methodology is an owner-review candidate from the preserved Price Book configuration. It is not active until this policy is saved and approved.</p>
             <p className="mt-3 text-sm text-content-muted">
               {form.labor_recovery_rate
                 ? `At ${planningMoney(form.labor_recovery_rate)}, annual labor-only recovery is ${planningMoney(results.selected_labor_recovery_annual)}; the projected difference from the recommended labor-only target is ${planningMoney(results.selected_labor_recovery_surplus_or_shortfall)} before separately recovered material revenue.`

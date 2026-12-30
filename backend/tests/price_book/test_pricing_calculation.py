@@ -63,3 +63,23 @@ def test_calculated_price_applies_minimum_and_rounding_policy() -> None:
 
     assert result.recommended_selling_price == Decimal("100.00")
     assert result.rounding_method == "nearest_five_dollars"
+
+
+def test_calculate_pricing_uses_recovered_tier_multiplier() -> None:
+    result = calculate_pricing(
+        PricingCalculationRequest(
+            pricing_method="calculate",
+            material_cost_total=Decimal("130"),
+            material_markup_method="tiered_cost",
+            material_markup_tiers=[
+                {"cost_from": "100.01", "cost_to": "250", "multiplier": "3"},
+            ],
+            estimated_labor_hours=Decimal("2"),
+            labor_recovery_rate=Decimal("272"),
+        )
+    )
+
+    assert result.material_selling_price == Decimal("390.00")
+    assert result.applied_material_multiplier == Decimal("3")
+    assert result.applied_material_markup_percent == Decimal("200")
+    assert result.recommended_selling_price == Decimal("934.00")

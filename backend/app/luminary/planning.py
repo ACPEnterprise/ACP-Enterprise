@@ -31,6 +31,7 @@ from app.qbo_source.manual_archive import (
     project_manual_profit_and_loss,
     project_manual_revenue_trace,
 )
+from app.price_book.pricing import MaterialMarkupTier
 
 MONEY_QUANT = Decimal("0.01")
 PLANNING_FAMILY = "luminary_planning"
@@ -83,6 +84,11 @@ class PlanningAssessmentRequest(BaseModel):
     credit_card_repayment_percent: Decimal = Field(default=Decimal("18.5"), ge=0, le=100)
     labor_recovery_rate: Decimal | None = Field(default=None, ge=0)
     material_markup_percent: Decimal | None = Field(default=None, ge=0)
+    material_markup_method: str = Field(default="fixed_percentage", pattern="^(fixed_percentage|tiered_cost)$")
+    material_markup_tiers: list[MaterialMarkupTier] = Field(default_factory=list, max_length=50)
+    material_specific_markup_overrides: dict[str, Decimal] = Field(default_factory=dict)
+    material_category_markup_overrides: dict[str, Decimal] = Field(default_factory=dict)
+    minimum_material_selling_price: Decimal | None = Field(default=None, ge=0)
     standard_diagnostic_fee: Decimal | None = Field(default=None, ge=0)
     minimum_service_charge: Decimal | None = Field(default=None, ge=0)
     rounding_method: str = Field(default="nearest_cent", max_length=40)
@@ -559,6 +565,11 @@ def calculate_assessment(
             "recommended_labor_only_rate": optional_round(labor_only_hourly),
             "selected_labor_rate": optional_round(request.labor_recovery_rate),
             "material_markup_percent": optional_round(request.material_markup_percent),
+            "material_markup_method": request.material_markup_method,
+            "material_markup_tiers": [tier.model_dump(mode="json") for tier in request.material_markup_tiers],
+            "material_specific_markup_overrides": {key: optional_round(value) for key, value in request.material_specific_markup_overrides.items()},
+            "material_category_markup_overrides": {key: optional_round(value) for key, value in request.material_category_markup_overrides.items()},
+            "minimum_material_selling_price": optional_round(request.minimum_material_selling_price),
             "standard_diagnostic_fee": optional_round(request.standard_diagnostic_fee),
             "minimum_service_charge": optional_round(request.minimum_service_charge),
             "rounding_method": request.rounding_method,
@@ -661,6 +672,11 @@ def calculate_assessment(
                 "credit_card_repayment_percent": request.credit_card_repayment_percent,
                 "labor_recovery_rate": request.labor_recovery_rate,
                 "material_markup_percent": request.material_markup_percent,
+                "material_markup_method": request.material_markup_method,
+                "material_markup_tiers": [tier.model_dump(mode="json") for tier in request.material_markup_tiers],
+                "material_specific_markup_overrides": request.material_specific_markup_overrides,
+                "material_category_markup_overrides": request.material_category_markup_overrides,
+                "minimum_material_selling_price": request.minimum_material_selling_price,
                 "standard_diagnostic_fee": request.standard_diagnostic_fee,
                 "minimum_service_charge": request.minimum_service_charge,
                 "rounding_method": request.rounding_method,
@@ -810,12 +826,15 @@ async def approve_assessment(
     inputs = row.parameters.get("inputs", {}) if isinstance(row.parameters, dict) else {}
     missing_policy_inputs = [
         label
-        for key, label in (
-            ("labor_recovery_rate", "hourly labor pricing basis"),
-            ("material_markup_percent", "material markup methodology"),
-        )
+        for key, label in (("labor_recovery_rate", "hourly labor pricing basis"),)
         if inputs.get(key) in (None, "")
     ]
+    markup_method = inputs.get("material_markup_method", "fixed_percentage")
+    if markup_method == "tiered_cost":
+        if not inputs.get("material_markup_tiers"):
+            missing_policy_inputs.append("at least one material markup tier")
+    elif inputs.get("material_markup_percent") in (None, ""):
+        missing_policy_inputs.append("material markup methodology")
     if missing_policy_inputs:
         raise ValueError(
             "Complete the company pricing policy before approval: "

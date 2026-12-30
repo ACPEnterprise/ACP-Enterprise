@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from decimal import Decimal, InvalidOperation
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -41,6 +41,9 @@ class EstimateAssistantLine(BaseModel):
     pricing_policy_reference: str | None = None
     pricing_explanation: str | None = None
     material_markup_percent: Decimal | None = Field(default=None, ge=0)
+    material_markup_method: Literal["fixed_percentage", "tiered_cost"] = "fixed_percentage"
+    material_markup_tiers: tuple[dict[str, Any], ...] = ()
+    minimum_material_selling_price: Decimal | None = Field(default=None, ge=0)
     labor_recovery_rate: Decimal | None = Field(default=None, ge=0)
     minimum_service_charge: Decimal | None = Field(default=None, ge=0)
     rounding_method: str | None = None
@@ -54,7 +57,7 @@ class EstimateAssistantResponse(BaseModel):
     lines: tuple[EstimateAssistantLine, ...]
     questions: tuple[str, ...]
     matched_price_book_items: tuple[dict[str, str], ...]
-    pricing_policy: dict[str, str | None] | None = None
+    pricing_policy: dict[str, Any] | None = None
     pricing_policy_status: Literal["active", "missing", "incomplete"] = "missing"
     pricing_policy_message: str | None = None
     provider: str = "deterministic_estimate_assistant"
@@ -82,7 +85,7 @@ def _decimal(value: object) -> Decimal | None:
 
 async def _approved_pricing_policy(
     session: AsyncSession, context: AuthorizationContext
-) -> tuple[str, dict[str, str | None], str] | None:
+) -> tuple[str, dict[str, Any], str] | None:
     try:
         assessment = await current_assessment(session, context)
     except (AttributeError, TypeError, ValueError):
@@ -105,8 +108,18 @@ async def _approved_pricing_policy(
         "standard_diagnostic_fee": str(inputs.get("standard_diagnostic_fee")) if inputs.get("standard_diagnostic_fee") is not None else None,
         "minimum_service_charge": str(inputs.get("minimum_service_charge")) if inputs.get("minimum_service_charge") is not None else None,
         "rounding_method": str(inputs.get("rounding_method") or "nearest_cent"),
+        "material_markup_method": str(inputs.get("material_markup_method") or "fixed_percentage"),
+        "material_markup_tiers": inputs.get("material_markup_tiers") or [],
+        "material_specific_markup_overrides": inputs.get("material_specific_markup_overrides") or {},
+        "material_category_markup_overrides": inputs.get("material_category_markup_overrides") or {},
+        "minimum_material_selling_price": str(inputs.get("minimum_material_selling_price")) if inputs.get("minimum_material_selling_price") is not None else None,
     }
-    if any(policy.get(key) in (None, "") for key in ("labor_recovery_rate", "material_markup_percent")):
+    markup_missing = (
+        not policy["material_markup_tiers"]
+        if policy["material_markup_method"] == "tiered_cost"
+        else policy.get("material_markup_percent") in (None, "")
+    )
+    if policy.get("labor_recovery_rate") in (None, "") or markup_missing:
         return str(policy_id), policy, "incomplete"
     return str(policy_id), policy, "active"
 
@@ -279,6 +292,7 @@ async def build_estimate_assistance(
         material_selling: Decimal | None = None
         labor_recovery: Decimal | None = None
         explanation: str | None = None
+        calculation = None
         title_is_diagnostic = "diagnostic" in line.title.lower()
         if policy is None:
             missing = [
@@ -306,7 +320,8 @@ async def build_estimate_assistance(
                 if "approved material markup" not in item.lower()
                 and "labor recovery rate" not in item.lower()
             ]
-            if line.material_cost_total is not None and markup is None:
+            tiered_markup_missing = policy.get("material_markup_method") == "tiered_cost" and not policy.get("material_markup_tiers")
+            if line.material_cost_total is not None and markup is None and tiered_markup_missing:
                 missing.append("An approved material markup")
             if line.estimated_labor_hours is not None and rate is None:
                 missing.append("An approved labor recovery rate")
@@ -316,6 +331,10 @@ async def build_estimate_assistance(
                         pricing_method="calculate",
                         material_cost_total=line.material_cost_total,
                         material_markup_percent=markup,
+                        material_markup_method=str(policy.get("material_markup_method") or "fixed_percentage"),
+                        material_markup_tiers=policy.get("material_markup_tiers") or [],
+                        material_specific_markup_percent=(policy.get("material_specific_markup_overrides") or {}).get(line.title),
+                        minimum_material_selling_price=_decimal(policy.get("minimum_material_selling_price")),
                         estimated_labor_hours=line.estimated_labor_hours,
                         labor_recovery_rate=rate,
                         minimum_service_charge=_decimal(policy.get("minimum_service_charge")),
@@ -337,7 +356,10 @@ async def build_estimate_assistance(
                     "labor_recovery": labor_recovery,
                     "pricing_policy_reference": policy_reference,
                     "pricing_explanation": explanation,
-                    "material_markup_percent": _decimal(policy.get("material_markup_percent")) if policy else None,
+                    "material_markup_percent": (calculation.applied_material_markup_percent if calculation is not None else _decimal(policy.get("material_markup_percent"))) if policy else None,
+                    "material_markup_method": str(policy.get("material_markup_method") or "fixed_percentage") if policy else "fixed_percentage",
+                    "material_markup_tiers": tuple(policy.get("material_markup_tiers") or ()) if policy else (),
+                    "minimum_material_selling_price": _decimal(policy.get("minimum_material_selling_price")) if policy else None,
                     "labor_recovery_rate": _decimal(policy.get("labor_recovery_rate")) if policy else None,
                     "minimum_service_charge": _decimal(policy.get("minimum_service_charge")) if policy else None,
                     "rounding_method": policy.get("rounding_method") if policy else None,

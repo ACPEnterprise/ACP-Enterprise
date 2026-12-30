@@ -79,6 +79,9 @@ export async function askEstimateLia(input: {
     pricing_policy_reference: string | null;
     pricing_explanation: string | null;
     material_markup_percent: string | null;
+    material_markup_method: "fixed_percentage" | "tiered_cost";
+    material_markup_tiers: Array<{ cost_from: string; cost_to: string | null; multiplier: string }>;
+    minimum_material_selling_price: string | null;
     labor_recovery_rate: string | null;
     minimum_service_charge: string | null;
     rounding_method: string | null;
