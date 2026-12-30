@@ -53,6 +53,11 @@ async def test_financial_question_uses_luminary_revenue_and_ar_evidence(monkeypa
                         "largest_customer_balances": [{"customer": "Example Customer", "open_balance": "12000.00"}],
                         "limitations": ["unapplied payments not reconciled"],
                     },
+                    "values": {
+                        "Small expense": "9.00",
+                        "Large expense": "100.00",
+                        "Medium expense": "80.00",
+                    },
                 },
             }
         ),
@@ -74,6 +79,12 @@ async def test_financial_question_uses_luminary_revenue_and_ar_evidence(monkeypa
     assert "Example Customer" in receivables.answer
     assert any("unapplied payments" in item for item in receivables.limitations)
 
+    expenses = await service.ask(
+        AsyncMock(), context=_context(), request=LiaRequest(question="What are our largest operating expenses?")
+    )
+    assert expenses.answer.index("Large expense") < expenses.answer.index("Medium expense")
+    assert expenses.answer.index("Medium expense") < expenses.answer.index("Small expense")
+
 
 @pytest.mark.asyncio
 async def test_financial_question_does_not_read_luminary_without_permission(monkeypatch):
@@ -91,4 +102,20 @@ async def test_financial_question_does_not_read_luminary_without_permission(monk
     )
 
     assert response is None
+    planning.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_financial_dispatch_does_not_intercept_payroll_action(monkeypatch):
+    planning = AsyncMock()
+    monkeypatch.setattr("app.luminary.planning.current_assessment", planning)
+
+    response = await LiaService().ask(
+        AsyncMock(),
+        context=_context(),
+        request=LiaRequest(question="Can you run payroll?"),
+    )
+
+    assert response.classification is not TruthClassification.DERIVED
+    assert "Luminary currently reports" not in response.answer
     planning.assert_not_awaited()

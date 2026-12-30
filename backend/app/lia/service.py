@@ -6,6 +6,7 @@ import logging
 import re
 from dataclasses import asdict
 from datetime import date, datetime, timezone
+from decimal import Decimal, InvalidOperation
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
@@ -258,15 +259,6 @@ class LiaService:
             )
             if contextual_response is not None:
                 return contextual_response
-        financial_response = await self._financial_question_response(
-            session=session,
-            context=context,
-            request=request,
-            request_id=request_id,
-            conversation_id=conversation_id,
-        )
-        if financial_response is not None:
-            return financial_response
         if conversation.capability_question:
             return self._response(
                 context=context,
@@ -312,6 +304,16 @@ class LiaService:
                 ),
                 navigation=_action_navigation(action.risk if action else None),
             )
+
+        financial_response = await self._financial_question_response(
+            session=session,
+            context=context,
+            request=request,
+            request_id=request_id,
+            conversation_id=conversation_id,
+        )
+        if financial_response is not None:
+            return financial_response
 
         if conversation.correction is CorrectionKind.BACK:
             return self._response(
@@ -1142,6 +1144,15 @@ class LiaService:
         )
         if not any(term in question for term in terms):
             return None
+        if "payroll" in question and not any(
+            term in question for term in ("spend", "cost", "expense", "obligation", "how much")
+        ):
+            return None
+        if any(term in question for term in ("estimate", "service", "repair", "install", "replace")) and not any(
+            term in question
+            for term in ("financial", "profit", "profitable", "break-even", "cash flow", "operating cost")
+        ):
+            return None
         if not context.has_permission(LuminaryPermission.READ):
             return None
         from app.luminary.planning import current_assessment
@@ -1223,7 +1234,19 @@ class LiaService:
             lines.append(f"Annualized operating cost is {money('operating_cost_annualized')}; material COGS is {money('material_cogs_annualized')}, direct labor is {money('direct_labor_annualized')}, and employer burden is {money('employer_burden_annualized')}.")
             source_values = source.get("values")
             if "largest" in question and isinstance(source_values, dict):
-                ranked = sorted(((str(key), str(raw)) for key, raw in source_values.items() if raw not in (None, "") and "total" not in str(key).casefold()), key=lambda item: item[1], reverse=True)[:5]
+                candidates = [
+                    (str(key), str(raw))
+                    for key, raw in source_values.items()
+                    if raw not in (None, "") and "total" not in str(key).casefold()
+                ]
+
+                def numeric_amount(item: tuple[str, str]) -> Decimal:
+                    try:
+                        return Decimal(item[1].replace(",", "").replace("$", ""))
+                    except (InvalidOperation, ValueError):
+                        return Decimal("-Infinity")
+
+                ranked = sorted(candidates, key=numeric_amount, reverse=True)[:5]
                 if ranked:
                     lines.append("Largest available source expense rows: " + "; ".join(f"{name}: {amount}" for name, amount in ranked) + ".")
         elif "debt" in question or "loan" in question or "financing" in question:
