@@ -557,6 +557,16 @@ def _policy_definition(payload: PayrollPolicyInput) -> CompanyPayrollPolicyDefin
 def _run_blockers(
     run: PayrollRunRecord, members: tuple[PayrollRunMemberRecord, ...]
 ) -> list[str]:
+    # These statuses are projections of missing calculated output.  They are
+    # expected on an assembled run and must not prevent the calculation route
+    # from creating that output.  Actual authority, time, policy and tax
+    # blockers are evaluated below through their governed resolvers.
+    derived_calculation_statuses = {
+        "GROSS_PAY_NOT_CALCULATED",
+        "WITHHOLDING_NOT_CALCULATED",
+        "NET_PAY_NOT_CALCULATED",
+        "EMPLOYER_TAX_NOT_CALCULATED",
+    }
     blockers: list[str] = []
     if run.lifecycle not in {"assembled", "under_review", "reviewed", "approved"}:
         blockers.append("RUN_NOT_CALCULABLE")
@@ -567,7 +577,11 @@ def _run_blockers(
             member.gross_result_id is None or member.tax_result_id is None
         ):
             blockers.append(f"MISSING_CALCULATION_RESULT:{member.employee_id}")
-        blockers.extend(member.blocker_codes or ())
+        blockers.extend(
+            code
+            for code in (member.blocker_codes or ())
+            if code not in derived_calculation_statuses
+        )
     return sorted(set(blockers))
 
 

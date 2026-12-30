@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator
 from dataclasses import replace
 from datetime import date, datetime, timezone
 from decimal import Decimal
+from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import httpx
@@ -27,7 +28,7 @@ from app.payroll.models import (
     PayrollRunRecord,
     PayrollTaxDeductionResultRecord,
 )
-from app.payroll.operator_router import router
+from app.payroll.operator_router import _run_blockers, router
 from app.payroll.permissions import PayrollPermission
 from app.payroll.tax_authority import PayrollInputAuthorityService
 from app.platform.audit.models import AuditRecord
@@ -56,6 +57,17 @@ from tests.payroll.test_gross_pay_calculation import (
 )
 
 pytestmark = pytest.mark.asyncio
+
+
+async def test_calculation_derived_statuses_do_not_block_assembled_run() -> None:
+    run = SimpleNamespace(lifecycle="assembled")
+    member = SimpleNamespace(
+        disposition="pending_calculation",
+        gross_result_id=None,
+        tax_result_id=None,
+        blocker_codes=("GROSS_PAY_NOT_CALCULATED", "WITHHOLDING_NOT_CALCULATED"),
+    )
+    assert _run_blockers(run, (member,)) == []
 
 
 @pytest_asyncio.fixture
