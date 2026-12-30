@@ -582,6 +582,7 @@ class PayrollOperationsService:
             result.append(
                 {
                     "run_id": str(run.id),
+                    "run_identity": run.run_identity,
                     "period_start": period.period_start.isoformat(),
                     "period_end": period.period_end.isoformat(),
                     "processing_date": period.processing_date.isoformat(),

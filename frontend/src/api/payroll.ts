@@ -173,6 +173,7 @@ export interface PayrollRegisterMember {
 
 export interface PayrollOperatingRegister {
   run_id: string;
+  run_identity?: string;
   period_start: string;
   period_end: string;
   processing_date: string;

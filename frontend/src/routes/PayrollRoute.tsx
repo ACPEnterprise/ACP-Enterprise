@@ -231,13 +231,30 @@ export function PayrollRoute() {
       const selectedIds = [...selected].sort();
       const existingPopulation = [...runEmployeeIds].sort();
       let id = runId;
-      if (!id || existingPopulation.join(",") !== selectedIds.join(",")) {
+      let supersededIdentity = runIdentity;
+      if (!id && registers.data) {
+        const matchingRegister = registers.data.find((register) =>
+          register.period_start === period?.period_start &&
+          register.period_end === period?.period_end &&
+          [...register.members.map((member) => member.employee_id)].sort().join(",") === selectedIds.join(",")
+        );
+        if (matchingRegister) {
+          supersededIdentity = matchingRegister.run_identity ?? null;
+          if (matchingRegister.lifecycle === "assembled") {
+            id = matchingRegister.run_id;
+            setRunId(id);
+            setRunEmployeeIds(selectedIds);
+          }
+        }
+      }
+      const calculatedRunNeedsSuccessor = Boolean(id && calculatedRegister && calculatedRegister.run_id === id);
+      if (!id || calculatedRunNeedsSuccessor || existingPopulation.join(",") !== selectedIds.join(",")) {
         const assembled = await runActions.assemble.mutateAsync({
           pay_period_id: effectivePeriodId,
           employee_ids: selectedIds,
           members: selectedIds.map((employee_id) => ({ employee_id, disposition: "pending_calculation" as const })),
           currency: "USD",
-          ...(runIdentity && existingPopulation.length > 0 ? { supersedes_run_identity: runIdentity } : {}),
+          ...(supersededIdentity ? { supersedes_run_identity: supersededIdentity } : {}),
         });
         id = String((assembled as { run_id: string }).run_id);
         setRunId(id);
