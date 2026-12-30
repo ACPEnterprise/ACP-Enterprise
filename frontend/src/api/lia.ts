@@ -81,6 +81,8 @@ export async function askEstimateLia(input: {
     material_markup_percent: string | null;
     material_markup_method: "fixed_percentage" | "tiered_cost";
     material_markup_tiers: Array<{ cost_from: string; cost_to: string | null; multiplier: string }>;
+    material_key: string | null;
+    material_category: string | null;
     minimum_material_selling_price: string | null;
     labor_recovery_rate: string | null;
     minimum_service_charge: string | null;
@@ -90,7 +92,7 @@ export async function askEstimateLia(input: {
   matched_price_book_items: Array<{ id: string; name: string; description: string }>;
   provider: string;
   limitations: string[];
-  pricing_policy: Record<string, string | null> | null;
+  pricing_policy: Record<string, unknown> | null;
   pricing_policy_status: "active" | "missing" | "incomplete";
   pricing_policy_message: string | null;
 }> {

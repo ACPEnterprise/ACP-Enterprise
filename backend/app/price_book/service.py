@@ -1939,6 +1939,10 @@ class PriceBookService:
                         {key: (str(value) if value is not None else None) for key, value in tier.items()}
                         for tier in payload.material_markup_tiers
                     ],
+                    "material_key": payload.material_key,
+                    "material_category": payload.material_category,
+                    "material_specific_markup_percent": str(payload.material_specific_markup_percent) if payload.material_specific_markup_percent is not None else None,
+                    "material_category_markup_percent": str(payload.material_category_markup_percent) if payload.material_category_markup_percent is not None else None,
                     "minimum_material_selling_price": str(payload.minimum_material_selling_price) if payload.minimum_material_selling_price is not None else None,
                     "estimated_labor_hours": str(payload.estimated_labor_hours),
                     "labor_recovery_rate": str(payload.labor_recovery_rate),
@@ -1953,10 +1957,20 @@ class PriceBookService:
                         existing_pricing == {
                             key: value
                             for key, value in requested_pricing.items()
-                            if key not in {"material_markup_method", "material_markup_tiers", "minimum_material_selling_price"}
+                            if key not in {
+                                "material_markup_method", "material_markup_tiers",
+                                "material_key", "material_category",
+                                "material_specific_markup_percent",
+                                "material_category_markup_percent",
+                                "minimum_material_selling_price",
+                            }
                         }
                         and payload.material_markup_method == "fixed_percentage"
                         and not payload.material_markup_tiers
+                        and payload.material_key is None
+                        and payload.material_category is None
+                        and payload.material_specific_markup_percent is None
+                        and payload.material_category_markup_percent is None
                         and payload.minimum_material_selling_price is None
                     )
                     or (
@@ -1968,6 +1982,10 @@ class PriceBookService:
                             "material_markup_percent": "0",
                             "material_markup_method": "fixed_percentage",
                             "material_markup_tiers": [],
+                            "material_key": None,
+                            "material_category": None,
+                            "material_specific_markup_percent": None,
+                            "material_category_markup_percent": None,
                             "minimum_material_selling_price": None,
                             "estimated_labor_hours": "0",
                             "labor_recovery_rate": "0",
@@ -2071,6 +2089,10 @@ class PriceBookService:
                         {key: (str(value) if value is not None else None) for key, value in tier.items()}
                         for tier in payload.material_markup_tiers
                     ],
+                    "material_key": payload.material_key,
+                    "material_category": payload.material_category,
+                    "material_specific_markup_percent": str(payload.material_specific_markup_percent) if payload.material_specific_markup_percent is not None else None,
+                    "material_category_markup_percent": str(payload.material_category_markup_percent) if payload.material_category_markup_percent is not None else None,
                     "minimum_material_selling_price": str(payload.minimum_material_selling_price) if payload.minimum_material_selling_price is not None else None,
                     "estimated_labor_hours": str(payload.estimated_labor_hours),
                     "labor_recovery_rate": str(payload.labor_recovery_rate),

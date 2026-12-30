@@ -2,7 +2,12 @@ from decimal import Decimal
 
 import pytest
 
-from app.price_book.pricing import PricingCalculationRequest, calculate_pricing
+from app.price_book.pricing import (
+    MaterialMarkupTier,
+    PricingCalculationRequest,
+    calculate_pricing,
+    validate_material_markup_tiers,
+)
 
 
 def test_calculate_pricing_matches_controlled_water_heater_inputs() -> None:
@@ -83,3 +88,18 @@ def test_calculate_pricing_uses_recovered_tier_multiplier() -> None:
     assert result.applied_material_multiplier == Decimal("3")
     assert result.applied_material_markup_percent == Decimal("200")
     assert result.recommended_selling_price == Decimal("934.00")
+
+
+def test_markup_tiers_require_complete_nonoverlapping_coverage() -> None:
+    with pytest.raises(ValueError, match="uncovered"):
+        validate_material_markup_tiers(
+            [
+                MaterialMarkupTier(cost_from=Decimal("0.01"), cost_to=Decimal("1"), multiplier=Decimal("10")),
+                MaterialMarkupTier(cost_from=Decimal("3"), cost_to=None, multiplier=Decimal("2")),
+            ]
+        )
+
+    with pytest.raises(ValueError, match="final"):
+        validate_material_markup_tiers(
+            [MaterialMarkupTier(cost_from=Decimal("0.01"), cost_to=Decimal("250"), multiplier=Decimal("3"))]
+        )

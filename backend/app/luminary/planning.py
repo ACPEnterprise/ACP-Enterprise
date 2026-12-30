@@ -31,7 +31,7 @@ from app.qbo_source.manual_archive import (
     project_manual_profit_and_loss,
     project_manual_revenue_trace,
 )
-from app.price_book.pricing import MaterialMarkupTier
+from app.price_book.pricing import MaterialMarkupTier, validate_material_markup_tiers
 
 MONEY_QUANT = Decimal("0.01")
 PLANNING_FAMILY = "luminary_planning"
@@ -94,6 +94,13 @@ class PlanningAssessmentRequest(BaseModel):
     rounding_method: str = Field(default="nearest_cent", max_length=40)
     debt_obligations: list[DebtObligationRequest] = Field(default_factory=list, max_length=50)
     effective_start: date | None = None
+
+    @field_validator("material_markup_tiers")
+    @classmethod
+    def validate_markup_tier_coverage(cls, value: list[MaterialMarkupTier]) -> list[MaterialMarkupTier]:
+        if not value:
+            return value
+        return validate_material_markup_tiers(value)
 
 
 def _money(value: Decimal | int | str | None) -> Decimal | None:
@@ -833,6 +840,12 @@ async def approve_assessment(
     if markup_method == "tiered_cost":
         if not inputs.get("material_markup_tiers"):
             missing_policy_inputs.append("at least one material markup tier")
+        else:
+            try:
+                tiers = [MaterialMarkupTier.model_validate(item) for item in inputs.get("material_markup_tiers", [])]
+                validate_material_markup_tiers(tiers)
+            except (TypeError, ValueError) as error:
+                missing_policy_inputs.append(str(error))
     elif inputs.get("material_markup_percent") in (None, ""):
         missing_policy_inputs.append("material markup methodology")
     if missing_policy_inputs:

@@ -25,8 +25,26 @@ class MaterialMarkupTier(BaseModel):
         return None if value == "" else value
 
 
+def validate_material_markup_tiers(tiers: list[MaterialMarkupTier]) -> list[MaterialMarkupTier]:
+    if not tiers:
+        raise ValueError("Provide at least one material markup tier.")
+    ordered = sorted(tiers, key=lambda item: item.cost_from)
+    if ordered[0].cost_from > MONEY:
+        raise ValueError("The first material markup tier must start at $0.01 or lower.")
+    for previous, current in zip(ordered, ordered[1:]):
+        if previous.cost_to is None:
+            raise ValueError("Only the final material markup tier may have no upper limit.")
+        if current.cost_from <= previous.cost_to:
+            raise ValueError("Material markup tiers cannot overlap.")
+        if current.cost_from > previous.cost_to + MONEY:
+            raise ValueError("Material markup tiers cannot leave an uncovered acquisition-cost range.")
+    if ordered[-1].cost_to is not None:
+        raise ValueError("The final material markup tier must have no upper limit.")
+    return ordered
+
+
 def _tier_multiplier(cost: Decimal, tiers: list[MaterialMarkupTier]) -> Decimal | None:
-    for tier in sorted(tiers, key=lambda item: item.cost_from):
+    for tier in validate_material_markup_tiers(tiers):
         if cost < tier.cost_from:
             continue
         if tier.cost_to is None or cost <= tier.cost_to:

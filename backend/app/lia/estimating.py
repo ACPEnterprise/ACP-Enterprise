@@ -43,6 +43,8 @@ class EstimateAssistantLine(BaseModel):
     material_markup_percent: Decimal | None = Field(default=None, ge=0)
     material_markup_method: Literal["fixed_percentage", "tiered_cost"] = "fixed_percentage"
     material_markup_tiers: tuple[dict[str, Any], ...] = ()
+    material_key: str | None = None
+    material_category: str | None = None
     minimum_material_selling_price: Decimal | None = Field(default=None, ge=0)
     labor_recovery_rate: Decimal | None = Field(default=None, ge=0)
     minimum_service_charge: Decimal | None = Field(default=None, ge=0)
@@ -326,25 +328,31 @@ async def build_estimate_assistance(
             if line.estimated_labor_hours is not None and rate is None:
                 missing.append("An approved labor recovery rate")
             if not missing:
-                calculation = calculate_pricing(
-                    PricingCalculationRequest(
-                        pricing_method="calculate",
-                        material_cost_total=line.material_cost_total,
-                        material_markup_percent=markup,
-                        material_markup_method=str(policy.get("material_markup_method") or "fixed_percentage"),
-                        material_markup_tiers=policy.get("material_markup_tiers") or [],
-                        material_specific_markup_percent=(policy.get("material_specific_markup_overrides") or {}).get(line.title),
-                        minimum_material_selling_price=_decimal(policy.get("minimum_material_selling_price")),
-                        estimated_labor_hours=line.estimated_labor_hours,
-                        labor_recovery_rate=rate,
-                        minimum_service_charge=_decimal(policy.get("minimum_service_charge")),
-                        rounding_method=str(policy.get("rounding_method") or "nearest_cent"),
+                try:
+                    calculation = calculate_pricing(
+                        PricingCalculationRequest(
+                            pricing_method="calculate",
+                            material_cost_total=line.material_cost_total,
+                            material_markup_percent=markup,
+                            material_markup_method=str(policy.get("material_markup_method") or "fixed_percentage"),
+                            material_markup_tiers=policy.get("material_markup_tiers") or [],
+                            material_key=line.material_key,
+                            material_category=line.material_category,
+                            material_specific_markup_percent=(policy.get("material_specific_markup_overrides") or {}).get(line.material_key) if line.material_key else None,
+                            material_category_markup_percent=(policy.get("material_category_markup_overrides") or {}).get(line.material_category) if line.material_category else None,
+                            minimum_material_selling_price=_decimal(policy.get("minimum_material_selling_price")),
+                            estimated_labor_hours=line.estimated_labor_hours,
+                            labor_recovery_rate=rate,
+                            minimum_service_charge=_decimal(policy.get("minimum_service_charge")),
+                            rounding_method=str(policy.get("rounding_method") or "nearest_cent"),
+                        )
                     )
-                )
-                recommended = calculation.recommended_selling_price
-                material_selling = calculation.material_selling_price
-                labor_recovery = calculation.labor_recovery
-                explanation = "Applied the approved company labor rate, material markup, minimum service charge, and rounding method."
+                    recommended = calculation.recommended_selling_price
+                    material_selling = calculation.material_selling_price
+                    labor_recovery = calculation.labor_recovery
+                    explanation = "Applied the approved company labor rate, material markup, minimum service charge, and rounding method."
+                except ValueError as error:
+                    missing.append(str(error))
         missing = list(dict.fromkeys(missing))
         priced_lines.append(
             line.model_copy(
@@ -359,6 +367,8 @@ async def build_estimate_assistance(
                     "material_markup_percent": (calculation.applied_material_markup_percent if calculation is not None else _decimal(policy.get("material_markup_percent"))) if policy else None,
                     "material_markup_method": str(policy.get("material_markup_method") or "fixed_percentage") if policy else "fixed_percentage",
                     "material_markup_tiers": tuple(policy.get("material_markup_tiers") or ()) if policy else (),
+                    "material_key": line.material_key,
+                    "material_category": line.material_category,
                     "minimum_material_selling_price": _decimal(policy.get("minimum_material_selling_price")) if policy else None,
                     "labor_recovery_rate": _decimal(policy.get("labor_recovery_rate")) if policy else None,
                     "minimum_service_charge": _decimal(policy.get("minimum_service_charge")) if policy else None,
@@ -367,6 +377,9 @@ async def build_estimate_assistance(
             )
         )
     lines = priced_lines
+    policy_application_incomplete = policy is not None and any(
+        line.pricing_status == "PENDING_PRICING" for line in lines
+    )
     if policy is not None:
         questions = [
             question for question in questions
@@ -375,10 +388,14 @@ async def build_estimate_assistance(
         ]
         if any(line.pricing_status == "PENDING_PRICING" for line in lines):
             questions.append("Provide the remaining cost or labor detail shown on the affected service.")
+        if policy_application_incomplete:
+            pricing_policy_message = "The active approved company pricing policy was retrieved, but one or more services still need a covered material tier or another required cost input."
     return EstimateAssistantResponse(
         conversation_id=request.conversation_id or uuid4(),
         interpretation=(
-            "I organized the requested work, applied the active approved company pricing policy, and prepared reviewable priced services."
+            "I organized the requested work and retrieved the active approved company pricing policy, but one or more services still need pricing inputs."
+            if policy_application_incomplete
+            else "I organized the requested work, applied the active approved company pricing policy, and prepared reviewable priced services."
             if policy is not None
             else f"I organized the requested work into reviewable estimate services. {pricing_policy_message}"
         ),
