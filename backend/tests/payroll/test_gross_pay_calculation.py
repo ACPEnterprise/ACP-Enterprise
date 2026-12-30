@@ -271,6 +271,34 @@ def test_salary_attendance_only_admission_does_not_require_time_input() -> None:
     assert result.time_snapshot_id is None
 
 
+def test_commission_only_with_approved_time_and_earning_is_calculable() -> None:
+    company_id, employee_id = uuid4(), uuid4()
+    policy_value = policy(company_id)
+    authority = compensation(
+        company_id,
+        employee_id,
+        kind=CompensationType.COMMISSION_ONLY,
+        additional_earning_types=("commission",),
+    )
+    snapshot = time_input(company_id, employee_id, 8 * 60)
+    result = calculate(
+        policy_value,
+        authority,
+        snapshot,
+        additional_earnings=(
+            ApprovedAdditionalEarning(
+                earning_id="commission-1",
+                category="commission",
+                amount=Decimal("375.00"),
+                currency="USD",
+                evidence_digest=canonical_digest({"commission": "commission-1"}),
+            ),
+        ),
+    )
+    assert result.gross_pay_total == Decimal("375.00")
+    assert result.time_snapshot_id == snapshot.snapshot_id
+
+
 def test_identical_economic_input_replays_digest_despite_timestamp() -> None:
     company_id, employee_id = uuid4(), uuid4()
     policy_value = policy(company_id)

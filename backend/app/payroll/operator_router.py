@@ -36,6 +36,7 @@ from app.payroll.accounting_posting import (
 )
 from app.payroll.calculation import (
     ApprovedAdditionalEarning,
+    GrossPayCalculationError,
     PayrollGrossCalculationEngine,
 )
 from app.payroll.calculation_authority import (
@@ -95,6 +96,7 @@ from app.payroll.tax_calculation import (
     ApprovedGrossPayEvidence,
     PayrollTaxDeductionCalculationEngine,
     ProviderEnvironment,
+    TaxDeductionCalculationError,
 )
 from app.payroll.tax_finalization import (
     PayrollTaxDeductionResultService,
@@ -1212,7 +1214,13 @@ async def calculate_run(
                     },
                 )
             time_input = None
-            if compensation.compensation_type.value == "hourly":
+            # Commission-only employees may have approved hours in the
+            # selected worksheet even though their gross engine uses approved
+            # commission authorities rather than an hourly rate.  Supplying
+            # the sealed time snapshot keeps admission deterministic and
+            # preserves the ordinary time-approval control; omitting it made
+            # the generic admission validator reject valid commission runs.
+            if compensation.compensation_type.value in {"hourly", "commission_only"}:
                 time_record = await session.scalar(
                     select(PayrollTimeInputRecord)
                     .where(
@@ -1295,19 +1303,31 @@ async def calculate_run(
                 policy=policy,
                 compensation=compensation,
             )
-            candidate = gross_engine.calculate(
-                actor_permissions=context.permission_codes,
-                company_id=inputs.company_id,
-                employee_id=inputs.employee_id,
-                period=inputs.period,
-                admission=inputs.admission,
-                policy=inputs.policy,
-                compensation=inputs.compensation,
-                time_input=time_input,
-                currency=run.currency,
-                calculated_at=datetime.now(timezone.utc),
-                additional_earnings=additional_earnings,
-            )
+            try:
+                candidate = gross_engine.calculate(
+                    actor_permissions=context.permission_codes,
+                    company_id=inputs.company_id,
+                    employee_id=inputs.employee_id,
+                    period=inputs.period,
+                    admission=inputs.admission,
+                    policy=inputs.policy,
+                    compensation=inputs.compensation,
+                    time_input=time_input,
+                    currency=run.currency,
+                    calculated_at=datetime.now(timezone.utc),
+                    additional_earnings=additional_earnings,
+                )
+            except GrossPayCalculationError as error:
+                raise HTTPException(
+                    409,
+                    {
+                        "code": "PAYROLL_CALCULATION_BLOCKED",
+                        "blockers": [
+                            f"GROSS_PAY_CALCULATION:{member.employee_id}",
+                            str(error),
+                        ],
+                    },
+                ) from error
             persisted_gross = await gross_service.persist_candidate(
                 session, context=context, candidate=candidate, commit=False
             )
@@ -1419,14 +1439,26 @@ async def calculate_run(
                 persisted_gross_pay_total=persisted_gross.gross_pay_total,
                 candidate=candidate,
             )
-            tax_candidate = tax_engine.calculate(
-                actor_permissions=context.permission_codes,
-                gross=evidence,
-                admission=tax_admission,
-                tax_instructions=federal.tax_instructions,
-                deduction_instructions=federal.deduction_instructions,
-                calculated_at=datetime.now(timezone.utc),
-            )
+            try:
+                tax_candidate = tax_engine.calculate(
+                    actor_permissions=context.permission_codes,
+                    gross=evidence,
+                    admission=tax_admission,
+                    tax_instructions=federal.tax_instructions,
+                    deduction_instructions=federal.deduction_instructions,
+                    calculated_at=datetime.now(timezone.utc),
+                )
+            except TaxDeductionCalculationError as error:
+                raise HTTPException(
+                    409,
+                    {
+                        "code": "PAYROLL_CALCULATION_BLOCKED",
+                        "blockers": [
+                            f"TAX_DEDUCTION_CALCULATION:{member.employee_id}",
+                            str(error),
+                        ],
+                    },
+                ) from error
             persisted_tax = await tax_service.persist_candidate(
                 session,
                 context=context,

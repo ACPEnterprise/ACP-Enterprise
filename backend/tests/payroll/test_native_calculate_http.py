@@ -693,7 +693,12 @@ async def test_calculate_engine_failure_rolls_back_authority(
                 "expected_run_digest": run_digest,
             },
         )
-    assert response.status_code == 500
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "PAYROLL_CALCULATION_BLOCKED"
+    assert any(
+        "qualification engine failure" in blocker
+        for blocker in response.json()["detail"]["blockers"]
+    )
     async with native_calculate_database() as session:
         member = await session.scalar(
             select(PayrollRunMemberRecord).where(
