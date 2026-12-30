@@ -41,10 +41,10 @@ def test_workbook_adapter_builds_source_bound_admission_packet(tmp_path: Path) -
 
     assert plan.counts["candidate_services"] == 2
     assert plan.counts["material_candidates"] == 2
-    assert all(
-        item["review_state"] == "SOURCE_REQUIRED"
+    assert [
+        item["review_state"]
         for item in configuration["vendor_material_import"]["candidates"]
-    )
+    ] == ["AUTHORIZED_STANDARD_COST", "AUTHORIZED_STANDARD_COST"]
     assert configuration["catalog_source_manifest"]["active_source_policy"] == "EXPLICIT_SOURCES_ONLY"
     assert (
         configuration["catalog_source_manifest"]["materials"]["standard_cost_status"]

@@ -848,9 +848,9 @@ export function PriceBookRoute() {
               <CardHeader>
                 <CardTitle>Recovered material candidates</CardTitle>
                 <CardDescription>
-                  Every preserved source row remains held until vendor identity,
-                  duplicate disposition, and customer pricing are resolved. Source
-                  cost evidence is visible only to Price Book managers.
+                  The two controlling workbooks are the only active catalog source.
+                  Authorized standard costs are available for estimating; rows
+                  without a usable workbook price remain held for resolution.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
@@ -882,11 +882,13 @@ export function PriceBookRoute() {
                             <p className="text-xs text-content-muted">{candidate.category_hierarchy.join(" / ")} · {candidate.vendor_sku ?? "No part number"}</p>
                             <h3 className="font-semibold">{candidate.source_name ?? candidate.description ?? "Unnamed material"}</h3>
                           </div>
-                          <Badge variant="warning">Held — source required</Badge>
+                          <Badge variant={candidate.cost_evidence?.status === "AUTHORIZED_STANDARD_COST" ? "information" : "warning"}>
+                            {candidate.cost_evidence?.status === "AUTHORIZED_STANDARD_COST" ? "Authorized standard cost" : "Held — source required"}
+                          </Badge>
                         </div>
                         <p className="mt-2 text-sm">{candidate.description}</p>
                         <p className="mt-2 text-xs text-content-muted">
-                          {candidate.cost_evidence != null ? `Source cost evidence $${candidate.cost_evidence} · ` : ""}
+                          {candidate.cost_evidence?.amount != null ? `Standard cost $${candidate.cost_evidence.amount} · ` : ""}
                           {candidate.customer_price == null ? "Customer price not supplied" : `Candidate price $${candidate.customer_price}`} · source row {candidate.source_row}
                         </p>
                       </article>

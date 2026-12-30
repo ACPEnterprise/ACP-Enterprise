@@ -133,7 +133,12 @@ export interface PriceBookMaterialCandidateReviewItem {
   category_hierarchy: string[];
   vendor_sku: string | null;
   unit: string | null;
-  cost_evidence?: string;
+  cost_evidence?: {
+    amount?: string;
+    status?: string;
+    basis?: string;
+    tax_inclusive?: boolean;
+  } | null;
   customer_price: string | null;
   taxable_source_value: boolean | null;
   admission_status: "held";

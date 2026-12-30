@@ -492,7 +492,7 @@ class MaterialCandidateReviewItem(PriceBookSchema):
     category_hierarchy: list[str]
     vendor_sku: str | None
     unit: str | None
-    cost_evidence: str | None
+    cost_evidence: dict[str, object] | None
     customer_price: str | None
     taxable_source_value: bool | None
     admission_status: str

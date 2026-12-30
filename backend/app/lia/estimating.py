@@ -182,7 +182,9 @@ async def build_estimate_assistance(
             == requested_material_key.casefold()
         )
         if len(exact_materials) == 1:
-            evidence = exact_materials[0].get("cost_evidence")
+            # Standard-cost estimating is governed by the owner-authorized
+            # workbook reference, never by an optional acquisition-cost field.
+            evidence = exact_materials[0].get("standard_cost_evidence")
             if isinstance(evidence, dict) and evidence.get("amount") is not None:
                 material_cost = _decimal(evidence["amount"])
     lines: list[EstimateAssistantLine] = []
