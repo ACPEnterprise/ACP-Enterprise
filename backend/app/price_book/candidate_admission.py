@@ -30,7 +30,7 @@ def canonical_digest(value: object) -> str:
 
 def category_code(position: int, name: str) -> str:
     slug = re.sub(r"[^A-Z0-9]+", "-", name.upper()).strip("-")
-    return f"AC-{position:02d}-{slug}"[:80]
+    return f"PB-{position:02d}-{slug}"[:80]
 
 
 @dataclass(frozen=True, slots=True)
@@ -243,8 +243,12 @@ def classify_packet(
 ) -> CandidatePlan:
     categories = tuple(configuration.get("categories", ()))
     services = tuple(configuration.get("service_candidates", ()))
+    material_import = configuration.get("vendor_material_import", {})
+    if not isinstance(material_import, dict):
+        material_import = {}
     materials = tuple(
-        configuration.get("vendor_material_import", {}).get("candidates", ())
+        material_import.get("candidates")
+        or configuration.get("material_candidates", ())
     )
     audits = {
         item["candidate_identity"]: item for item in readiness.get("service_audits", ())
@@ -263,8 +267,24 @@ def classify_packet(
         item["source_key"]: item
         for item in configuration.get("source_registrations", ())
     }
-    flat_rate = registrations.get("flat_rate_price_book")
-    material_source = registrations.get("vendor_materials_template")
+    flat_rate = registrations.get("flat_rate_price_book") or next(
+        (
+            item
+            for item in registrations.values()
+            if str(item.get("dataset", item.get("kind", ""))).casefold()
+            in {"service", "services", "catalog_service"}
+        ),
+        None,
+    )
+    material_source = registrations.get("vendor_materials_template") or next(
+        (
+            item
+            for item in registrations.values()
+            if str(item.get("dataset", item.get("kind", ""))).casefold()
+            in {"material", "materials", "catalog_material"}
+        ),
+        None,
+    )
     if not flat_rate or not flat_rate.get("sha256"):
         raise PriceBookValidation("Flat-rate source provenance is unavailable.")
     if not material_source or not material_source.get("sha256"):
@@ -327,7 +347,7 @@ def classify_packet(
         "activation_ready": sum(not item["activation_blockers"] for item in classified),
         "material_candidates": len(materials),
         "material_unique_identities": int(
-            configuration["vendor_material_import"]["unique_candidate_identity_count"]
+            material_import.get("unique_candidate_identity_count", len(materials))
         ),
         "material_source_required": sum(
             item.get("review_state") == "SOURCE_REQUIRED" for item in materials
@@ -436,7 +456,7 @@ async def admit_candidate_plan(
                     company_id=company_id,
                     code=code,
                     name=name,
-                    description=f"All County source category {position}",
+                    description=f"Subscriber source category {position}",
                     status="draft",
                     position=position,
                     created_by_user_id=actor_user_id,
@@ -616,7 +636,7 @@ def _binding(
         native_entity_id=native_id,
         admission_status=status,
         evidence_digest=canonical_digest(evidence),
-        source_key=str(source.get("source_key", "flat_rate_price_book")),
+        source_key=str(source.get("source_key", "subscriber_catalog")),
         source_digest=source_digest or plan.source_digest,
         review_flags=flags,
         activation_blockers=blockers,
@@ -643,7 +663,7 @@ def _audit(
             actor_user_id=actor_user_id,
             new_state=state,
             prior_state=None,
-            reason="Source-backed All County candidate admission; no activation.",
+            reason="Source-backed candidate admission; no activation.",
             version=1,
         )
     )

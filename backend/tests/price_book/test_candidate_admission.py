@@ -128,6 +128,17 @@ def test_candidate_packet_validation_is_source_derived_not_count_bound() -> None
         "vendor_material_import"
     ]["candidates"][:4]
     configuration["vendor_material_import"]["unique_candidate_identity_count"] = 4
+    configuration["material_candidates"] = configuration["vendor_material_import"][
+        "candidates"
+    ]
+    configuration.pop("vendor_material_import")
+    for registration in configuration["source_registrations"]:
+        if registration["source_key"] == "flat_rate_price_book":
+            registration["source_key"] = "subscriber-services"
+            registration["dataset"] = "service"
+        elif registration["source_key"] == "vendor_materials_template":
+            registration["source_key"] = "subscriber-materials"
+            registration["dataset"] = "material"
     identities = {
         candidate["candidate_identity"]
         for candidate in configuration["service_candidates"]
