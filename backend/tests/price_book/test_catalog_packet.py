@@ -51,6 +51,15 @@ def test_workbook_adapter_builds_source_bound_admission_packet(tmp_path: Path) -
         row["source_key"] for row in configuration["source_registrations"]
     ] == ["active_catalog_service", "active_catalog_material"]
 
+    second_configuration, _ = build_candidate_packet_from_workbooks(
+        services=services,
+        materials=materials,
+    )
+    assert (
+        second_configuration["candidate_configuration_version"]
+        == configuration["candidate_configuration_version"]
+    )
+
 
 def test_active_workbooks_reject_historical_sheet_substitution(tmp_path: Path) -> None:
     services, materials = _catalogs(tmp_path)

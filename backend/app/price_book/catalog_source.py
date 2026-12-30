@@ -307,6 +307,18 @@ def build_active_catalog_manifest(*, services: Path, materials: Path) -> dict[st
     material_catalog = load_catalog_workbook(
         materials, kind="material", expected_sheet_name="Parts List"
     )
+    manifest_inputs = {
+        "services": {
+            key: value
+            for key, value in service_catalog.manifest.items()
+            if key != "created_at"
+        },
+        "materials": {
+            key: value
+            for key, value in material_catalog.manifest.items()
+            if key != "created_at"
+        },
+    }
     return {
         "contract_version": "twelvehats-active-catalog/v1",
         "active_source_policy": "EXPLICIT_SOURCES_ONLY",
@@ -315,7 +327,7 @@ def build_active_catalog_manifest(*, services: Path, materials: Path) -> dict[st
         "materials": material_catalog.manifest,
         "source_manifest_sha256": hashlib.sha256(
             json.dumps(
-                {"services": service_catalog.manifest, "materials": material_catalog.manifest},
+                manifest_inputs,
                 sort_keys=True,
                 separators=(",", ":"),
             ).encode()
