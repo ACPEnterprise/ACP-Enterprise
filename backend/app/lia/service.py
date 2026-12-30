@@ -19,6 +19,7 @@ from app.demo.estimating import (
 )
 from app.jobs.lia_context import job_lia_context_service
 from app.platform.permissions.authorization import AuthorizationContext
+from app.platform.permissions.codes import LuminaryPermission
 from app.timekeeping.models import PayPeriod
 from app.workforce.service import workforce_operations_service
 
@@ -257,6 +258,15 @@ class LiaService:
             )
             if contextual_response is not None:
                 return contextual_response
+        financial_response = await self._financial_question_response(
+            session=session,
+            context=context,
+            request=request,
+            request_id=request_id,
+            conversation_id=conversation_id,
+        )
+        if financial_response is not None:
+            return financial_response
         if conversation.capability_question:
             return self._response(
                 context=context,
@@ -1021,7 +1031,13 @@ class LiaService:
             return None
         from app.luminary.planning import current_assessment
 
-        assessment = await current_assessment(session, context)
+        try:
+            assessment = await current_assessment(session, context)
+        except (AttributeError, TypeError, ValueError):
+            # A financial planning row is optional for bounded retrieval. Fall
+            # back to the existing source adapters rather than turning an
+            # unavailable planning record into an API validation failure.
+            return None
         results = assessment.get("results")
         source = assessment.get("source_candidate")
         if not isinstance(results, dict) or not isinstance(source, dict):
@@ -1100,6 +1116,163 @@ class LiaService:
                 ),
             ),
             safe_next_action="Review or save the planning revenue and technician count in Luminary.",
+        )
+
+    async def _financial_question_response(
+        self,
+        *,
+        session: AsyncSession,
+        context: AuthorizationContext,
+        request: LiaRequest,
+        request_id: UUID,
+        conversation_id: UUID,
+    ) -> LiaResponse | None:
+        """Answer broad financial questions from the existing Luminary model.
+
+        This is a deterministic coordination layer: Luminary owns the model,
+        while source-backed archive projections remain explicitly historical and
+        preliminary. It prevents record-count adapters from being mistaken for
+        monetary answers without inventing a value when a measure is absent.
+        """
+        question = request.question.casefold()
+        terms = (
+            "revenue", "collection", "receivable", "owed", "expense", "payroll",
+            "profitable", "profit", "debt", "loan", "break-even", "break even",
+            "cash flow", "cashflow", "financial", "money", "cost", "outstanding",
+        )
+        if not any(term in question for term in terms):
+            return None
+        if not context.has_permission(LuminaryPermission.READ):
+            return None
+        from app.luminary.planning import current_assessment
+
+        try:
+            assessment = await current_assessment(session, context)
+        except (AttributeError, TypeError, ValueError):
+            return None
+        results = assessment.get("results")
+        source = assessment.get("source_candidate")
+        if not isinstance(results, dict) or not isinstance(source, dict):
+            return None
+
+        def value(key: str) -> str | None:
+            raw = results.get(key)
+            return None if raw in (None, "") else str(raw)
+
+        def money(key: str) -> str:
+            return value(key) or "unavailable"
+
+        trace = source.get("revenue_trace")
+        trace = trace if isinstance(trace, dict) else {}
+        ar = source.get("aged_receivables")
+        ar = ar if isinstance(ar, dict) else {}
+        debt = source.get("debt_evidence")
+        debt = debt if isinstance(debt, dict) else {}
+        lines: list[str] = []
+        limitations: list[str] = [
+            "This deterministic answer uses the best authorized Luminary planning and sealed QuickBooks evidence available to this company.",
+        ]
+
+        if (
+            "receivable" in question
+            or "owed to us" in question
+            or ("outstanding" in question and "balance" in question)
+        ):
+            if ar.get("net_open_ar") is not None:
+                lines.append(
+                    f"Customers have {ar['net_open_ar']} in source-backed open invoice balances as of {ar.get('source_as_of', 'the source cutoff')}. "
+                    f"The archive contains {ar.get('open_invoice_count', 'an unavailable number')} open invoices; this is not an ACP-posted ledger balance."
+                )
+                if "largest" in question:
+                    largest = ar.get("largest_customer_balances")
+                    if isinstance(largest, list) and largest:
+                        lines.append("Largest source-backed customer balances: " + "; ".join(
+                            f"{item.get('customer', 'Customer not identified')}: {item.get('open_balance', 'unavailable')}"
+                            for item in largest if isinstance(item, dict)
+                        ) + ".")
+                limitations.extend(str(item) for item in ar.get("limitations", ()) if isinstance(item, str))
+            else:
+                lines.append("Outstanding receivables are not available in the active financial evidence; no zero balance was assumed.")
+        elif "collection" in question or "cash received" in question or "paid us" in question:
+            lines.append("Collected-cash history is not independently available in the active archive. Invoiced revenue and cash collections were not treated as interchangeable.")
+            limitations.append("Payment and deposit evidence is required for a collected-cash answer.")
+        elif "monthly" in question and "revenue" in question:
+            monthly = trace.get("calendar_year_2026_available_records", {})
+            monthly = monthly if isinstance(monthly, dict) else {}
+            rows = monthly.get("monthly_invoice_cross_check")
+            if isinstance(rows, list) and rows:
+                lines.append("Monthly invoice-list revenue cross-check: " + "; ".join(
+                    f"{row.get('month')}: {row.get('invoice_total')} ({row.get('invoice_count')} invoices)"
+                    for row in rows if isinstance(row, dict)
+                ) + ".")
+                limitations.append("These monthly values are an invoice-list cross-check, not collected cash or a replacement for the QuickBooks P&L control total.")
+            else:
+                lines.append("Monthly revenue history is not available from the active source projection; the available P&L total is not silently divided into measured months.")
+        elif "revenue" in question or "sales" in question:
+            lines.append(
+                f"The available QuickBooks P&L recorded {trace.get('original_recorded_revenue', 'unavailable')} for {trace.get('reporting_period', {}).get('start', 'the source start')} through {trace.get('reporting_period', {}).get('end', 'the source cutoff')}. "
+                f"Luminary annualized that source period to {money('revenue_annualized')}; the owner planning revenue is {money('planning_revenue_annual')}."
+            )
+            limitations.extend(str(item) for item in trace.get("limitations", ()) if isinstance(item, str))
+        elif "payroll" in question:
+            lines.append(
+                f"The available planning model shows annualized direct labor of {money('direct_labor_annualized')} and employer burden of {money('employer_burden_annualized')}. "
+                "A verified month-specific payroll total is not available from the current source projection, so no monthly amount was inferred."
+            )
+        elif "expense" in question or "cost" in question:
+            lines.append(f"Annualized operating cost is {money('operating_cost_annualized')}; material COGS is {money('material_cogs_annualized')}, direct labor is {money('direct_labor_annualized')}, and employer burden is {money('employer_burden_annualized')}.")
+            source_values = source.get("values")
+            if "largest" in question and isinstance(source_values, dict):
+                ranked = sorted(((str(key), str(raw)) for key, raw in source_values.items() if raw not in (None, "") and "total" not in str(key).casefold()), key=lambda item: item[1], reverse=True)[:5]
+                if ranked:
+                    lines.append("Largest available source expense rows: " + "; ".join(f"{name}: {amount}" for name, amount in ranked) + ".")
+        elif "debt" in question or "loan" in question or "financing" in question:
+            lines.append(f"Monthly fixed debt service in the approved planning model is {money('fixed_debt_service_monthly')}; revenue-based financing deductions are {money('total_revenue_based_deduction_percent')}% of revenue.")
+            obligations = debt.get("obligations")
+            if isinstance(obligations, list) and obligations:
+                lines.append("Source-observed obligations: " + "; ".join(f"{item.get('lender', 'Lender unavailable')}: balance {item.get('outstanding_balance', 'unavailable')}" for item in obligations if isinstance(item, dict)) + ".")
+            limitations.append("Monthly payment terms and principal-versus-interest allocation remain unavailable unless separately confirmed.")
+        elif "break" in question or "cover" in question:
+            lines.append(f"Operating break-even is {money('break_even_revenue_monthly')} per month. Economic break-even including owner compensation is {money('economic_break_even_revenue_monthly')} per month, and cash-flow break-even is {money('cash_flow_break_even_revenue_monthly')} per month.")
+        elif "cash" in question or "viab" in question:
+            lines.append(f"The planning model projects cash-flow break-even at {money('cash_flow_break_even_revenue_monthly')} per month and a projected annual cash surplus of {money('projected_cash_surplus_annual')} at the approved planning revenue. This is not a verified bank balance.")
+        elif "profit" in question or "profitable" in question:
+            lines.append(f"Annualized current net income in the source-backed model is {money('current_net_income_annualized')}; projected net income at the planning revenue is {money('projected_net_income_at_planning_revenue')}. These are planning results, not a current bank-cash assertion.")
+        else:
+            lines.append(f"Luminary currently reports annualized revenue {money('revenue_annualized')}, operating cost {money('operating_cost_annualized')}, and cash-flow break-even {money('cash_flow_break_even_revenue_monthly')} per month.")
+
+        if not lines:
+            return None
+        digest = hashlib.sha256(json.dumps({"assessment": assessment.get("assessment_id"), "question": request.question, "results": results}, sort_keys=True, default=str).encode()).hexdigest()
+        evidence = (EvidenceReference(
+            domain="luminary",
+            label="Luminary financial assessment",
+            authority="SOURCE_BACKED" if source.get("available") else "PARTIAL",
+            observed_at=datetime.now(timezone.utc),
+            freshness="CURRENT_QUERY",
+            evidence_digest=digest,
+            state="; ".join(lines[:2]),
+            source_contract_version="luminary.assessment-first-planning.v1",
+            company_id=context.company.id,
+            branch_ids=tuple(context.authorized_branch_ids),
+            authorization_version=context.authorization_version,
+            accounting_basis=str(source.get("basis") or "planning"),
+            limitations=tuple(dict.fromkeys(limitations)),
+        ),)
+        return self._response(
+            context=context,
+            request=request,
+            request_id=request_id,
+            conversation_id=conversation_id,
+            classification=TruthClassification.DERIVED,
+            answer=" ".join(lines),
+            evidence=evidence,
+            limitations=tuple(dict.fromkeys(limitations)),
+            navigation=(
+                NavigationSuggestion(label="Open Luminary", internal_path="/luminary", required_permission=ROUTE_PERMISSIONS["luminary"], source_identity="LIA.ROUTE.luminary.v1"),
+                NavigationSuggestion(label="Open Financial Reports", internal_path="/financial-reports", required_permission=ROUTE_PERMISSIONS["accounting"], source_identity="LIA.ROUTE.accounting.v1"),
+            ),
+            safe_next_action="Review the supporting source period and refine missing cash or debt inputs in Luminary.",
         )
 
     def _response(

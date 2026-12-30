@@ -98,6 +98,14 @@ export function getOperatorApiError(
         "Repository policy rejected this milestone definition.",
       retryable: false,
     };
+  if (status === 422 && resource === "LIA request")
+    return {
+      title: "LIA request could not be answered",
+      message:
+        structuredMessage ??
+        "LIA could not validate this request. The business question was not treated as an engineering command.",
+      retryable: false,
+    };
   if (status === 422)
     return {
       title: "Invalid milestone data",

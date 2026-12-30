@@ -27,6 +27,7 @@ from app.platform.permissions.authorization import AuthorizationContext
 from app.qbo_source.manual_archive import (
     QboEvidenceProjectionError,
     manual_archive_authorized_for_company,
+    project_manual_aged_receivables,
     project_manual_debt_obligations,
     project_manual_profit_and_loss,
     project_manual_revenue_trace,
@@ -282,6 +283,26 @@ def _source_revenue_trace(
         return None
 
 
+def _source_aged_receivables(
+    *, company_id: UUID | None = None, company_code: str | None = None
+) -> dict[str, Any] | None:
+    root_value = settings.qbo_manual_archive_root
+    if not root_value or not manual_archive_authorized_for_company(
+        company_id=company_id,
+        company_code=company_code,
+        manual_archive_root=root_value,
+        production_company_id=settings.qbo_production_acp_company_id,
+        manual_archive_company_code=settings.qbo_manual_archive_company_code,
+    ):
+        return None
+    try:
+        return project_manual_aged_receivables(
+            root=Path(root_value), report_date=_today().isoformat()
+        )
+    except (OSError, QboEvidenceProjectionError, ValueError):
+        return None
+
+
 def source_candidate(
     *, company_id: UUID | None = None, company_code: str | None = None
 ) -> dict[str, Any]:
@@ -300,6 +321,10 @@ def source_candidate(
         company_id=company_id,
         company_code=company_code,
     )
+    aged_receivables = _source_aged_receivables(
+        company_id=company_id,
+        company_code=company_code,
+    )
     return {
         "available": True,
         "classification": "SOURCE_BACKED_PRELIMINARY",
@@ -313,6 +338,7 @@ def source_candidate(
         "values": {key: _rounded(value) for key, value in values.items()},
         "debt_evidence": debt_evidence,
         "revenue_trace": revenue_trace,
+        "aged_receivables": aged_receivables,
     }
 
 

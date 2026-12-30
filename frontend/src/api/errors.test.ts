@@ -79,6 +79,14 @@ describe("operator API errors", () => {
     expect(result.message).not.toContain("sql://");
   });
 
+  it("does not describe an ordinary LIA validation response as milestone data", () => {
+    const result = getOperatorApiError(
+      failure(422, [{ msg: "Question context is invalid." }]),
+      "LIA request",
+    );
+    expect(result.title).toBe("LIA request could not be answered");
+  });
+
   it.each([500, 502, 503])(
     "keeps legacy error surfaces safe for status %s",
     (status) => {

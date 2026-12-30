@@ -58,6 +58,11 @@ def _context(*permissions: str) -> SimpleNamespace:
         ),
         ("What Beacon signals need attention?", {"beacon"}, QuestionIntent.ATTENTION),
         (
+            "Give me a comprehensive financial assessment",
+            {"luminary"},
+            QuestionIntent.ECONOMICS,
+        ),
+        (
             "What remains before Production launch?",
             {"launch-readiness"},
             QuestionIntent.LAUNCH_READINESS,

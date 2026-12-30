@@ -888,7 +888,7 @@ export function PriceBookRoute() {
                         </div>
                         <p className="mt-2 text-sm">{candidate.description}</p>
                         <p className="mt-2 text-xs text-content-muted">
-                          {candidate.cost_evidence?.amount != null ? `Standard cost $${candidate.cost_evidence.amount} · ` : ""}
+                          {candidate.standard_cost_evidence?.amount != null ? `Standard cost $${candidate.standard_cost_evidence.amount} · ` : ""}
                           {candidate.customer_price == null ? "Customer price not supplied" : `Candidate price $${candidate.customer_price}`} · source row {candidate.source_row}
                         </p>
                       </article>

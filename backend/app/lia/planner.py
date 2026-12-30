@@ -152,7 +152,20 @@ DOMAIN_TERMS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "how did",
         ),
     ),
-    ("luminary", ("luminary", "recommendation", "finding", "why did")),
+    (
+        "luminary",
+        (
+            "luminary",
+            "recommendation",
+            "finding",
+            "why did",
+            "financial assessment",
+            "financial position",
+            "financial health",
+            "assess our finances",
+            "business finances",
+        ),
+    ),
     (
         "migration",
         (

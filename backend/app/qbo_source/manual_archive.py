@@ -355,6 +355,8 @@ def project_manual_revenue_trace(*, root: Path) -> dict[str, object]:
     invoice_total = Decimal(0)
     invoice_count = 0
     invoice_dates: list[str] = []
+    monthly_invoice_totals: dict[str, Decimal] = {}
+    monthly_invoice_counts: dict[str, int] = {}
     for row in invoice_rows:
         if row.get("Transaction type") != "Invoice":
             continue
@@ -367,6 +369,9 @@ def project_manual_revenue_trace(*, root: Path) -> dict[str, object]:
         invoice_total += amount
         invoice_count += 1
         invoice_dates.append(transaction_date)
+        month = transaction_date[:7]
+        monthly_invoice_totals[month] = monthly_invoice_totals.get(month, Decimal(0)) + amount
+        monthly_invoice_counts[month] = monthly_invoice_counts.get(month, 0) + 1
     invoice_cutoff = max(invoice_dates) if invoice_dates else None
     return {
         "contract_version": "qbo-source-backed-revenue-trace/v1",
@@ -422,6 +427,14 @@ def project_manual_revenue_trace(*, root: Path) -> dict[str, object]:
             "last_invoice_date": invoice_cutoff,
             "missing_period_after": invoice_cutoff,
             "note": "Invoice totals are a cross-check, not an accounting replacement for the P&L.",
+            "monthly_invoice_cross_check": [
+                {
+                    "month": month,
+                    "invoice_count": monthly_invoice_counts[month],
+                    "invoice_total": format(monthly_invoice_totals[month], "f"),
+                }
+                for month in sorted(monthly_invoice_totals)
+            ],
         },
         "limitations": [
             "The sealed archive ends on 2026-11-19; a complete January 1–December 31 calendar-year total is unavailable.",
@@ -521,6 +534,7 @@ def project_manual_aged_receivables(
 
     current = Decimal(0)
     overdue = Decimal(0)
+    customer_totals: dict[str, Decimal] = {}
     for invoice in invoices:
         if not isinstance(invoice, Mapping):
             raise QboEvidenceProjectionError(
@@ -540,6 +554,8 @@ def project_manual_aged_receivables(
             ) from error
         if open_balance <= 0:
             continue
+        customer = str(invoice.get("customer_label") or "Customer not identified")
+        customer_totals[customer] = customer_totals.get(customer, Decimal(0)) + open_balance
         due_date = invoice.get("due_date")
         if isinstance(due_date, str):
             try:
@@ -584,6 +600,10 @@ def project_manual_aged_receivables(
         "overdue": _amount(overdue),
         "invoice_evidence_count": ar["invoice_evidence_count"],
         "open_invoice_count": ar["open_invoice_count"],
+        "largest_customer_balances": [
+            {"customer": customer, "open_balance": format(balance, "f")}
+            for customer, balance in sorted(customer_totals.items(), key=lambda item: (-item[1], item[0]))[:10]
+        ],
         "includes_customer_credits_and_unapplied_payments": False,
         "source_digest": source_digest,
         "source_manifest_sha256": source_digest,
