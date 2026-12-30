@@ -43,6 +43,8 @@ type DraftLine = {
   estimatedLaborHours?: string;
   laborRecoveryRate?: string;
   otherDirectCost?: string;
+  minimumServiceCharge?: string;
+  roundingMethod?: "nearest_cent" | "nearest_dollar" | "nearest_five_dollars";
   pricingPolicyReference?: string;
   pricingStatus?: "READY" | "PENDING_PRICING" | "CALCULATED" | "ENTERED";
   proposalLineId?: string;
@@ -64,6 +66,15 @@ type EstimateLiaProposal = {
     estimated_labor_hours: string | null;
     pricing_status: "READY" | "PENDING_PRICING";
     missing_inputs: string[];
+    recommended_selling_price: string | null;
+    material_selling_price: string | null;
+    labor_recovery: string | null;
+    pricing_policy_reference: string | null;
+    pricing_explanation: string | null;
+    material_markup_percent: string | null;
+    labor_recovery_rate: string | null;
+    minimum_service_charge: string | null;
+    rounding_method: string | null;
   }>;
   questions: string[];
 };
@@ -90,17 +101,19 @@ function proposalDraftLine(proposalLine: EstimateLiaProposal["lines"][number], p
     title: proposalLine.title,
     description: proposalLine.customer_description,
     quantity: proposalLine.quantity,
-    unitPrice: "",
+    unitPrice: proposalLine.recommended_selling_price ?? "",
     unit: "each",
     pricingMethod: "custom",
     pricingMode: "calculate",
     materialCostTotal: proposalLine.material_cost_total ?? "",
-    materialMarkupPercent: policy?.inputs.material_markup_percent ?? "",
+    materialMarkupPercent: proposalLine.material_markup_percent ?? policy?.inputs.material_markup_percent ?? "",
     estimatedLaborHours: proposalLine.estimated_labor_hours ?? "",
-    laborRecoveryRate: policy?.inputs.labor_recovery_rate ?? "",
+    laborRecoveryRate: proposalLine.labor_recovery_rate ?? policy?.inputs.labor_recovery_rate ?? "",
     otherDirectCost: "",
-    pricingPolicyReference: policy?.assessment_id ?? "",
-    pricingStatus: "PENDING_PRICING",
+    minimumServiceCharge: proposalLine.minimum_service_charge ?? "",
+    roundingMethod: proposalLine.rounding_method as DraftLine["roundingMethod"],
+    pricingPolicyReference: proposalLine.pricing_policy_reference ?? policy?.assessment_id ?? "",
+    pricingStatus: proposalLine.pricing_status === "READY" ? "CALCULATED" : "PENDING_PRICING",
     proposalLineId: proposalLine.proposal_line_id,
     source: "custom",
   };
@@ -240,17 +253,19 @@ function EstimateWorkspace({
       title: proposalLine.title,
       description: proposalLine.customer_description,
       quantity: proposalLine.quantity,
-      unitPrice: "",
+      unitPrice: proposalLine.recommended_selling_price ?? "",
       unit: "each",
       pricingMethod: "custom",
       pricingMode: "calculate",
       materialCostTotal: proposalLine.material_cost_total ?? "",
-      materialMarkupPercent: approvedPlanningInputs?.material_markup_percent ?? "",
+      materialMarkupPercent: proposalLine.material_markup_percent ?? approvedPlanningInputs?.material_markup_percent ?? "",
       estimatedLaborHours: proposalLine.estimated_labor_hours ?? "",
-      laborRecoveryRate: approvedPlanningInputs?.labor_recovery_rate ?? "",
+      laborRecoveryRate: proposalLine.labor_recovery_rate ?? approvedPlanningInputs?.labor_recovery_rate ?? "",
       otherDirectCost: "",
-      pricingPolicyReference: approvedPlanningId ?? "",
-      pricingStatus: "PENDING_PRICING",
+      minimumServiceCharge: proposalLine.minimum_service_charge ?? approvedPlanningInputs?.minimum_service_charge ?? "",
+      roundingMethod: proposalLine.rounding_method as DraftLine["roundingMethod"],
+      pricingPolicyReference: proposalLine.pricing_policy_reference ?? approvedPlanningId ?? "",
+      pricingStatus: proposalLine.pricing_status === "READY" ? "CALCULATED" : "PENDING_PRICING",
       proposalLineId: proposalLine.proposal_line_id,
       source: "custom",
     }]);
@@ -264,6 +279,8 @@ function EstimateWorkspace({
       estimated_labor_hours: line.estimatedLaborHours || undefined,
       labor_recovery_rate: line.laborRecoveryRate || undefined,
       other_direct_cost: line.otherDirectCost || undefined,
+      minimum_service_charge: line.minimumServiceCharge || undefined,
+      rounding_method: line.roundingMethod,
     });
     updateLine(line.key, {
       unitPrice: result.recommended_selling_price,
@@ -279,7 +296,7 @@ function EstimateWorkspace({
     try {
       const createdSnapshots = await Promise.all(lines.map((line) => line.itemId
         ? snapshots.snapshot.mutateAsync({ itemId: line.itemId, data: { branch_id: branchId, quantity: line.quantity, currency: "USD", effective_at: new Date().toISOString(), idempotency_key: `estimate-${crypto.randomUUID()}`, custom_unit_price: line.pricingMethod === "custom" ? line.unitPrice : undefined, custom_price_reason: line.pricingMethod === "custom" ? "Customer estimate workspace price" : undefined } })
-        : snapshots.customSnapshot.mutateAsync({ branch_id: branchId, title: line.title, description: line.description || line.title, quantity: line.quantity, unit_price: line.unitPrice, currency: "USD", effective_at: new Date().toISOString(), idempotency_key: `custom-estimate-${crypto.randomUUID()}`, pricing_method: line.pricingMode ?? "enter", material_cost_total: line.materialCostTotal || "0", material_markup_percent: line.materialMarkupPercent || "0", estimated_labor_hours: line.estimatedLaborHours || "0", labor_recovery_rate: line.laborRecoveryRate || "0", other_direct_cost: line.otherDirectCost || "0", pricing_policy_reference: line.pricingPolicyReference || undefined })));
+        : snapshots.customSnapshot.mutateAsync({ branch_id: branchId, title: line.title, description: line.description || line.title, quantity: line.quantity, unit_price: line.unitPrice, currency: "USD", effective_at: new Date().toISOString(), idempotency_key: `custom-estimate-${crypto.randomUUID()}`, pricing_method: line.pricingMode ?? "enter", material_cost_total: line.materialCostTotal || "0", material_markup_percent: line.materialMarkupPercent || "0", estimated_labor_hours: line.estimatedLaborHours || "0", labor_recovery_rate: line.laborRecoveryRate || "0", other_direct_cost: line.otherDirectCost || "0", minimum_service_charge: line.minimumServiceCharge || "0", rounding_method: line.roundingMethod, pricing_policy_reference: line.pricingPolicyReference || undefined })));
       const created = await mutations.create.mutateAsync({ branch_id: branchId, customer_id: customerId, service_location_id: selectedCustomer.data?.properties.find((location) => location.is_primary)?.id, proposal_title: title.trim() || lines[0].title, customer_message: notes.trim() || undefined, terms: terms.trim() || undefined, lines: lines.map((line, index) => ({ snapshot_id: createdSnapshots[index].id, title: line.title, description: line.description || undefined })), discount_type: discountType || undefined, discount_value: discountValue || undefined });
       onSaved(created.id);
     } catch (error) { setSaveError(recoveryMessage(error)); }

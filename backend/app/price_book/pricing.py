@@ -15,6 +15,8 @@ class PricingCalculationRequest(BaseModel):
     estimated_labor_hours: Decimal | None = Field(default=None, ge=0)
     labor_recovery_rate: Decimal | None = Field(default=None, ge=0)
     other_direct_cost: Decimal | None = Field(default=None, ge=0)
+    minimum_service_charge: Decimal | None = Field(default=None, ge=0)
+    rounding_method: str = Field(default="nearest_cent", pattern="^(nearest_cent|nearest_dollar|nearest_five_dollars)$")
 
 
 class PricingCalculationResult(BaseModel):
@@ -29,6 +31,7 @@ class PricingCalculationResult(BaseModel):
     contribution_toward_overhead: Decimal
     net_profit: Decimal | None
     pricing_status: str
+    rounding_method: str
     limitations: tuple[str, ...]
 
 
@@ -40,6 +43,14 @@ def calculate_pricing(
     labor_hours = request.estimated_labor_hours or Decimal(0)
     labor_rate = request.labor_recovery_rate or Decimal(0)
     other_direct_cost = request.other_direct_cost or Decimal(0)
+    def round_price(value: Decimal) -> Decimal:
+        quantum = {
+            "nearest_cent": MONEY,
+            "nearest_dollar": Decimal(1),
+            "nearest_five_dollars": Decimal(5),
+        }[request.rounding_method]
+        return value.quantize(quantum, rounding=ROUND_HALF_EVEN)
+
     if request.pricing_method == "enter":
         if request.selling_price is None:
             raise ValueError("Enter a selling price to use this pricing method.")
@@ -49,7 +60,7 @@ def calculate_pricing(
         labor_recovery = (
             labor_hours * labor_rate
         ).quantize(MONEY, rounding=ROUND_HALF_EVEN)
-        recommended = request.selling_price.quantize(MONEY, rounding=ROUND_HALF_EVEN)
+        recommended = round_price(request.selling_price)
     else:
         if (
             request.material_cost_total is None
@@ -71,7 +82,10 @@ def calculate_pricing(
         ).quantize(MONEY, rounding=ROUND_HALF_EVEN)
         recommended = (
             material_selling_price + labor_recovery + other_direct_cost
-        ).quantize(MONEY, rounding=ROUND_HALF_EVEN)
+        )
+        if request.minimum_service_charge is not None:
+            recommended = max(recommended, request.minimum_service_charge)
+        recommended = round_price(recommended)
 
     direct_cost = (material_cost + other_direct_cost).quantize(
         MONEY, rounding=ROUND_HALF_EVEN
@@ -89,6 +103,7 @@ def calculate_pricing(
         contribution_toward_overhead=gross_profit,
         net_profit=None,
         pricing_status="CALCULATED" if request.pricing_method == "calculate" else "ENTERED",
+        rounding_method=request.rounding_method,
         limitations=(
             "Net profit remains unavailable until approved company overhead allocation and labor burden are supplied.",
             "Gross profit excludes labor burden when no direct labor cost rate is supplied.",

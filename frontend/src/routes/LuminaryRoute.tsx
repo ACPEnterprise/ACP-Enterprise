@@ -261,6 +261,9 @@ function PlanningDashboard({ canRead, canAnalyze }: { canRead: boolean; canAnaly
     credit_card_repayment_percent: "18.5",
     labor_recovery_rate: "",
     material_markup_percent: "",
+    standard_diagnostic_fee: "",
+    minimum_service_charge: "",
+    rounding_method: "nearest_cent",
     debt_obligations: [],
   });
   const [assessment, setAssessment] = useState<LuminaryPlanningAssessment | null>(null);
@@ -285,6 +288,9 @@ function PlanningDashboard({ canRead, canAnalyze }: { canRead: boolean; canAnaly
       credit_card_repayment_percent: inputs.credit_card_repayment_percent ?? current.credit_card_repayment_percent,
       labor_recovery_rate: inputs.labor_recovery_rate ?? "",
       material_markup_percent: inputs.material_markup_percent ?? "",
+      standard_diagnostic_fee: inputs.standard_diagnostic_fee ?? "",
+      minimum_service_charge: inputs.minimum_service_charge ?? "",
+      rounding_method: inputs.rounding_method ?? "nearest_cent",
       debt_obligations: Array.isArray(inputs.debt_obligations)
         ? inputs.debt_obligations.map((item) => ({
           lender: String(item.lender ?? ""),
@@ -339,6 +345,7 @@ function PlanningDashboard({ canRead, canAnalyze }: { canRead: boolean; canAnaly
   if (planning.isPending && !current) return <Spinner label="Preparing the financial assessment" />;
   if (!current) return <Alert variant="warning">The financial assessment could not be prepared.</Alert>;
   const results = current.results;
+  const pricingPolicy = (results.pricing_policy ?? {}) as Record<string, string | boolean | null>;
   const explanationFor = (key: string) => current.calculation_explanations?.[key] ?? [];
   const askAboutAssessment = () => {
     const params = new URLSearchParams({ contextDomain: "luminary" });
@@ -419,15 +426,8 @@ function PlanningDashboard({ canRead, canAnalyze }: { canRead: boolean; canAnaly
           <Field label="Financing deduction from credit-card receipts (%)">
             <Input type="number" min="0" max="100" step="0.1" value={form.credit_card_repayment_percent} onChange={(event) => update("credit_card_repayment_percent", event.target.value)} />
           </Field>
-          <Field label="Labor recovery rate (optional policy input)">
-            <Input type="number" min="0" step="0.01" placeholder="Review before approving" value={form.labor_recovery_rate ?? ""} onChange={(event) => update("labor_recovery_rate", event.target.value)} />
-          </Field>
-          <Field label="Material markup (%) (optional policy input)">
-            <Input type="number" min="0" step="0.01" placeholder="Review before approving" value={form.material_markup_percent ?? ""} onChange={(event) => update("material_markup_percent", event.target.value)} />
-          </Field>
           <div className="flex items-end gap-3">
             <Button type="submit" disabled={!canAnalyze || save.isPending} loading={save.isPending}>Save assessment</Button>
-            {current.assessment_id && current.status === "draft" ? <Button type="button" variant="secondary" disabled={!canAnalyze || approve.isPending} loading={approve.isPending} onClick={async () => setAssessment(await approve.mutateAsync(current.assessment_id!))}>Approve planning inputs</Button> : null}
           </div>
         </form>
         {current.source_candidate.revenue_trace ? (
@@ -487,6 +487,58 @@ function PlanningDashboard({ canRead, canAnalyze }: { canRead: boolean; canAnaly
               </div>
             ))}
             <Button type="button" variant="outline" onClick={addDebt}>Add financial obligation</Button>
+          </CardContent>
+        </Card>
+        <Card className="border-2 border-[#D62828]">
+          <CardHeader>
+            <CardTitle>Company pricing policy</CardTitle>
+            <CardDescription>
+              Which hourly rate would you like to use as your company&apos;s pricing basis? Materials are priced separately using the approved markup.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {[
+                ["Current billing rate", pricingPolicy.current_billing_rate ?? form.current_billing_rate],
+                ["Operating break-even", pricingPolicy.operating_break_even_rate],
+                ["Economic break-even", pricingPolicy.economic_break_even_rate],
+                ["Target profitability recovery", pricingPolicy.target_profitability_rate],
+                ["Cash-flow break-even", pricingPolicy.cash_flow_break_even_rate],
+                ["Recommended labor-only rate", pricingPolicy.recommended_labor_only_rate],
+              ].map(([label, value]) => <div className="rounded-lg bg-surface-muted p-3" key={String(label)}><p className="text-xs font-semibold uppercase tracking-wide text-content-muted">{label}</p><p className="mt-1 text-lg font-semibold">{planningMoney(value as string | null)}</p></div>)}
+            </div>
+            <p className="mt-3 text-sm text-content-muted">The recommended labor-only rate removes material COGS from the recovery requirement. Material selling price is calculated separately as cost plus markup, so the same material cost is not counted twice.</p>
+            <form className="mt-4 grid gap-3 md:grid-cols-2 lg:grid-cols-4" onSubmit={runAssessment}>
+              <Field label="Custom hourly pricing basis">
+                <Input aria-label="Custom hourly pricing basis" type="number" min="0" step="0.01" placeholder="Choose your rate" value={form.labor_recovery_rate ?? ""} onChange={(event) => update("labor_recovery_rate", event.target.value)} />
+              </Field>
+              <Field label="Material markup (%)">
+                <Input aria-label="Material markup" type="number" min="0" step="0.01" placeholder="Choose markup" value={form.material_markup_percent ?? ""} onChange={(event) => update("material_markup_percent", event.target.value)} />
+              </Field>
+              <Field label="Standard diagnostic fee">
+                <Input aria-label="Standard diagnostic fee" type="number" min="0" step="0.01" placeholder="Optional" value={form.standard_diagnostic_fee ?? ""} onChange={(event) => update("standard_diagnostic_fee", event.target.value)} />
+              </Field>
+              <Field label="Minimum service charge">
+                <Input aria-label="Minimum service charge" type="number" min="0" step="0.01" placeholder="Optional" value={form.minimum_service_charge ?? ""} onChange={(event) => update("minimum_service_charge", event.target.value)} />
+              </Field>
+              <Field label="Price rounding">
+                <select aria-label="Price rounding" className="w-full rounded-lg border border-stroke bg-surface p-3" value={form.rounding_method} onChange={(event) => update("rounding_method", event.target.value)}>
+                  <option value="nearest_cent">Nearest cent</option>
+                  <option value="nearest_dollar">Nearest dollar</option>
+                  <option value="nearest_five_dollars">Nearest $5</option>
+                </select>
+              </Field>
+              <div className="flex items-end gap-3 lg:col-span-3">
+                <Button type="submit" disabled={!canAnalyze || save.isPending} loading={save.isPending}>Save pricing policy draft</Button>
+                {current.assessment_id && current.status === "draft" ? <Button type="button" variant="secondary" disabled={!canAnalyze || approve.isPending} loading={approve.isPending} onClick={async () => setAssessment(await approve.mutateAsync(current.assessment_id!))}>Approve pricing policy</Button> : null}
+              </div>
+            </form>
+            <p className="mt-3 text-sm text-content-muted">
+              {form.labor_recovery_rate
+                ? `At ${planningMoney(form.labor_recovery_rate)}, annual labor-only recovery is ${planningMoney(results.selected_labor_recovery_annual)}; the projected difference from the recommended labor-only target is ${planningMoney(results.selected_labor_recovery_surplus_or_shortfall)} before separately recovered material revenue.`
+                : "Choose a custom rate to see its projected annual labor-recovery consequence before approval."}
+            </p>
+            <p className="mt-3 text-xs text-content-muted">Approval creates a company-scoped, effective-dated policy version and makes it available to LIA, Estimates, and Price Book calculations. Existing estimates are not repriced.</p>
           </CardContent>
         </Card>
         <div className="grid gap-3 md:grid-cols-3">

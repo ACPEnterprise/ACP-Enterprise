@@ -46,3 +46,20 @@ def test_entered_price_requires_a_value() -> None:
 def test_calculated_price_rejects_absent_cost_inputs() -> None:
     with pytest.raises(ValueError, match="verified material, labor"):
         calculate_pricing(PricingCalculationRequest(pricing_method="calculate"))
+
+
+def test_calculated_price_applies_minimum_and_rounding_policy() -> None:
+    result = calculate_pricing(
+        PricingCalculationRequest(
+            pricing_method="calculate",
+            material_cost_total=Decimal(10),
+            material_markup_percent=Decimal(50),
+            estimated_labor_hours=Decimal("0.1"),
+            labor_recovery_rate=Decimal(10),
+            minimum_service_charge=Decimal(100),
+            rounding_method="nearest_five_dollars",
+        )
+    )
+
+    assert result.recommended_selling_price == Decimal("100.00")
+    assert result.rounding_method == "nearest_five_dollars"

@@ -146,6 +146,8 @@ export async function createCustomEstimateSnapshot(data: {
   estimated_labor_hours?: string;
   labor_recovery_rate?: string;
   other_direct_cost?: string;
+  minimum_service_charge?: string;
+  rounding_method?: "nearest_cent" | "nearest_dollar" | "nearest_five_dollars";
   pricing_policy_reference?: string;
 }): Promise<PriceBookSnapshot> {
   return (
@@ -160,6 +162,8 @@ export async function calculateEstimatePricing(data: {
   estimated_labor_hours?: string;
   labor_recovery_rate?: string;
   other_direct_cost?: string;
+  minimum_service_charge?: string;
+  rounding_method?: "nearest_cent" | "nearest_dollar" | "nearest_five_dollars";
 }) {
   return (await apiClient.post(`${path}/pricing/calculate`, data)).data as {
     pricing_method: "enter" | "calculate";
@@ -172,6 +176,7 @@ export async function calculateEstimatePricing(data: {
     net_profit: string | null;
     pricing_status: string;
     limitations: string[];
+    rounding_method?: string;
   };
 }
 export async function createCategory(data: {

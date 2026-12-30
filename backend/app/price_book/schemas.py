@@ -184,6 +184,8 @@ class CustomEstimateSnapshotRequest(PriceBookSchema):
     estimated_labor_hours: Decimal = Field(default=Decimal(0), ge=0)
     labor_recovery_rate: Decimal = Field(default=Decimal(0), ge=0)
     other_direct_cost: Decimal = Field(default=Decimal(0), ge=0)
+    minimum_service_charge: Decimal = Field(default=Decimal(0), ge=0)
+    rounding_method: str = Field(default="nearest_cent", pattern="^(nearest_cent|nearest_dollar|nearest_five_dollars)$")
     pricing_policy_reference: str | None = Field(default=None, max_length=160)
 
 

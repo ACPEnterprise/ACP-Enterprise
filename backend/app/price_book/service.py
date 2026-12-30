@@ -1937,6 +1937,8 @@ class PriceBookService:
                     "estimated_labor_hours": str(payload.estimated_labor_hours),
                     "labor_recovery_rate": str(payload.labor_recovery_rate),
                     "other_direct_cost": str(payload.other_direct_cost),
+                    "minimum_service_charge": str(payload.minimum_service_charge),
+                    "rounding_method": payload.rounding_method,
                     "pricing_policy_reference": payload.pricing_policy_reference,
                 }
                 pricing_matches_existing = (
@@ -1951,6 +1953,8 @@ class PriceBookService:
                             "estimated_labor_hours": "0",
                             "labor_recovery_rate": "0",
                             "other_direct_cost": "0",
+                            "minimum_service_charge": "0",
+                            "rounding_method": "nearest_cent",
                             "pricing_policy_reference": None,
                         }
                     )
@@ -2046,6 +2050,8 @@ class PriceBookService:
                     "estimated_labor_hours": str(payload.estimated_labor_hours),
                     "labor_recovery_rate": str(payload.labor_recovery_rate),
                     "other_direct_cost": str(payload.other_direct_cost),
+                    "minimum_service_charge": str(payload.minimum_service_charge),
+                    "rounding_method": payload.rounding_method,
                     "pricing_policy_reference": payload.pricing_policy_reference,
                 },
             }

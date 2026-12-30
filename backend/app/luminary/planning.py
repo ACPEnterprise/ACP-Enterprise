@@ -83,6 +83,9 @@ class PlanningAssessmentRequest(BaseModel):
     credit_card_repayment_percent: Decimal = Field(default=Decimal("18.5"), ge=0, le=100)
     labor_recovery_rate: Decimal | None = Field(default=None, ge=0)
     material_markup_percent: Decimal | None = Field(default=None, ge=0)
+    standard_diagnostic_fee: Decimal | None = Field(default=None, ge=0)
+    minimum_service_charge: Decimal | None = Field(default=None, ge=0)
+    rounding_method: str = Field(default="nearest_cent", max_length=40)
     debt_obligations: list[DebtObligationRequest] = Field(default_factory=list, max_length=50)
     effective_start: date | None = None
 
@@ -487,6 +490,16 @@ def calculate_assessment(
         if cash_break_even_base is not None
         else None
     )
+    selected_labor_recovery_annual = (
+        productive_hours * request.labor_recovery_rate
+        if request.labor_recovery_rate is not None
+        else None
+    )
+    selected_labor_recovery_surplus_or_shortfall = (
+        selected_labor_recovery_annual - labor_only_target
+        if selected_labor_recovery_annual is not None and labor_only_target is not None
+        else None
+    )
     optional_round = lambda value: _rounded(value) if value is not None else None
     result = {
         "revenue_annualized": optional_round(annualized_revenue),
@@ -509,6 +522,7 @@ def calculate_assessment(
         "cash_flow_break_even_recovery_per_productive_hour": optional_round(cash_hourly),
         "required_recovery_per_productive_hour": optional_round(target_hourly),
         "required_labor_only_recovery_per_productive_hour": optional_round(labor_only_hourly),
+        "recommended_labor_only_pricing_rate": optional_round(labor_only_hourly),
         "current_net_income_annualized": optional_round(current_net_income),
         "projected_net_income_at_planning_revenue": optional_round(
             projected_net_income_at_planning_revenue
@@ -525,6 +539,10 @@ def calculate_assessment(
         ),
         "projected_profit_at_current_billing_rate": optional_round(projected_profit_at_current_rate),
         "projected_cash_at_current_billing_rate": optional_round(projected_cash_at_current_rate),
+        "selected_labor_recovery_annual": optional_round(selected_labor_recovery_annual),
+        "selected_labor_recovery_surplus_or_shortfall": optional_round(
+            selected_labor_recovery_surplus_or_shortfall
+        ),
         "fixed_debt_service_annual": optional_round(debt["fixed_annual"]),
         "fixed_debt_service_monthly": optional_round(debt["fixed_monthly"]),
         "interest_and_financing_cost_annual": optional_round(debt["interest_annual"]),
@@ -532,6 +550,21 @@ def calculate_assessment(
         "financing_costs_removed_for_cash": optional_round(financing_costs_removed_for_cash),
         "credit_card_effective_deduction_percent": _rounded(debt["credit_card_effective_percent"]),
         "total_revenue_based_deduction_percent": _rounded(debt["total_revenue_deduction_percent"]),
+        "pricing_policy": {
+            "current_billing_rate": optional_round(request.current_billing_rate),
+            "operating_break_even_rate": optional_round(break_even_hourly),
+            "economic_break_even_rate": optional_round(economic_hourly),
+            "target_profitability_rate": optional_round(target_hourly),
+            "cash_flow_break_even_rate": optional_round(cash_hourly),
+            "recommended_labor_only_rate": optional_round(labor_only_hourly),
+            "selected_labor_rate": optional_round(request.labor_recovery_rate),
+            "material_markup_percent": optional_round(request.material_markup_percent),
+            "standard_diagnostic_fee": optional_round(request.standard_diagnostic_fee),
+            "minimum_service_charge": optional_round(request.minimum_service_charge),
+            "rounding_method": request.rounding_method,
+            "material_costs_recovered_separately": True,
+            "explanation": "Labor-only pricing recovers non-material costs and approved owner objectives; material selling price is calculated separately from material cost and markup.",
+        },
         "material_cogs_annualized": optional_round(annual["material_cogs"]),
         "direct_labor_annualized": optional_round(annual["direct_labor_costs"]),
         "employer_burden_annualized": optional_round(annual["employer_burden"]),
@@ -597,6 +630,12 @@ def calculate_assessment(
         "required_recovery_per_productive_hour": [
             "Required annual revenue divided by technicians × paid annual hours × planning efficiency.",
         ],
+        "pricing_policy": [
+            "The labor-only recommendation subtracts annualized material COGS before dividing operating cost, owner compensation, and desired profit requirements by productive hours.",
+            "Materials are recovered separately as material cost plus the approved markup, so material cost is not double-counted in the labor rate.",
+            f"Selected labor rate: {optional_round(request.labor_recovery_rate) or 'not selected'}; the owner may approve a lower rate after reviewing the projected consequences.",
+            f"At the selected rate, annual labor-only recovery is {optional_round(selected_labor_recovery_annual) or 'not available'}, compared with the required labor-only target of {optional_round(labor_only_target) or 'not available'}; the difference is {optional_round(selected_labor_recovery_surplus_or_shortfall) or 'not available'} before separately recovered material revenue.",
+        ],
         "projected_cash_surplus_annual": [
             "Owner planning revenue × (1 − revenue-based cash deduction rate) minus cash-flow break-even base costs.",
             "This is a planning projection, not a bank-balance or collected-cash assertion.",
@@ -622,6 +661,9 @@ def calculate_assessment(
                 "credit_card_repayment_percent": request.credit_card_repayment_percent,
                 "labor_recovery_rate": request.labor_recovery_rate,
                 "material_markup_percent": request.material_markup_percent,
+                "standard_diagnostic_fee": request.standard_diagnostic_fee,
+                "minimum_service_charge": request.minimum_service_charge,
+                "rounding_method": request.rounding_method,
                 "debt_obligations": [
                     _serialized_obligation(item) for item in request.debt_obligations
                 ],

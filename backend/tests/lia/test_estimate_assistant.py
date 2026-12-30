@@ -66,3 +66,47 @@ async def test_unknown_work_is_pending_and_never_zero_priced(monkeypatch):
     assert result.lines[0].pricing_status == "PENDING_PRICING"
     assert result.lines[0].material_cost_total is None
     assert result.lines[0].missing_inputs
+
+
+@pytest.mark.asyncio
+async def test_approved_luminary_policy_prices_lia_lines(monkeypatch):
+    branch_id = uuid4()
+    monkeypatch.setattr(
+        "app.lia.estimating.price_book_service.catalog",
+        AsyncMock(return_value=SimpleNamespace(service_items=())),
+    )
+    monkeypatch.setattr(
+        "app.lia.estimating.current_assessment",
+        AsyncMock(
+            return_value={
+                "status": "approved",
+                "assessment_id": str(uuid4()),
+                "inputs": {
+                    "labor_recovery_rate": "333",
+                    "material_markup_percent": "50",
+                    "standard_diagnostic_fee": "89",
+                    "minimum_service_charge": None,
+                    "rounding_method": "nearest_cent",
+                },
+            }
+        ),
+    )
+
+    result = await build_estimate_assistance(
+        AsyncMock(),
+        context=_context(branch_id),
+        request=EstimateAssistantRequest(
+            branch_id=branch_id,
+            job_description=(
+                "Diagnose and rebuild an electric water heater with two new elements "
+                "and an anode rod. Material cost is $130. Repair labor is two hours, plus the diagnostic."
+            ),
+        ),
+    )
+
+    assert [line.pricing_status for line in result.lines] == ["READY", "READY"]
+    assert result.lines[0].recommended_selling_price == Decimal("89.00")
+    assert result.lines[1].recommended_selling_price == Decimal("861.00")
+    assert result.lines[1].material_selling_price == Decimal("195.00")
+    assert result.lines[1].labor_recovery == Decimal("666.00")
+    assert "approved company pricing policy" in result.interpretation

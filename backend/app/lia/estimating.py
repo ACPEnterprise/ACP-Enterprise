@@ -1,14 +1,16 @@
 from __future__ import annotations
 
 import re
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Literal
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.luminary.planning import current_assessment
 from app.platform.permissions.authorization import AuthorizationContext
+from app.price_book.pricing import PricingCalculationRequest, calculate_pricing
 from app.price_book.service import price_book_service
 
 
@@ -33,6 +35,15 @@ class EstimateAssistantLine(BaseModel):
     missing_inputs: tuple[str, ...] = ()
     pricing_status: Literal["READY", "PENDING_PRICING"]
     matched_price_book_item_id: UUID | None = None
+    recommended_selling_price: Decimal | None = Field(default=None, ge=0)
+    material_selling_price: Decimal | None = Field(default=None, ge=0)
+    labor_recovery: Decimal | None = Field(default=None, ge=0)
+    pricing_policy_reference: str | None = None
+    pricing_explanation: str | None = None
+    material_markup_percent: Decimal | None = Field(default=None, ge=0)
+    labor_recovery_rate: Decimal | None = Field(default=None, ge=0)
+    minimum_service_charge: Decimal | None = Field(default=None, ge=0)
+    rounding_method: str | None = None
 
 
 class EstimateAssistantResponse(BaseModel):
@@ -43,6 +54,7 @@ class EstimateAssistantResponse(BaseModel):
     lines: tuple[EstimateAssistantLine, ...]
     questions: tuple[str, ...]
     matched_price_book_items: tuple[dict[str, str], ...]
+    pricing_policy: dict[str, str | None] | None = None
     provider: str = "deterministic_estimate_assistant"
     limitations: tuple[str, ...]
 
@@ -55,6 +67,44 @@ _HOURS = re.compile(
     r"(?:labor|repair labor|estimated labor)\D*(\d+(?:\.\d+)?|one|two|three|four|five)\s*hours?",
     re.IGNORECASE,
 )
+
+
+def _decimal(value: object) -> Decimal | None:
+    if value is None or value == "":
+        return None
+    try:
+        return Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        return None
+
+
+async def _approved_pricing_policy(
+    session: AsyncSession, context: AuthorizationContext
+) -> tuple[str, dict[str, str | None]] | None:
+    try:
+        assessment = await current_assessment(session, context)
+    except (AttributeError, TypeError, ValueError):
+        # Estimating remains usable as a governed scope assistant when the
+        # optional Luminary policy read is unavailable; it must then ask for
+        # policy rather than inventing a price.
+        return None
+    if assessment.get("status") == "approved":
+        policy_id = assessment.get("assessment_id")
+        inputs = assessment.get("inputs")
+    else:
+        approved = assessment.get("approved_policy")
+        policy_id = approved.get("assessment_id") if isinstance(approved, dict) else None
+        inputs = approved.get("inputs") if isinstance(approved, dict) else None
+    if not policy_id or not isinstance(inputs, dict):
+        return None
+    policy = {
+        "labor_recovery_rate": str(inputs.get("labor_recovery_rate")) if inputs.get("labor_recovery_rate") is not None else None,
+        "material_markup_percent": str(inputs.get("material_markup_percent")) if inputs.get("material_markup_percent") is not None else None,
+        "standard_diagnostic_fee": str(inputs.get("standard_diagnostic_fee")) if inputs.get("standard_diagnostic_fee") is not None else None,
+        "minimum_service_charge": str(inputs.get("minimum_service_charge")) if inputs.get("minimum_service_charge") is not None else None,
+        "rounding_method": str(inputs.get("rounding_method") or "nearest_cent"),
+    }
+    return str(policy_id), policy
 
 
 def _amount(match: re.Match[str] | None) -> Decimal | None:
@@ -208,12 +258,93 @@ async def build_estimate_assistance(
             )
             for index, line in enumerate(lines)
         ]
+    policy_record = await _approved_pricing_policy(session, context)
+    policy_reference = policy_record[0] if policy_record else None
+    policy = policy_record[1] if policy_record else None
+    priced_lines: list[EstimateAssistantLine] = []
+    for line in lines:
+        missing = list(line.missing_inputs)
+        recommended: Decimal | None = None
+        material_selling: Decimal | None = None
+        labor_recovery: Decimal | None = None
+        explanation: str | None = None
+        title_is_diagnostic = "diagnostic" in line.title.lower()
+        if policy is None:
+            if "Approved material markup and labor recovery rate" not in missing:
+                missing.append("An approved company pricing policy")
+        elif title_is_diagnostic and policy.get("standard_diagnostic_fee") is not None:
+            missing = [
+                item for item in missing
+                if "diagnostic fee" not in item.lower() and "diagnostic time" not in item.lower()
+            ]
+            recommended = _decimal(policy["standard_diagnostic_fee"])
+            explanation = "Applied the approved company diagnostic fee."
+        elif line.material_cost_total is not None or line.estimated_labor_hours is not None:
+            markup = _decimal(policy.get("material_markup_percent"))
+            rate = _decimal(policy.get("labor_recovery_rate"))
+            missing = [
+                item for item in missing
+                if "approved material markup" not in item.lower()
+                and "labor recovery rate" not in item.lower()
+            ]
+            if line.material_cost_total is not None and markup is None:
+                missing.append("An approved material markup")
+            if line.estimated_labor_hours is not None and rate is None:
+                missing.append("An approved labor recovery rate")
+            if not missing:
+                calculation = calculate_pricing(
+                    PricingCalculationRequest(
+                        pricing_method="calculate",
+                        material_cost_total=line.material_cost_total,
+                        material_markup_percent=markup,
+                        estimated_labor_hours=line.estimated_labor_hours,
+                        labor_recovery_rate=rate,
+                        minimum_service_charge=_decimal(policy.get("minimum_service_charge")),
+                        rounding_method=str(policy.get("rounding_method") or "nearest_cent"),
+                    )
+                )
+                recommended = calculation.recommended_selling_price
+                material_selling = calculation.material_selling_price
+                labor_recovery = calculation.labor_recovery
+                explanation = "Applied the approved company labor rate, material markup, minimum service charge, and rounding method."
+        missing = list(dict.fromkeys(missing))
+        priced_lines.append(
+            line.model_copy(
+                update={
+                    "missing_inputs": tuple(missing),
+                    "pricing_status": "READY" if recommended is not None and not missing else "PENDING_PRICING",
+                    "recommended_selling_price": recommended,
+                    "material_selling_price": material_selling,
+                    "labor_recovery": labor_recovery,
+                    "pricing_policy_reference": policy_reference,
+                    "pricing_explanation": explanation,
+                    "material_markup_percent": _decimal(policy.get("material_markup_percent")) if policy else None,
+                    "labor_recovery_rate": _decimal(policy.get("labor_recovery_rate")) if policy else None,
+                    "minimum_service_charge": _decimal(policy.get("minimum_service_charge")) if policy else None,
+                    "rounding_method": policy.get("rounding_method") if policy else None,
+                }
+            )
+        )
+    lines = priced_lines
+    if policy is not None:
+        questions = [
+            question for question in questions
+            if "approved material markup" not in question.lower()
+            and "approved diagnostic fee" not in question.lower()
+        ]
+        if any(line.pricing_status == "PENDING_PRICING" for line in lines):
+            questions.append("Provide the remaining cost or labor detail shown on the affected service.")
     return EstimateAssistantResponse(
         conversation_id=request.conversation_id or uuid4(),
-        interpretation="I organized the requested work into reviewable estimate services. Prices remain pending until verified costs and approved pricing inputs are supplied.",
+        interpretation=(
+            "I organized the requested work, applied the active approved company pricing policy, and prepared reviewable priced services."
+            if policy is not None
+            else "I organized the requested work into reviewable estimate services. Prices remain pending until verified costs and an approved company pricing policy are supplied."
+        ),
         lines=tuple(lines),
         questions=tuple(dict.fromkeys(questions)),
         matched_price_book_items=matched,
+        pricing_policy=policy,
         limitations=(
             "This is deterministic estimate assistance; no generative provider was used.",
             "Missing costs and policies are shown as questions and are never converted to zero prices.",

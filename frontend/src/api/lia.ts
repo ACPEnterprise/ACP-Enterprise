@@ -73,11 +73,21 @@ export async function askEstimateLia(input: {
     missing_inputs: string[];
     pricing_status: "READY" | "PENDING_PRICING";
     matched_price_book_item_id: string | null;
+    recommended_selling_price: string | null;
+    material_selling_price: string | null;
+    labor_recovery: string | null;
+    pricing_policy_reference: string | null;
+    pricing_explanation: string | null;
+    material_markup_percent: string | null;
+    labor_recovery_rate: string | null;
+    minimum_service_charge: string | null;
+    rounding_method: string | null;
   }>;
   questions: string[];
   matched_price_book_items: Array<{ id: string; name: string; description: string }>;
   provider: string;
   limitations: string[];
+  pricing_policy: Record<string, string | null> | null;
 }> {
   return (await apiClient.post("/api/v1/lia/estimate", input)).data;
 }

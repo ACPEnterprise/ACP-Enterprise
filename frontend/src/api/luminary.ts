@@ -549,6 +549,9 @@ export interface LuminaryPlanningRequest {
   credit_card_repayment_percent: string;
   labor_recovery_rate?: string | null;
   material_markup_percent?: string | null;
+  standard_diagnostic_fee?: string | null;
+  minimum_service_charge?: string | null;
+  rounding_method?: string;
   debt_obligations: Array<{
     lender: string;
     loan_type: string;
