@@ -158,7 +158,11 @@ async def build_estimate_assistance(
     lower = text.lower()
     material_cost = _amount(_MONEY.search(text))
     labor_hours = _amount(_HOURS.search(text))
-    requested_material_key = (_MATERIAL_KEY.search(text).group(1) if _MATERIAL_KEY.search(text) else None)
+    requested_material_key = (
+        _MATERIAL_KEY.search(text).group(1).rstrip(".,;:")
+        if _MATERIAL_KEY.search(text)
+        else None
+    )
     lines: list[EstimateAssistantLine] = []
     questions: list[str] = []
 
