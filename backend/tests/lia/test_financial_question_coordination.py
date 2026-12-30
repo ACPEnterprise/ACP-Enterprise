@@ -85,6 +85,12 @@ async def test_financial_question_uses_luminary_revenue_and_ar_evidence(monkeypa
     assert expenses.answer.index("Large expense") < expenses.answer.index("Medium expense")
     assert expenses.answer.index("Medium expense") < expenses.answer.index("Small expense")
 
+    collections = await service.ask(
+        AsyncMock(), context=_context(), request=LiaRequest(question="How much cash did we actually collect?")
+    )
+    assert collections.classification is TruthClassification.DERIVED
+    assert "Collected-cash history is not independently available" in collections.answer
+
 
 @pytest.mark.asyncio
 async def test_financial_question_does_not_read_luminary_without_permission(monkeypatch):

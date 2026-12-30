@@ -1138,7 +1138,7 @@ class LiaService:
         """
         question = request.question.casefold()
         terms = (
-            "revenue", "collection", "receivable", "owed", "expense", "payroll",
+            "revenue", "collection", "collect", "cash received", "receivable", "owed", "expense", "payroll",
             "profitable", "profit", "debt", "loan", "break-even", "break even",
             "cash flow", "cashflow", "financial", "money", "cost", "outstanding",
         )
@@ -1204,7 +1204,7 @@ class LiaService:
                 limitations.extend(str(item) for item in ar.get("limitations", ()) if isinstance(item, str))
             else:
                 lines.append("Outstanding receivables are not available in the active financial evidence; no zero balance was assumed.")
-        elif "collection" in question or "cash received" in question or "paid us" in question:
+        elif "collection" in question or "collect" in question or "cash received" in question or "cash" in question or "paid us" in question:
             lines.append("Collected-cash history is not independently available in the active archive. Invoiced revenue and cash collections were not treated as interchangeable.")
             limitations.append("Payment and deposit evidence is required for a collected-cash answer.")
         elif "monthly" in question and "revenue" in question:
