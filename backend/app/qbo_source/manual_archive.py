@@ -298,6 +298,134 @@ def project_manual_profit_and_loss(
     }
 
 
+def project_manual_revenue_trace(*, root: Path) -> dict[str, object]:
+    """Return a read-only explanation of the revenue sources used for planning.
+
+    The P&L total is the accounting control value used by Luminary.  The
+    invoice-list total is an independent cross-check and is intentionally not
+    added to the P&L; doing so would double count source evidence.
+    """
+    root = root.expanduser().resolve()
+    manifest = _read_json(root / "custody-manifest.json")
+    files = manifest.get("files", [])
+    if not isinstance(files, list):
+        raise QboEvidenceProjectionError("manual_archive_file_inventory_invalid")
+    _verify_inventory(root, files)
+    report = project_manual_profit_and_loss(
+        root=root,
+        start_date="2026-01-01",
+        end_date="2026-11-19",
+        basis="accrual",
+    )
+    report_rows = report.get("rows", [])
+    income_accounts: list[dict[str, str]] = []
+    in_income = False
+    recorded_total: Decimal | None = None
+    if isinstance(report_rows, list):
+        for item in report_rows:
+            if not isinstance(item, Mapping):
+                continue
+            values = item.get("values")
+            if not isinstance(values, list) or not values:
+                continue
+            account = str(values[0] or "").strip()
+            amount_text = str(values[1] or "") if len(values) > 1 else ""
+            if account == "Income":
+                in_income = True
+                continue
+            if account == "Total Income":
+                recorded_total = _decimal(amount_text)
+                break
+            if in_income and account:
+                amount = _decimal(amount_text)
+                if amount is not None:
+                    income_accounts.append(
+                        {"account": account, "amount": format(amount, "f")}
+                    )
+
+    invoice_rows = _data_rows(
+        root / "raw" / "All County Plumbing and Leak_Invoice List by Date.xlsx",
+        header_contains="Transaction type",
+    )
+    invoice_total = Decimal(0)
+    invoice_count = 0
+    invoice_dates: list[str] = []
+    for row in invoice_rows:
+        if row.get("Transaction type") != "Invoice":
+            continue
+        transaction_date = _date(row.get("Date"))
+        if not transaction_date or not transaction_date.startswith("2026-"):
+            continue
+        amount = _decimal(row.get("Amount"))
+        if amount is None:
+            continue
+        invoice_total += amount
+        invoice_count += 1
+        invoice_dates.append(transaction_date)
+    invoice_cutoff = max(invoice_dates) if invoice_dates else None
+    return {
+        "contract_version": "qbo-source-backed-revenue-trace/v1",
+        "source_file": "raw/All County Plumbing and Leak_Profit and Loss.xlsx",
+        "source_digest": report.get("source_digest"),
+        "report_name": "Profit and Loss",
+        "reporting_period": {
+            "start": report.get("start_date"),
+            "end": report.get("end_date"),
+        },
+        "accounting_basis": report.get("accounting_basis"),
+        "original_recorded_revenue": (
+            format(recorded_total, "f") if recorded_total is not None else None
+        ),
+        "included_revenue_accounts": income_accounts,
+        "excluded_non_revenue_sections": [
+            "Cost of Goods Sold",
+            "Expenses",
+            "Other Expenses",
+        ],
+        "annualization": {
+            "formula": "recorded P&L revenue × 365 / inclusive report days",
+            "inclusive_report_days": 323,
+            "factor": "1.1300",
+            "result": (
+                format(
+                    (recorded_total * Decimal(365) / Decimal(323)).quantize(
+                        Decimal("0.01")
+                    ),
+                    "f",
+                )
+                if recorded_total is not None
+                else None
+            ),
+        },
+        "treatment": {
+            "discounts_and_returns": "Included as negative income rows in Total Income.",
+            "transfers": "Not included in the P&L Income section.",
+            "loan_proceeds": "Not included in the P&L Income section.",
+            "duplicate_periods": "One P&L report is used; no periods are combined.",
+            "invoice_cross_check": "Displayed separately and not added to the P&L total.",
+        },
+        "calendar_year_2026_available_records": {
+            "status": (
+                "partial_through_source_cutoff"
+                if invoice_cutoff and invoice_cutoff < "2026-12-31"
+                else "complete"
+            ),
+            "source_file": "raw/All County Plumbing and Leak_Invoice List by Date.xlsx",
+            "invoice_count": invoice_count,
+            "invoice_total": format(invoice_total, "f"),
+            "first_invoice_date": min(invoice_dates) if invoice_dates else None,
+            "last_invoice_date": invoice_cutoff,
+            "missing_period_after": invoice_cutoff,
+            "note": "Invoice totals are a cross-check, not an accounting replacement for the P&L.",
+        },
+        "limitations": [
+            "The sealed archive ends on 2026-11-19; a complete January 1–December 31 calendar-year total is unavailable.",
+            "The invoice list and P&L have different source semantics and must not be summed together.",
+            "The report is source-backed historical evidence, not an ACP ledger posting.",
+        ],
+    }
+
+
 def project_manual_debt_obligations(*, root: Path) -> dict[str, object]:
     """Project debt-like account balances for planning; terms remain unavailable."""
     root = root.expanduser().resolve()
@@ -674,6 +802,18 @@ def _amount(value: object) -> dict[str, object]:
     except (InvalidOperation, ValueError):
         return {"amount": None, "currency": "USD", "state": "unavailable"}
     return {"amount": format(amount, "f"), "currency": "USD", "state": "available"}
+
+
+def _decimal(value: object) -> Decimal | None:
+    if value is None or value == "":
+        return None
+    text = str(value).strip().replace(",", "").replace("$", "")
+    if text.startswith("(") and text.endswith(")"):
+        text = "-" + text[1:-1]
+    try:
+        return Decimal(text)
+    except (InvalidOperation, ValueError):
+        return None
 
 
 def _date(value: str | None) -> str | None:

@@ -29,6 +29,7 @@ from app.qbo_source.manual_archive import (
     manual_archive_authorized_for_company,
     project_manual_debt_obligations,
     project_manual_profit_and_loss,
+    project_manual_revenue_trace,
 )
 
 MONEY_QUANT = Decimal("0.01")
@@ -73,7 +74,8 @@ class PlanningAssessmentRequest(BaseModel):
     desired_annual_owner_compensation: Decimal = Field(default=Decimal(0), ge=0)
     desired_annual_net_profit: Decimal = Field(default=Decimal(0), ge=0)
     desired_annual_cash_surplus: Decimal = Field(default=Decimal(0), ge=0)
-    technician_count: Decimal = Field(default=Decimal(1), gt=0)
+    planning_revenue_annual: Decimal = Field(default=Decimal(1100000), ge=0)
+    technician_count: Decimal = Field(default=Decimal(3), gt=0)
     paid_hours_per_technician: Decimal = Field(default=Decimal(2080), gt=0)
     efficiency_percent: Decimal = Field(default=Decimal(70), ge=30, le=90)
     current_billing_rate: Decimal = Field(default=Decimal(225), ge=0)
@@ -244,6 +246,26 @@ def _source_debt_obligations(
         return None
 
 
+def _source_revenue_trace(
+    *, company_id: UUID | None = None, company_code: str | None = None
+) -> dict[str, Any] | None:
+    root_value = settings.qbo_manual_archive_root
+    if not root_value:
+        return None
+    if company_id is not None and not manual_archive_authorized_for_company(
+        company_id=company_id,
+        company_code=company_code,
+        manual_archive_root=root_value,
+        production_company_id=settings.qbo_production_acp_company_id,
+        manual_archive_company_code=settings.qbo_manual_archive_company_code,
+    ):
+        return None
+    try:
+        return project_manual_revenue_trace(root=Path(root_value))
+    except (OSError, QboEvidenceProjectionError, ValueError):
+        return None
+
+
 def source_candidate(
     *, company_id: UUID | None = None, company_code: str | None = None
 ) -> dict[str, Any]:
@@ -255,6 +277,10 @@ def source_candidate(
             "message": "No protected QuickBooks P&L archive is mounted in this runtime.",
         }
     debt_evidence = _source_debt_obligations(
+        company_id=company_id,
+        company_code=company_code,
+    )
+    revenue_trace = _source_revenue_trace(
         company_id=company_id,
         company_code=company_code,
     )
@@ -270,6 +296,7 @@ def source_candidate(
         "reconciled_to_acp_accounting": bool(report["accepted_as_acp_accounting"]),
         "values": {key: _rounded(value) for key, value in values.items()},
         "debt_evidence": debt_evidence,
+        "revenue_trace": revenue_trace,
     }
 
 
@@ -431,6 +458,7 @@ def calculate_assessment(
     )
     labor_only_hourly = labor_only_target / productive_hours if labor_only_target is not None and productive_hours else None
     annualized_revenue = annual["revenue"]
+    planning_revenue = request.planning_revenue_annual
     current_net_income = (
         annualized_revenue - annual_costs - annual["other_expenses"]
         if annualized_revenue is not None
@@ -438,9 +466,16 @@ def calculate_assessment(
         and annual["other_expenses"] is not None
         else None
     )
+    projected_net_income_at_planning_revenue = (
+        planning_revenue - annual_costs - annual["other_expenses"]
+        if planning_revenue is not None
+        and annual_costs is not None
+        and annual["other_expenses"] is not None
+        else None
+    )
     projected_cash_surplus = (
-        annualized_revenue * (Decimal(1) - revenue_deduction_rate) - cash_break_even_base
-        if annualized_revenue is not None and cash_break_even_base is not None
+        planning_revenue * (Decimal(1) - revenue_deduction_rate) - cash_break_even_base
+        if planning_revenue is not None and cash_break_even_base is not None
         else None
     )
     capacity_revenue = productive_hours * request.current_billing_rate
@@ -475,8 +510,19 @@ def calculate_assessment(
         "required_recovery_per_productive_hour": optional_round(target_hourly),
         "required_labor_only_recovery_per_productive_hour": optional_round(labor_only_hourly),
         "current_net_income_annualized": optional_round(current_net_income),
+        "projected_net_income_at_planning_revenue": optional_round(
+            projected_net_income_at_planning_revenue
+        ),
         "projected_cash_surplus_annual": optional_round(projected_cash_surplus),
         "projected_revenue_at_current_billing_rate": optional_round(capacity_revenue),
+        "planning_revenue_annual": optional_round(planning_revenue),
+        "source_revenue_period_total": optional_round(defaults["revenue"]),
+        "source_revenue_annualized": optional_round(annualized_revenue),
+        "revenue_variance_planning_to_source_annualized": optional_round(
+            planning_revenue - annualized_revenue
+            if planning_revenue is not None and annualized_revenue is not None
+            else None
+        ),
         "projected_profit_at_current_billing_rate": optional_round(projected_profit_at_current_rate),
         "projected_cash_at_current_billing_rate": optional_round(projected_cash_at_current_rate),
         "fixed_debt_service_annual": optional_round(debt["fixed_annual"]),
@@ -512,6 +558,50 @@ def calculate_assessment(
             }
         )
     source_label = "the protected QuickBooks P&L export" if source.get("available") else "no connected source report"
+    source_period = source.get("period") or {}
+    source_days = days
+    calculation_explanations = {
+        "revenue_annualized": [
+            f"QuickBooks P&L Total Income for {source_period.get('start', start.isoformat())} through {source_period.get('end', end.isoformat())}: {optional_round(defaults['revenue']) or 'not available'}.",
+            f"Annualized as reported revenue × 365 ÷ {source_days} inclusive days = {optional_round(annualized_revenue) or 'not available'}.",
+            "Discounts given and Returns & Allowances remain in the P&L total as negative income; no other report period is combined.",
+        ],
+        "planning_revenue_annual": [
+            f"Owner planning revenue: {optional_round(planning_revenue) or 'not available'}.",
+            "This editable planning input does not alter the archived QuickBooks report or prior assessments.",
+        ],
+        "operating_cost_annualized": [
+            "Annualized Total Cost of Goods Sold plus Total Expenses from the same QuickBooks P&L period.",
+            "Component rows are displayed for context but are not added again to the control total.",
+        ],
+        "material_cogs_annualized": [
+            "Supplies & Material - COGS from the QuickBooks P&L, annualized using the same report-day factor.",
+        ],
+        "direct_labor_annualized": [
+            "Wages plus Salaries and wages from the QuickBooks P&L, annualized using the same report-day factor.",
+        ],
+        "employer_burden_annualized": [
+            "Taxes from the QuickBooks P&L, shown separately from direct wages and annualized using the same factor.",
+        ],
+        "break_even_revenue_annual": [
+            "Annualized Total Cost of Goods Sold plus Annualized Total Expenses.",
+            "This is operating break-even before owner compensation, desired profit, or cash debt service.",
+        ],
+        "economic_break_even_revenue_annual": [
+            "Operating break-even plus the owner-approved desired annual compensation.",
+        ],
+        "cash_flow_break_even_revenue_annual": [
+            "Cash operating costs plus owner compensation and confirmed fixed debt service, divided by 1 minus revenue-based cash deductions.",
+            "Unconfirmed debt terms do not become zero and are not silently removed from the model.",
+        ],
+        "required_recovery_per_productive_hour": [
+            "Required annual revenue divided by technicians × paid annual hours × planning efficiency.",
+        ],
+        "projected_cash_surplus_annual": [
+            "Owner planning revenue × (1 − revenue-based cash deduction rate) minus cash-flow break-even base costs.",
+            "This is a planning projection, not a bank-balance or collected-cash assertion.",
+        ],
+    }
     return {
         "results": result,
         "sensitivity": sensitivity,
@@ -542,6 +632,7 @@ def calculate_assessment(
             "classification": "SOURCE_BACKED_PRELIMINARY" if complete_source else "PARTIAL_SOURCE_PLANNING",
             "explanation": f"Annualized {source_label}; this is planning evidence, not an ACP accounting posting.",
         },
+        "calculation_explanations": calculation_explanations,
         "recommendations": [
             "Review the owner compensation and net profit objectives before approving a pricing policy.",
             "Separate field labor from office payroll and confirm technician capacity to improve the hourly recovery result.",
@@ -560,7 +651,8 @@ def calculate_assessment(
         "missing_owner_inputs": [
             "Desired annual owner compensation",
             "Desired annual net profit after owner compensation",
-            "Technician count and paid annual hours if the planning defaults do not fit the current workforce",
+            "Confirm the owner planning revenue, currently prefilled at $1,100,000, if a different planning basis is intended",
+            "Confirm technician count and paid annual hours if the current three revenue-producing technicians differ",
         ],
     }
 

@@ -64,6 +64,42 @@ def test_missing_source_is_not_reported_as_zero(monkeypatch) -> None:
     assert result["results"]["current_net_income_annualized"] is None
 
 
+def test_owner_planning_revenue_is_separate_from_source_annualization(monkeypatch) -> None:
+    monkeypatch.setattr(
+        planning,
+        "_source_rows",
+        lambda **_: (
+            {
+                "Total Income": Decimal("1355042.82"),
+                "Total COGS": Decimal("268755.76"),
+                "Total Expenses": Decimal("684651.35"),
+            },
+            _report(),
+        ),
+    )
+    monkeypatch.setattr(planning, "_source_revenue_trace", lambda **_: None)
+
+    result = planning.calculate_assessment(
+        planning.PlanningAssessmentRequest(
+            planning_revenue_annual=Decimal("1100000"),
+            technician_count=Decimal("3"),
+        )
+    )
+
+    assert result["results"]["source_revenue_period_total"] == "1355042.82"
+    assert result["results"]["source_revenue_annualized"] == "1531240.34"
+    assert result["results"]["planning_revenue_annual"] == "1100000.00"
+    assert result["results"]["revenue_variance_planning_to_source_annualized"] == "-431240.34"
+    assert "QuickBooks P&L Total Income" in result["calculation_explanations"]["revenue_annualized"][0]
+
+
+def test_default_planning_context_uses_owner_confirmed_workforce() -> None:
+    request = planning.PlanningAssessmentRequest()
+
+    assert request.planning_revenue_annual == Decimal("1100000")
+    assert request.technician_count == Decimal("3")
+
+
 def test_partial_source_control_totals_remain_conditional(monkeypatch) -> None:
     monkeypatch.setattr(
         planning,

@@ -252,7 +252,8 @@ function PlanningDashboard({ canRead, canAnalyze }: { canRead: boolean; canAnaly
     desired_annual_owner_compensation: "0",
     desired_annual_net_profit: "0",
     desired_annual_cash_surplus: "0",
-    technician_count: "1",
+    planning_revenue_annual: "1100000",
+    technician_count: "3",
     paid_hours_per_technician: "2080",
     efficiency_percent: "70",
     current_billing_rate: "225",
@@ -263,6 +264,7 @@ function PlanningDashboard({ canRead, canAnalyze }: { canRead: boolean; canAnaly
     debt_obligations: [],
   });
   const [assessment, setAssessment] = useState<LuminaryPlanningAssessment | null>(null);
+  const navigate = useNavigate();
   useEffect(() => {
     if (!planning.data || assessment) return;
     // The query is external state; initialize the editable form once it arrives.
@@ -274,6 +276,7 @@ function PlanningDashboard({ canRead, canAnalyze }: { canRead: boolean; canAnaly
       desired_annual_owner_compensation: inputs.desired_annual_owner_compensation ?? current.desired_annual_owner_compensation,
       desired_annual_net_profit: inputs.desired_annual_net_profit ?? current.desired_annual_net_profit,
       desired_annual_cash_surplus: inputs.desired_annual_cash_surplus ?? current.desired_annual_cash_surplus,
+      planning_revenue_annual: inputs.planning_revenue_annual ?? current.planning_revenue_annual,
       technician_count: inputs.technician_count ?? current.technician_count,
       paid_hours_per_technician: inputs.paid_hours_per_technician ?? current.paid_hours_per_technician,
       efficiency_percent: inputs.efficiency_percent ?? current.efficiency_percent,
@@ -336,6 +339,14 @@ function PlanningDashboard({ canRead, canAnalyze }: { canRead: boolean; canAnaly
   if (planning.isPending && !current) return <Spinner label="Preparing the financial assessment" />;
   if (!current) return <Alert variant="warning">The financial assessment could not be prepared.</Alert>;
   const results = current.results;
+  const explanationFor = (key: string) => current.calculation_explanations?.[key] ?? [];
+  const askAboutAssessment = () => {
+    const params = new URLSearchParams({ contextDomain: "luminary" });
+    if (results.revenue_annualized) params.append("contextMetric", `source_annualized_revenue:${results.revenue_annualized}:USD`);
+    if (results.planning_revenue_annual) params.append("contextMetric", `planning_revenue:${results.planning_revenue_annual}:USD`);
+    if (results.source_revenue_period_total) params.append("contextMetric", `source_period_revenue:${results.source_revenue_period_total}:USD`);
+    navigate(`/lia?${params.toString()}`);
+  };
   return (
     <Card className="primary-work-panel">
       <CardHeader>
@@ -346,31 +357,41 @@ function PlanningDashboard({ canRead, canAnalyze }: { canRead: boolean; canAnaly
               Best available planning view first. QuickBooks evidence is annualized for planning; owner decisions remain separate from accounting records.
             </CardDescription>
           </div>
+          <Button type="button" variant="secondary" onClick={askAboutAssessment}>Ask LIA about this assessment</Button>
           <BadgeLike value={current.status === "approved" ? "Approved planning inputs" : "Preliminary planning view"} />
         </div>
       </CardHeader>
       <CardContent className="space-y-5">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {[
-            ["Annual revenue", results.revenue_annualized],
-            ["Annual operating cost", results.operating_cost_annualized],
-            ["Operating break-even", results.break_even_revenue_annual],
-            ["Economic break-even", results.economic_break_even_revenue_annual],
-            ["Cash-flow break-even", results.cash_flow_break_even_revenue_annual],
-            ["Required cash revenue", results.required_cash_revenue_annual],
-            ["Recovery per productive hour", results.required_recovery_per_productive_hour],
-            ["Material cost", results.material_cogs_annualized],
-            ["Labor cost", results.direct_labor_annualized],
-            ["Employer burden", results.employer_burden_annualized],
-            ["Projected cash surplus", results.projected_cash_surplus_annual],
-          ].map(([label, value]) => (
-            <div className="rounded-lg bg-surface-muted p-3" key={label}>
-              <p className="text-xs font-semibold uppercase tracking-wide text-content-muted">{label}</p>
-              <p className="mt-1 text-xl font-semibold">{planningMoney(value)}</p>
-            </div>
+            ["revenue_annualized", "Annualized source revenue", results.revenue_annualized],
+            ["planning_revenue_annual", "Planning revenue", results.planning_revenue_annual],
+            ["operating_cost_annualized", "Annual operating cost", results.operating_cost_annualized],
+            ["break_even_revenue_annual", "Operating break-even", results.break_even_revenue_annual],
+            ["economic_break_even_revenue_annual", "Economic break-even", results.economic_break_even_revenue_annual],
+            ["cash_flow_break_even_revenue_annual", "Cash-flow break-even", results.cash_flow_break_even_revenue_annual],
+            ["required_recovery_per_productive_hour", "Recovery per productive hour", results.required_recovery_per_productive_hour],
+            ["material_cogs_annualized", "Material cost", results.material_cogs_annualized],
+            ["direct_labor_annualized", "Labor cost", results.direct_labor_annualized],
+            ["employer_burden_annualized", "Employer burden", results.employer_burden_annualized],
+            ["projected_cash_surplus_annual", "Projected cash surplus", results.projected_cash_surplus_annual],
+          ].map(([key, label, value]) => (
+            <details className="rounded-lg bg-surface-muted p-3" key={key}>
+              <summary className="cursor-pointer list-none">
+                <p className="text-xs font-semibold uppercase tracking-wide text-content-muted">{label}</p>
+                <p className="mt-1 text-xl font-semibold">{planningMoney(value)}</p>
+                <p className="mt-1 text-xs text-action-primary">How was this calculated?</p>
+              </summary>
+              <ul className="mt-3 list-disc space-y-1 pl-5 text-xs text-content-muted">
+                {explanationFor(String(key)).map((item) => <li key={item}>{item}</li>)}
+              </ul>
+            </details>
           ))}
         </div>
         <form className="grid gap-4 md:grid-cols-2" onSubmit={runAssessment}>
+          <Field label="Planning annual revenue">
+            <Input type="number" min="0" step="0.01" value={form.planning_revenue_annual} onChange={(event) => update("planning_revenue_annual", event.target.value)} />
+          </Field>
           <Field label="Desired annual owner compensation">
             <Input type="number" min="0" step="0.01" value={form.desired_annual_owner_compensation} onChange={(event) => update("desired_annual_owner_compensation", event.target.value)} />
           </Field>
@@ -409,6 +430,33 @@ function PlanningDashboard({ canRead, canAnalyze }: { canRead: boolean; canAnaly
             {current.assessment_id && current.status === "draft" ? <Button type="button" variant="secondary" disabled={!canAnalyze || approve.isPending} loading={approve.isPending} onClick={async () => setAssessment(await approve.mutateAsync(current.assessment_id!))}>Approve planning inputs</Button> : null}
           </div>
         </form>
+        {current.source_candidate.revenue_trace ? (
+          <Card className="border border-stroke">
+            <CardHeader>
+              <CardTitle>Where the source revenue came from</CardTitle>
+              <CardDescription>Historical source evidence and the annualization step are separate from your editable planning revenue.</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3 text-sm">
+              <p><strong>Source:</strong> {current.source_candidate.revenue_trace.source_file} · {current.source_candidate.revenue_trace.accounting_basis} basis · {current.source_candidate.revenue_trace.reporting_period.start} through {current.source_candidate.revenue_trace.reporting_period.end}</p>
+              <p><strong>Reported P&amp;L revenue:</strong> {planningMoney(current.source_candidate.revenue_trace.original_recorded_revenue)}. <strong>Annualized result:</strong> {planningMoney(current.source_candidate.revenue_trace.annualization.result)} using {current.source_candidate.revenue_trace.annualization.formula}.</p>
+              <p><strong>Available 2026 invoice cross-check:</strong> {planningMoney(current.source_candidate.revenue_trace.calendar_year_2026_available_records.invoice_total)} across {current.source_candidate.revenue_trace.calendar_year_2026_available_records.invoice_count.toLocaleString()} invoices through {current.source_candidate.revenue_trace.calendar_year_2026_available_records.last_invoice_date ?? "the source cutoff"}. It is not added to the P&amp;L total.</p>
+              <details>
+                <summary className="cursor-pointer font-semibold">Included income accounts and treatment</summary>
+                <ul className="mt-2 list-disc space-y-1 pl-5 text-content-muted">
+                  {current.source_candidate.revenue_trace.included_revenue_accounts.map((item) => <li key={item.account}>{item.account}: {planningMoney(item.amount)}</li>)}
+                  <li>{current.source_candidate.revenue_trace.treatment.discounts_and_returns}</li>
+                  <li>{current.source_candidate.revenue_trace.treatment.transfers}</li>
+                  <li>{current.source_candidate.revenue_trace.treatment.loan_proceeds}</li>
+                  <li>{current.source_candidate.revenue_trace.treatment.duplicate_periods}</li>
+                </ul>
+              </details>
+              <details>
+                <summary className="cursor-pointer font-semibold">Why the owner’s $1.1M differs</summary>
+                <p className="mt-2 text-content-muted">The source report covers only January 1–November 19. The $1.531M figure is a forward annualization, not calendar-year actual revenue. Your $1.1M figure is retained as an owner-confirmed planning input and does not overwrite the source report.</p>
+              </details>
+            </CardContent>
+          </Card>
+        ) : null}
         <Card className="border border-stroke">
           <CardHeader>
             <CardTitle>Debt and financial obligations</CardTitle>

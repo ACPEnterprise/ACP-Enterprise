@@ -5,7 +5,7 @@ import json
 import logging
 import re
 from dataclasses import asdict
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
@@ -247,6 +247,16 @@ class LiaService:
                 answer="I won’t turn an assumption into an ACP fact. I can explain a clearly labeled hypothetical, but authoritative status requires accepted evidence.",
                 limitations=("No business fact was changed or inferred.",),
             )
+        if request.context is not None and request.context.domain == "luminary":
+            contextual_response = await self._luminary_planning_response(
+                session=session,
+                context=context,
+                request=request,
+                request_id=request_id,
+                conversation_id=conversation_id,
+            )
+            if contextual_response is not None:
+                return contextual_response
         if conversation.capability_question:
             return self._response(
                 context=context,
@@ -976,6 +986,121 @@ class LiaService:
             safe_next_action=owner_answer.next_action,
         )
         return response
+
+    async def _luminary_planning_response(
+        self,
+        *,
+        session: AsyncSession,
+        context: AuthorizationContext,
+        request: LiaRequest,
+        request_id: UUID,
+        conversation_id: UUID,
+    ) -> LiaResponse | None:
+        """Answer bounded Luminary questions from the deterministic assessment.
+
+        This is intentionally narrower than a general LIA answer.  It gives an
+        owner a useful financial investigation without allowing a generic
+        readiness response to replace the selected assessment.
+        """
+        question = request.question.casefold()
+        if not any(
+            term in question
+            for term in (
+                "revenue",
+                "annualized",
+                "annualised",
+                "source",
+                "quickbooks",
+                "p&l",
+                "profit and loss",
+                "calculation",
+                "discrepancy",
+                "1.1",
+            )
+        ):
+            return None
+        from app.luminary.planning import current_assessment
+
+        assessment = await current_assessment(session, context)
+        results = assessment.get("results")
+        source = assessment.get("source_candidate")
+        if not isinstance(results, dict) or not isinstance(source, dict):
+            return None
+        trace = source.get("revenue_trace")
+        if not isinstance(trace, dict):
+            return None
+        period = trace.get("reporting_period")
+        annualization = trace.get("annualization")
+        cross_check = trace.get("calendar_year_2026_available_records")
+        if not isinstance(period, dict) or not isinstance(annualization, dict):
+            return None
+        recorded = trace.get("original_recorded_revenue") or "not available"
+        annualized = results.get("revenue_annualized") or "not available"
+        planning_revenue = results.get("planning_revenue_annual") or "not available"
+        answer = (
+            f"The {annualized} annualized revenue figure came from the QuickBooks Online Profit and Loss report "
+            f"for {period.get('start')} through {period.get('end')}. The report's Total Income was {recorded}; "
+            f"Luminary multiplied it by 365 divided by {annualization.get('inclusive_report_days')} inclusive report days, "
+            f"producing {annualized}. This is a forward planning projection, not full calendar-year actual revenue."
+        )
+        if isinstance(cross_check, dict):
+            answer += (
+                f" The separate invoice-list cross-check contains {cross_check.get('invoice_count', 0)} invoices totaling "
+                f"{cross_check.get('invoice_total', 'not available')} through {cross_check.get('last_invoice_date', 'the source cutoff')}; "
+                "it was not added to the P&L total because that would mix source populations."
+            )
+        answer += (
+            f" Your editable owner planning revenue is {planning_revenue}. Saving that value changes forward projections "
+            "without changing the archived QuickBooks report or any prior assessment."
+        )
+        digest = hashlib.sha256(
+            json.dumps(
+                {"source": source.get("source_digest"), "assessment_id": assessment.get("assessment_id")},
+                sort_keys=True,
+            ).encode()
+        ).hexdigest()
+        evidence = (
+            EvidenceReference(
+                domain="luminary",
+                label="Luminary revenue calculation",
+                authority="SOURCE_BACKED",
+                observed_at=datetime.now(timezone.utc),
+                freshness="CURRENT_QUERY",
+                evidence_digest=digest,
+                state="SOURCE_BACKED_PRELIMINARY",
+                source_contract_version=str(trace.get("contract_version") or "qbo-source-backed-revenue-trace/v1"),
+                company_id=context.company.id,
+                branch_ids=tuple(context.authorized_branch_ids),
+                authorization_version=context.authorization_version,
+                period_start=(date.fromisoformat(str(period["start"])) if period.get("start") else None),
+                period_end=(date.fromisoformat(str(period["end"])) if period.get("end") else None),
+                accounting_basis=str(trace.get("accounting_basis") or "accrual"),
+                limitations=tuple(str(item) for item in trace.get("limitations", ()) if isinstance(item, str)),
+            ),
+        )
+        return self._response(
+            context=context,
+            request=request,
+            request_id=request_id,
+            conversation_id=conversation_id,
+            classification=TruthClassification.DERIVED,
+            answer=answer,
+            evidence=evidence,
+            limitations=(
+                "This explanation is deterministic and did not invoke an external generative provider.",
+                "The source archive ends on 2026-11-19, so complete January 1–December 31 actual revenue remains unavailable.",
+                "The owner planning value is an approved planning input only; it does not rewrite historical accounting evidence.",
+            ),
+            navigation=(
+                NavigationSuggestion(
+                    label="Return to Luminary assessment",
+                    internal_path="/luminary",
+                    required_permission=ROUTE_PERMISSIONS["luminary"],
+                    source_identity="LIA.LUMINARY.REVENUE_TRACE.v1",
+                ),
+            ),
+            safe_next_action="Review or save the planning revenue and technician count in Luminary.",
+        )
 
     def _response(
         self,

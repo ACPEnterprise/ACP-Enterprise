@@ -252,6 +252,7 @@ export function LiaRoute() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const contextDomain = searchParams.get("contextDomain");
+  const isLuminaryContext = contextDomain === "luminary";
   const contextId = searchParams.get("contextId");
   const contextRecords: LiaContextRecord[] = searchParams
     .getAll("contextRecord")
@@ -435,9 +436,36 @@ export function LiaRoute() {
           </Button>
         </div>
       </header>
-      {readiness.isPending ? (
+      {isLuminaryContext ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Financial investigation</CardTitle>
+            <CardDescription>
+              Ask about the selected Luminary assessment. Financial explanations are calculated by ACP from the protected source report and saved planning inputs; no generative provider is required.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {contextMetrics.length ? (
+              <div className="rounded-lg bg-surface-muted p-3 text-sm">
+                <p className="font-semibold">Selected assessment values</p>
+                <ul className="mt-2 grid gap-1 sm:grid-cols-3">
+                  {contextMetrics.map((item) => <li key={`${item.name}:${item.value}`}>{item.name.replaceAll("_", " ")}: <strong>{item.value} {item.unit ?? ""}</strong></li>)}
+                </ul>
+              </div>
+            ) : null}
+            <div className="flex flex-wrap gap-2">
+              {[
+                "Why does Luminary show this revenue figure?",
+                "Compare the source revenue with my $1.1 million planning revenue.",
+                "Which period and accounts were included in the calculation?",
+              ].map((prompt) => <Button key={prompt} type="button" variant="secondary" onClick={() => askPrompt(prompt)}>{prompt}</Button>)}
+            </div>
+          </CardContent>
+        </Card>
+      ) : null}
+      {!isLuminaryContext && readiness.isPending ? (
         <Spinner label="Checking LIA readiness" />
-      ) : readiness.isError || !readiness.data ? (
+      ) : !isLuminaryContext && (readiness.isError || !readiness.data) ? (
         <Alert variant="danger" title="LIA readiness unavailable">
           <div className="space-y-3">
             <p>No readiness state was inferred.</p>
@@ -449,7 +477,7 @@ export function LiaRoute() {
             </Button>
           </div>
         </Alert>
-      ) : (
+      ) : !isLuminaryContext ? (
         <Alert
           variant={
             readiness.data.provider_state === "AI_PROVIDER_NOT_CONFIGURED"
@@ -469,7 +497,7 @@ export function LiaRoute() {
             Conversation retention: {ownerStatus(readiness.data.policy_state)}.
           </p>
         </Alert>
-      )}
+      ) : null}
       {context ? (
         <Alert variant="success" title="Question context ready">
           LIA will use only the authorized {contextLabel} records carried from
@@ -495,7 +523,7 @@ export function LiaRoute() {
           and choose Ask LIA again.
         </Alert>
       ) : null}
-      {foundation.data ? (
+      {!isLuminaryContext && foundation.data ? (
         <Card>
           <CardHeader>
             <CardTitle>LIA foundation readiness</CardTitle>
@@ -555,7 +583,7 @@ export function LiaRoute() {
             ) : null}
           </CardContent>
         </Card>
-      ) : foundation.isError ? (
+      ) : !isLuminaryContext && foundation.isError ? (
         <Alert variant="danger" title="Foundation readiness unavailable">
           No safety readiness was inferred.
         </Alert>

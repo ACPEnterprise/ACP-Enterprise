@@ -474,6 +474,34 @@ export interface LuminaryPlanningAssessment {
     source_digest?: string;
     reconciled_to_acp_accounting?: boolean;
     message?: string;
+    revenue_trace?: {
+      source_file: string;
+      source_digest: string;
+      report_name: string;
+      reporting_period: { start: string; end: string };
+      accounting_basis: string;
+      original_recorded_revenue: string | null;
+      included_revenue_accounts: Array<{ account: string; amount: string }>;
+      excluded_non_revenue_sections: string[];
+      annualization: {
+        formula: string;
+        inclusive_report_days: number;
+        factor: string;
+        result: string | null;
+      };
+      treatment: Record<string, string>;
+      calendar_year_2026_available_records: {
+        status: string;
+        source_file: string;
+        invoice_count: number;
+        invoice_total: string;
+        first_invoice_date: string | null;
+        last_invoice_date: string | null;
+        missing_period_after: string | null;
+        note: string;
+      };
+      limitations: string[];
+    } | null;
     debt_evidence?: {
       available: boolean;
       source: string;
@@ -500,6 +528,7 @@ export interface LuminaryPlanningAssessment {
   recommendations: string[];
   limitations: string[];
   missing_owner_inputs: string[];
+  calculation_explanations: Record<string, string[]>;
   approved_policy?: {
     assessment_id: string;
     status: "approved";
@@ -511,6 +540,7 @@ export interface LuminaryPlanningRequest {
   desired_annual_owner_compensation: string;
   desired_annual_net_profit: string;
   desired_annual_cash_surplus: string;
+  planning_revenue_annual: string;
   technician_count: string;
   paid_hours_per_technician: string;
   efficiency_percent: string;
