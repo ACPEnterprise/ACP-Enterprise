@@ -45,6 +45,8 @@ class EstimateAssistantLine(BaseModel):
     material_markup_tiers: tuple[dict[str, Any], ...] = ()
     material_key: str | None = None
     material_category: str | None = None
+    material_specific_markup_percent: Decimal | None = Field(default=None, ge=0)
+    material_category_markup_percent: Decimal | None = Field(default=None, ge=0)
     minimum_material_selling_price: Decimal | None = Field(default=None, ge=0)
     labor_recovery_rate: Decimal | None = Field(default=None, ge=0)
     minimum_service_charge: Decimal | None = Field(default=None, ge=0)
@@ -163,6 +165,8 @@ async def build_estimate_assistance(
         material: Decimal | None = None,
         hours: Decimal | None = None,
         missing: tuple[str, ...] = (),
+        material_key: str | None = None,
+        material_category: str | None = None,
     ) -> None:
         lines.append(
             EstimateAssistantLine(
@@ -173,6 +177,8 @@ async def build_estimate_assistance(
                 unit="each",
                 material_cost_total=material,
                 estimated_labor_hours=hours,
+                material_key=material_key or re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-"),
+                material_category=material_category,
                 missing_inputs=missing,
                 pricing_status="READY" if not missing else "PENDING_PRICING",
             )
@@ -199,6 +205,7 @@ async def build_estimate_assistance(
             quantity=Decimal(1),
             material=material_cost,
             hours=labor_hours,
+            material_category="water-heater",
             missing=repair_missing,
         )
         if material_cost is None:
@@ -223,6 +230,7 @@ async def build_estimate_assistance(
                 "New hot water supply line",
                 "Supply and install a new hot water supply line for the utility sink.",
                 missing=("Verified supply-line material cost", "Estimated installation labor hours"),
+                material_category="plumbing",
             )
         questions.append("What fixture and connection conditions should the estimate allow for?")
     elif "drain" in lower:
@@ -369,6 +377,8 @@ async def build_estimate_assistance(
                     "material_markup_tiers": tuple(policy.get("material_markup_tiers") or ()) if policy else (),
                     "material_key": line.material_key,
                     "material_category": line.material_category,
+                    "material_specific_markup_percent": _decimal((policy.get("material_specific_markup_overrides") or {}).get(line.material_key)) if policy and line.material_key else None,
+                    "material_category_markup_percent": _decimal((policy.get("material_category_markup_overrides") or {}).get(line.material_category)) if policy and line.material_category else None,
                     "minimum_material_selling_price": _decimal(policy.get("minimum_material_selling_price")) if policy else None,
                     "labor_recovery_rate": _decimal(policy.get("labor_recovery_rate")) if policy else None,
                     "minimum_service_charge": _decimal(policy.get("minimum_service_charge")) if policy else None,

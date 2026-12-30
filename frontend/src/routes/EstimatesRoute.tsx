@@ -83,6 +83,8 @@ type EstimateLiaProposal = {
     material_markup_tiers: Array<{ cost_from: string; cost_to: string | null; multiplier: string }>;
     material_key: string | null;
     material_category: string | null;
+    material_specific_markup_percent: string | null;
+    material_category_markup_percent: string | null;
     minimum_material_selling_price: string | null;
     labor_recovery_rate: string | null;
     minimum_service_charge: string | null;
@@ -125,6 +127,8 @@ function proposalDraftLine(proposalLine: EstimateLiaProposal["lines"][number], p
     materialMarkupTiers: proposalLine.material_markup_tiers,
     materialKey: proposalLine.material_key ?? undefined,
     materialCategory: proposalLine.material_category ?? undefined,
+    materialSpecificMarkupPercent: proposalLine.material_specific_markup_percent ?? undefined,
+    materialCategoryMarkupPercent: proposalLine.material_category_markup_percent ?? undefined,
     estimatedLaborHours: proposalLine.estimated_labor_hours ?? "",
     laborRecoveryRate: proposalLine.labor_recovery_rate ?? policy?.inputs.labor_recovery_rate ?? "",
     otherDirectCost: "",
@@ -282,6 +286,8 @@ function EstimateWorkspace({
       materialMarkupTiers: proposalLine.material_markup_tiers,
       materialKey: proposalLine.material_key ?? undefined,
       materialCategory: proposalLine.material_category ?? undefined,
+      materialSpecificMarkupPercent: proposalLine.material_specific_markup_percent ?? undefined,
+      materialCategoryMarkupPercent: proposalLine.material_category_markup_percent ?? undefined,
       estimatedLaborHours: proposalLine.estimated_labor_hours ?? "",
       laborRecoveryRate: proposalLine.labor_recovery_rate ?? approvedPlanningInputs?.labor_recovery_rate ?? "",
       otherDirectCost: "",
