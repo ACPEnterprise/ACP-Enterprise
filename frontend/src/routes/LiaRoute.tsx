@@ -325,6 +325,7 @@ export function LiaRoute() {
   const [question, setQuestion] = useState("");
   const pendingNavigation = useRef<string | undefined>(undefined);
   const [conversationId, setConversationId] = useState<string>();
+  const readinessState = readiness.data;
   const [conversationContext, setConversationContext] = useState<{
     domain?: string;
     entity_id?: string;
@@ -463,9 +464,29 @@ export function LiaRoute() {
           </CardContent>
         </Card>
       ) : null}
-      {!isLuminaryContext && readiness.isPending ? (
+      {!isLuminaryContext && readiness.isPending && !readinessState ? (
         <Spinner label="Checking LIA readiness" />
-      ) : !isLuminaryContext && (readiness.isError || !readiness.data) ? (
+      ) : !isLuminaryContext && readinessState ? (
+        <Alert
+          variant={
+            readinessState.provider_state === "AI_PROVIDER_NOT_CONFIGURED"
+              ? "warning"
+              : "success"
+          }
+            title={ownerStatus(readinessState.state)}
+        >
+          <span className="inline-flex items-center gap-2">
+            <ShieldCheck className="size-4" />
+            Deterministic authorized retrieval is ready.{" "}
+            {readinessState.provider_state === "AI_PROVIDER_NOT_CONFIGURED"
+              ? "Generative explanations await a separately configured provider."
+              : "The configured provider is available."}
+          </span>
+          <p className="mt-2 text-sm">
+            Conversation retention: {ownerStatus(readinessState.policy_state)}.
+          </p>
+        </Alert>
+      ) : !isLuminaryContext && (readiness.isError || !readinessState) ? (
         <Alert variant="danger" title="LIA readiness unavailable">
           <div className="space-y-3">
             <p>No readiness state was inferred.</p>
@@ -476,26 +497,6 @@ export function LiaRoute() {
               Retry readiness
             </Button>
           </div>
-        </Alert>
-      ) : !isLuminaryContext ? (
-        <Alert
-          variant={
-            readiness.data.provider_state === "AI_PROVIDER_NOT_CONFIGURED"
-              ? "warning"
-              : "success"
-          }
-            title={ownerStatus(readiness.data.state)}
-        >
-          <span className="inline-flex items-center gap-2">
-            <ShieldCheck className="size-4" />
-            Deterministic authorized retrieval is ready.{" "}
-            {readiness.data.provider_state === "AI_PROVIDER_NOT_CONFIGURED"
-              ? "Generative explanations await a separately configured provider."
-              : "The configured provider is available."}
-          </span>
-          <p className="mt-2 text-sm">
-            Conversation retention: {ownerStatus(readiness.data.policy_state)}.
-          </p>
         </Alert>
       ) : null}
       {context ? (

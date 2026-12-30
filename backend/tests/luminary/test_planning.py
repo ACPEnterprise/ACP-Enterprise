@@ -90,6 +90,7 @@ def test_owner_planning_revenue_is_separate_from_source_annualization(monkeypatc
     assert result["results"]["source_revenue_annualized"] == "1531240.34"
     assert result["results"]["planning_revenue_annual"] == "1100000.00"
     assert result["results"]["revenue_variance_planning_to_source_annualized"] == "-431240.34"
+    assert result["inputs"]["planning_revenue_annual"] == "1100000.00"
     assert "QuickBooks P&L Total Income" in result["calculation_explanations"]["revenue_annualized"][0]
 
 

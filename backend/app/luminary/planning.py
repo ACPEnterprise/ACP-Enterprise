@@ -613,6 +613,7 @@ def calculate_assessment(
                 "desired_annual_owner_compensation": request.desired_annual_owner_compensation,
                 "desired_annual_net_profit": request.desired_annual_net_profit,
                 "desired_annual_cash_surplus": request.desired_annual_cash_surplus,
+                "planning_revenue_annual": request.planning_revenue_annual,
                 "technician_count": request.technician_count,
                 "paid_hours_per_technician": request.paid_hours_per_technician,
                 "efficiency_percent": request.efficiency_percent,
