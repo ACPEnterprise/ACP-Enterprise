@@ -43,7 +43,7 @@ from app.payroll.calculation_authority import (
     build_federal_authority_inputs,
     configured_input_cipher,
 )
-from app.payroll.calculation_inputs import resolve_tax_deduction_requirements
+from app.payroll.calculation_adapter import required_tax_authorities
 from app.payroll.commands import DraftPayrollPolicy
 from app.payroll.commission_models import CommissionEarningAuthority
 from app.payroll.contracts import (
@@ -1107,11 +1107,6 @@ async def calculate_run(
     if run is None:
         raise HTTPException(404, "Payroll run was not found")
     if (
-        payload.expected_run_digest is not None
-        and payload.expected_run_digest != run.run_digest
-    ):
-        raise HTTPException(409, "Payroll run version is stale")
-    if (
         await session.scalar(
             select(PayrollRunCloseRecord.id).where(
                 PayrollRunCloseRecord.company_id == context.company.id,
@@ -1159,6 +1154,15 @@ async def calculate_run(
             "run_digest": run.run_digest,
             "replayed": True,
         }
+    # An exact retry must be resolved before optimistic-version validation:
+    # calculation reseals the run digest, so the original request's expected
+    # digest is intentionally historical.  A new idempotency identity still
+    # has to present the current digest and is rejected below when stale.
+    if (
+        payload.expected_run_digest is not None
+        and payload.expected_run_digest != run.run_digest
+    ):
+        raise HTTPException(409, "Payroll run version is stale")
     members = tuple(
         (
             await session.scalars(
@@ -1227,14 +1231,6 @@ async def calculate_run(
             for item in prior_members
         }
     blockers = _run_blockers(run, members)
-    for member in members:
-        resolution = await resolve_tax_deduction_requirements(
-            session,
-            company_id=context.company.id,
-            employee_id=member.employee_id,
-            as_of_date=run.assembled_at.date(),
-        )
-        blockers.extend(resolution.blockers)
     if blockers:
         raise HTTPException(
             409, {"code": "PAYROLL_CALCULATION_BLOCKED", "blockers": blockers}
@@ -1297,7 +1293,15 @@ async def calculate_run(
             # the sealed time snapshot keeps admission deterministic and
             # preserves the ordinary time-approval control; omitting it made
             # the generic admission validator reject valid commission runs.
-            if compensation.compensation_type.value in {"hourly", "commission_only"}:
+            requires_time = compensation.compensation_type.value in {
+                "hourly",
+                "commission_only",
+            } or (
+                compensation.compensation_type.value == "salaried"
+                and policy.definition.salaried_time_requirement
+                is not SalariedTimeRequirement.NOT_REQUIRED
+            )
+            if requires_time:
                 time_record = await session.scalar(
                     select(PayrollTimeInputRecord)
                     .where(
@@ -1427,18 +1431,70 @@ async def calculate_run(
                 reason_code="operator_calculate",
                 commit=False,
             )
-            requirements = (
+            active_authorities = tuple(
+                (
+                    await session.scalars(
+                        select(PayrollInputAuthorityVersion).where(
+                            PayrollInputAuthorityVersion.company_id
+                            == context.company.id,
+                            PayrollInputAuthorityVersion.employee_id
+                            == member.employee_id,
+                            PayrollInputAuthorityVersion.effective_start
+                            <= period.period_start,
+                            (
+                                PayrollInputAuthorityVersion.effective_end.is_(None)
+                                | (
+                                    PayrollInputAuthorityVersion.effective_end
+                                    > period.period_start
+                                )
+                            ),
+                            PayrollInputAuthorityVersion.lifecycle.in_(
+                                ("approved", "superseded")
+                            ),
+                        )
+                    )
+                ).all()
+            )
+            superseded_authority_ids = {
+                item.supersedes_authority_id
+                for item in active_authorities
+                if item.supersedes_authority_id is not None
+            }
+            current_authorities = tuple(
+                item
+                for item in active_authorities
+                if item.id not in superseded_authority_ids
+            )
+            requirements = list(required_tax_authorities(member.employee_id))
+            requirements.extend(
+                (
+                    AuthorityRequirement(
+                        PayrollInputDomain.EMPLOYER_CONTRIBUTION,
+                        key,
+                        member.employee_id,
+                    )
+                    for key in ("social_security_employer", "medicare_employer")
+                    if not any(
+                        item.authority_domain
+                        == PayrollInputDomain.EMPLOYER_CONTRIBUTION.value
+                        and item.authority_key == key
+                        for item in current_authorities
+                    )
+                )
+            )
+            requirements.extend(
                 AuthorityRequirement(
-                    PayrollInputDomain.TAX, "federal_income_tax", member.employee_id
-                ),
-                AuthorityRequirement(
-                    PayrollInputDomain.TAX,
-                    "social_security_employee",
+                    PayrollInputDomain(item.authority_domain),
+                    item.authority_key,
                     member.employee_id,
-                ),
-                AuthorityRequirement(
-                    PayrollInputDomain.TAX, "medicare_employee", member.employee_id
-                ),
+                    required=item.applicability == "required",
+                )
+                for item in current_authorities
+                if item.authority_domain
+                in {
+                    PayrollInputDomain.DEDUCTION.value,
+                    PayrollInputDomain.EMPLOYER_CONTRIBUTION.value,
+                }
             )
             tax_admission = await PayrollInputAuthorityService(
                 cipher=configured_input_cipher()
@@ -1461,7 +1517,7 @@ async def calculate_run(
             resolutions = tuple(
                 item
                 for item in tax_admission.resolutions
-                if item.authority_id is not None
+                if item.authority_id is not None and item.state.value == "ready"
             )
             authority_rows = tuple(
                 (
@@ -1524,6 +1580,9 @@ async def calculate_run(
                     admission=tax_admission,
                     tax_instructions=federal.tax_instructions,
                     deduction_instructions=federal.deduction_instructions,
+                    employer_contribution_instructions=(
+                        federal.employer_contribution_instructions
+                    ),
                     calculated_at=datetime.now(timezone.utc),
                     supersedes_result_id=prior_tax_identity,
                 )

@@ -18,6 +18,7 @@ from app.platform.permissions.dependencies import (
 )
 from app.platform.reliability.correlation import current_correlation_id
 from app.platform.reliability.failures import ClientRecovery, FailureCode, SafeFailure
+from app.payroll.service import PayrollAuthorityService
 
 from .commands import (
     CorrectJobWorkedInterval,
@@ -444,6 +445,21 @@ async def create_pay_period(
 ) -> PayPeriodView:
     """Create or recover one immutable Company-scoped office pay period."""
     _, timezone_name = _branch_and_timezone(context)
+    effective_policy = await PayrollAuthorityService().resolve_policy(
+        session,
+        company_id=context.company.id,
+        as_of_date=payload.period_start,
+    )
+    schedule_definition_id = (
+        effective_policy.definition.schedule_definition_id
+        if effective_policy is not None
+        else f"office.{payload.pay_frequency}.v1"
+    )
+    schedule_version = (
+        effective_policy.definition.schedule_version
+        if effective_policy is not None
+        else 1
+    )
     try:
         value = await workday_time_service.create_pay_period(
             session,
@@ -454,8 +470,8 @@ async def create_pay_period(
                 processing_date=payload.processing_date,
                 payday=payload.payday,
                 timezone=timezone_name,
-                schedule_definition_id=f"office.{payload.pay_frequency}.v1",
-                schedule_version=1,
+                schedule_definition_id=schedule_definition_id,
+                schedule_version=schedule_version,
                 idempotency_key=idempotency_key,
             ),
         )

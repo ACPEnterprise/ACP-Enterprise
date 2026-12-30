@@ -260,11 +260,17 @@ async def _seed_case(
             "federal_income_tax",
             "social_security_employee",
             "medicare_employee",
+            "social_security_employer",
+            "medicare_employer",
         ):
             authority = PayrollInputAuthorityVersion(
                 company_id=company_id,
                 employee_id=employee_id,
-                authority_domain="tax",
+                authority_domain=(
+                    "employer_contribution"
+                    if key.endswith("_employer")
+                    else "tax"
+                ),
                 authority_key=key,
                 authority_version=1,
                 definition_version="payroll.tax-deduction-authority.v1",

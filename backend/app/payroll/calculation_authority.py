@@ -33,6 +33,7 @@ from .models import PayrollInputAuthorityVersion, PayrollProtectedInputEnvelope
 from .tax_authority import ProtectedPayrollInputCipher
 from .tax_calculation import (
     DeductionInstruction,
+    EmployerContributionInstruction,
     ProviderEnvironment,
     TaxComponentInstruction,
     TaxResponsibility,
@@ -95,6 +96,7 @@ class FederalAuthorityInputs:
     context: FederalTaxContext
     tax_instructions: tuple[TaxComponentInstruction, ...]
     deduction_instructions: tuple[DeductionInstruction, ...]
+    employer_contribution_instructions: tuple[EmployerContributionInstruction, ...]
     authority_ids: tuple[UUID, ...]
 
 
@@ -143,6 +145,7 @@ def build_federal_authority_inputs(
     ids: list[UUID] = []
     tax_instructions: list[TaxComponentInstruction] = []
     deductions: list[DeductionInstruction] = []
+    employer_contributions: list[EmployerContributionInstruction] = []
     for authority in authorities:
         if authority.company_id != company_id or authority.employee_id != employee_id:
             raise PayrollConflictError("Payroll input authority scope mismatch")
@@ -177,6 +180,87 @@ def build_federal_authority_inputs(
                     priority=authority.priority or 0,
                 )
             )
+            continue
+        if authority.authority_domain == "employer_contribution":
+            key = authority.authority_key
+            component = {
+                "social_security_employer": FederalComponent.SOCIAL_SECURITY_EMPLOYER,
+                "medicare_employer": FederalComponent.MEDICARE_EMPLOYER,
+            }.get(key)
+            if component is not None:
+                jurisdiction = authority.jurisdiction_reference
+                if not jurisdiction:
+                    raise PayrollConflictError(
+                        f"Payroll tax jurisdiction is missing for {key}"
+                    )
+                federal_provider = Federal2026TaxRuleProvider(
+                    context=FederalTaxContext(
+                        effective_on=effective_on,
+                        pay_frequency=PayFrequency(str(pay_frequency)),
+                        w4=W4Election(
+                            filing_status=_filing_status(payload.get("filing_status")),
+                            step_2_checked=_bool(payload, "step_2_checked"),
+                            step_3_credits=_decimal(payload, "step_3_credits"),
+                            step_4a_other_income=_decimal(
+                                payload, "step_4a_other_income"
+                            ),
+                            step_4b_deductions=_decimal(
+                                payload, "step_4b_deductions"
+                            ),
+                            step_4c_extra_withholding=_decimal(
+                                payload, "step_4c_extra_withholding"
+                            ),
+                        ),
+                        social_security_wages_ytd=_decimal(
+                            payload, "social_security_wages_ytd"
+                        ),
+                        medicare_wages_ytd=_decimal(payload, "medicare_wages_ytd"),
+                    ),
+                    component=component,
+                    environment=ProviderEnvironment.PRODUCTION,
+                )
+                tax_instructions.append(
+                    TaxComponentInstruction(
+                        component_key=component.value,
+                        responsibility=TaxResponsibility.EMPLOYER_PAYROLL_TAX,
+                        authority_id=authority.id,
+                        authority_digest=authority.authority_digest,
+                        jurisdiction_reference=jurisdiction,
+                        requires_protected_input=envelope_id is not None,
+                        provider=cast(TaxRuleProvider, federal_provider),
+                    )
+                )
+            else:
+                basis = public.get("basis")
+                if basis not in {item.value for item in DeductionBasis}:
+                    raise PayrollConflictError(
+                        f"unsupported employer contribution basis for {key}"
+                    )
+                employer_contributions.append(
+                    EmployerContributionInstruction(
+                        component_key=key,
+                        authority_id=authority.id,
+                        authority_digest=authority.authority_digest,
+                        basis=DeductionBasis(str(basis)),
+                        priority=authority.priority or 0,
+                        currency="USD",
+                        fixed_amount=(
+                            Decimal(str(public["fixed_amount"]))
+                            if public.get("fixed_amount") is not None
+                            else None
+                        ),
+                        percentage=(
+                            Decimal(str(public["percentage"]))
+                            if public.get("percentage") is not None
+                            else None
+                        ),
+                        cap_amount=(
+                            Decimal(str(public["cap_amount"]))
+                            if public.get("cap_amount") is not None
+                            else None
+                        ),
+                    )
+                )
             continue
         key = authority.authority_key
         component = {
@@ -232,5 +316,6 @@ def build_federal_authority_inputs(
         context=concrete.context,
         tax_instructions=tuple(tax_instructions),
         deduction_instructions=tuple(deductions),
+        employer_contribution_instructions=tuple(employer_contributions),
         authority_ids=tuple(ids),
     )
