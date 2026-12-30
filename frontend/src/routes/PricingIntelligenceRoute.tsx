@@ -54,6 +54,12 @@ const EMPTY = {
   roundingIncrement: "5",
 };
 
+const EMPTY_MARKUP_TIERS = [
+  { minimum_cost: "0", multiplier: "" },
+  { minimum_cost: "", multiplier: "" },
+  { minimum_cost: "", multiplier: "" },
+];
+
 const numberOrUndefined = (value: string) =>
   value.trim() === "" ? undefined : value.trim();
 const money = (value: unknown, currency = "USD") => {
@@ -96,6 +102,7 @@ export function PricingIntelligenceRoute() {
   const [selectedObjectiveId, setSelectedObjectiveId] = useState("");
   const [selectedServiceId, setSelectedServiceId] = useState("");
   const [form, setForm] = useState(EMPTY);
+  const [markupTiers, setMarkupTiers] = useState(EMPTY_MARKUP_TIERS);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [marketUpper, setMarketUpper] = useState("");
   const [marketEvidence, setMarketEvidence] = useState("");
@@ -219,6 +226,9 @@ export function PricingIntelligenceRoute() {
       historical_pricing_gross_margin: numberOrUndefined(form.pricingGrossMargin),
       minimum_job_charge: numberOrUndefined(form.minimumJob),
       rounding_increment: numberOrUndefined(form.roundingIncrement),
+      material_markup_tiers: markupTiers
+        .filter((tier) => tier.minimum_cost.trim() !== "" || tier.multiplier.trim() !== "")
+        .map((tier) => ({ minimum_cost: tier.minimum_cost, multiplier: tier.multiplier })),
       evidence: { management_entry: "synthetic_or_management_review_required" },
     };
     try {
@@ -233,6 +243,7 @@ export function PricingIntelligenceRoute() {
       });
       setSuccess(`Draft revision ${saved.revision} saved. No price was published.`);
       setForm(EMPTY);
+      setMarkupTiers(EMPTY_MARKUP_TIERS);
       await refresh();
       setSelectedObjectiveId(saved.id);
     } catch {
@@ -388,6 +399,36 @@ export function PricingIntelligenceRoute() {
                       <Input aria-label={title} min="0" step="any" type="number" value={form[key as keyof typeof form]} onChange={(event) => setForm({ ...form, [key]: event.target.value })} />
                     </Field>
                   ))}
+                  <div className="sm:col-span-2 rounded-lg border border-stroke p-3">
+                    <p className="mb-2 text-sm font-medium">Material markup matrix</p>
+                    <p className="mb-3 text-xs text-content-muted">
+                      Enter each cost boundary and multiplier. Blank rows remain unknown and are never treated as zero.
+                    </p>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <span className="text-xs text-content-muted">Minimum material cost</span>
+                      <span className="text-xs text-content-muted">Selling multiplier</span>
+                      {markupTiers.map((tier, index) => (
+                        <div className="contents" key={index}>
+                          <Input
+                            aria-label={`Markup tier ${index + 1} minimum cost`}
+                            min="0"
+                            step="any"
+                            type="number"
+                            value={tier.minimum_cost}
+                            onChange={(event) => setMarkupTiers((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, minimum_cost: event.target.value } : item))}
+                          />
+                          <Input
+                            aria-label={`Markup tier ${index + 1} multiplier`}
+                            min="0"
+                            step="any"
+                            type="number"
+                            value={tier.multiplier}
+                            onChange={(event) => setMarkupTiers((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, multiplier: event.target.value } : item))}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
                   <p className="text-sm text-content-muted sm:col-span-2">
                     Blank values remain unknown. Historical workbook inputs are replayed only when complete and source-reviewed.
                   </p>

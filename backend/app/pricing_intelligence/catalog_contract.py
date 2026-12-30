@@ -137,6 +137,9 @@ def calculate_catalog_estimate(
         if reference is None:
             missing.append(f"material:{requirement.material_code}:catalog_reference")
             continue
+        if reference.source != "active_catalog":
+            missing.append(f"material:{reference.code}:inactive_source")
+            continue
         if reference.standard_reference_cost is None:
             missing.append(f"material:{reference.code}:standard_reference_cost")
             continue
