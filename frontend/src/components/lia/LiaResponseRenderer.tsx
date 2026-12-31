@@ -35,7 +35,9 @@ export function LiaResponseRenderer({ text }: { text: string }) {
 }
 
 const formatValue = (value: unknown, format: LiaStructuredFormat = "text") => {
-  if (value === null || value === undefined || value === "") return "—";
+  if (value === null || value === undefined || value === "") {
+    return format === "text" ? "—" : "Unavailable";
+  }
   if (format === "currency") {
     const amount = Number(value);
     return Number.isFinite(amount)

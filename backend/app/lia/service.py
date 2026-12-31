@@ -1464,6 +1464,7 @@ class LiaService:
                         {"metric": "Direct labor", "amount": results.get("direct_labor_annualized")},
                         {"metric": "Employer burden", "amount": results.get("employer_burden_annualized")},
                     ),
+                    totals={"label": "Total operating costs", "amount": results.get("operating_cost_annualized")},
                 ))
         elif "debt" in question or "loan" in question or "financing" in question:
             lines.append(f"Monthly fixed debt service in the approved planning model is {money('fixed_debt_service_monthly')}; revenue-based financing deductions are {money('total_revenue_based_deduction_percent')}% of revenue.")
