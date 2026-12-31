@@ -679,6 +679,69 @@ async def test_provisions_three_distinct_least_privilege_synthetic_actors() -> N
 
 
 @pytest.mark.asyncio
+async def test_synthetic_authority_seed_includes_employer_contribution_domain() -> None:
+    calls: list[tuple[str, str, dict[str, Any] | None]] = []
+
+    class AuthorityProvisioner(DisposablePayrollActorProvisioner):
+        async def _owner_json(self, method: str, path: str, **kwargs: Any) -> object:
+            calls.append((method, path, kwargs.get("json")))
+            if path == "/api/v1/payroll/operator/policy":
+                return {"configured": True}
+            if path.endswith("/compensations"):
+                return {"id": uid("synthetic-compensation")}
+            if path.endswith("/inputs"):
+                return {"id": uid(f"synthetic-input-{len(calls)}")}
+            raise AssertionError(f"unexpected owner request: {method} {path}")
+
+        async def _actor_json(
+            self,
+            client: HttpxAuthenticatedPayrollClient,
+            method: str,
+            path: str,
+            **kwargs: Any,
+        ) -> object:
+            del client, method, path, kwargs
+            return {}
+
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, json={}))
+    async with httpx.AsyncClient(
+        base_url="https://qualification.invalid", transport=transport
+    ) as owner:
+        provisioner = AuthorityProvisioner(
+            owner_client=owner,
+            base_url="https://qualification.invalid",
+            company_id=uid("synthetic-company"),
+            branch_id=uid("synthetic-branch"),
+            transport=transport,
+        )
+        await provisioner._prepare_synthetic_payroll_authorities(
+            employee_ids=(uid("subject-hourly"),),
+            period_start=date(2026, 12, 14),
+            approver=HttpxAuthenticatedPayrollClient(
+                actor_id=uid("synthetic-approver"), client=owner
+            ),
+        )
+
+    input_payloads = [
+        payload for _, path, payload in calls if path.endswith("/inputs")
+    ]
+    assert [payload["authority_key"] for payload in input_payloads] == [
+        "federal_income_tax",
+        "social_security_employee",
+        "medicare_employee",
+        "social_security_employer",
+        "medicare_employer",
+    ]
+    assert [payload["domain"] for payload in input_payloads] == [
+        "tax",
+        "tax",
+        "tax",
+        "employer_contribution",
+        "employer_contribution",
+    ]
+
+
+@pytest.mark.asyncio
 async def test_http_environment_probe_reads_capabilities_and_fails_closed() -> None:
     actor_id = uid("probe-operator")
     calls: list[str] = []
