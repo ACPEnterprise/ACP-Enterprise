@@ -17,6 +17,7 @@ from app.pricing_intelligence.catalog_contract import (
     ServiceCatalogEntry,
     calculate_catalog_estimate,
 )
+from app.pricing_intelligence.estimate_contract import DynamicEstimateRequest, price_dynamic_estimate
 
 NS = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
 PARTS = Path("/Users/michaelbfouse/Downloads/Plumbing Parts Price List.xlsx")
@@ -141,3 +142,60 @@ def test_unresolved_cost_and_legacy_source_are_fail_closed() -> None:
     blocked = calculate_catalog_estimate(service=ServiceCatalogEntry("SVC-001", "x", "tech", Decimal("1"), (MaterialRequirement("HCP-001", Decimal("1")),)), labor_rates=(LaborSellingRate("tech", Decimal("1")),), materials=(legacy,), markup_policy=MaterialMarkupPolicy((MarkupTier(Decimal("0"), Decimal("2")),)))
     assert blocked.status == "incomplete"
     assert "material:HCP-001:inactive_source" in blocked.missing_inputs
+
+
+def test_ten_real_services_recalculate_through_shared_estimate_adapter() -> None:
+    materials, services = _catalog()
+    scenarios = (
+        ("SVC-247", (("WHT-001", "1"), ("SUP-016", "2"), ("WHT-027", "1"))),
+        ("SVC-098", (("FIX-001", "1"), ("TOI-014", "1"), ("SUP-006", "1"))),
+        ("SVC-130", (("FIX-009", "1"), ("SUP-001", "2"))),
+        ("SVC-315", (("CEM-012", "1"),)),
+        ("SVC-041", (("COP-001", "1"), ("COP-003", "2"), ("SLD-007", "1"))),
+        ("SVC-089", (("TOI-007", "1"),)),
+        ("SVC-167", (("FIX-006", "1"), ("SUP-001", "2"))),
+        ("SVC-039", (("PIP-001", "1"), ("PVP-071", "2"))),
+        ("SVC-318", (("SNK-033", "1"),)),
+        ("SVC-249", (("WHT-011", "1"), ("SUP-016", "2"))),
+    )
+    policy = MaterialMarkupPolicy(
+        (MarkupTier(Decimal("0"), Decimal("2")), MarkupTier(Decimal("100"), Decimal("1.8"))),
+        Decimal("0.01"),
+    )
+    for service_id, material_ids in scenarios:
+        row = services[service_id]
+        service = ServiceCatalogEntry(
+            service_id,
+            row["C"],
+            "journeyman" if Decimal(row["F"] or "1") == 1 else "crew_lead",
+            Decimal(row["G"]),
+            tuple(MaterialRequirement(code, Decimal(quantity)) for code, quantity in material_ids),
+        )
+        references = tuple(
+            MaterialReference(code, materials[code]["C"], materials[code]["F"], Decimal(materials[code]["G"]))
+            for code, _ in material_ids
+        )
+        request = DynamicEstimateRequest(
+            service=service,
+            labor_rates=(LaborSellingRate("journeyman", Decimal("125")), LaborSellingRate("crew_lead", Decimal("175"))),
+            materials=references,
+            markup_policy=policy,
+            tax_rate_basis_points=700,
+            taxable=True,
+        )
+        baseline = price_dynamic_estimate(request)
+        changed = price_dynamic_estimate(
+            DynamicEstimateRequest(
+                **{
+                    field: getattr(request, field)
+                    for field in request.__dataclass_fields__
+                    if field not in {"service_quantity", "crew_size", "labor_duration_multiplier"}
+                },
+                service_quantity=Decimal("2"),
+                crew_size=Decimal("2"),
+                labor_duration_multiplier=Decimal("1.25"),
+            )
+        )
+        assert baseline.pricing is not None and changed.pricing is not None
+        assert baseline.pricing.total > 0
+        assert changed.pricing.total > baseline.pricing.total

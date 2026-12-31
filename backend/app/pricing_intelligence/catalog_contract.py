@@ -189,3 +189,120 @@ def calculate_catalog_estimate(
 def can_activate_pricing_policy(*, status: str, approved_by: str | None, effective_date: str | None) -> bool:
     """Activation gate; callers must persist approvals and effective date."""
     return status == "approved" and bool(approved_by) and bool(effective_date)
+
+
+# Compatibility surface for OM1-A's already-published LIA draft adapter.  It
+# delegates to the shared Estimate adapter at call time; it is not a second
+# pricing implementation or a persistence path.
+@dataclass(frozen=True, slots=True)
+class CatalogLine:
+    code: str
+    label: str
+    kind: str
+    unit_rate: Decimal
+    quantity: Decimal
+
+    def __post_init__(self) -> None:
+        if self.kind not in {"labor", "material"}:
+            raise ValueError("line kind must be labor or material")
+        if self.unit_rate < 0 or self.quantity <= 0:
+            raise ValueError("line rate must be non-negative and quantity positive")
+
+
+@dataclass(frozen=True, slots=True)
+class PricingPolicy:
+    material_markup: Decimal = Decimal("1")
+    minimum_service_charge: Decimal | None = None
+    discount_rate: Decimal = Decimal("0")
+    tax_rate: Decimal = Decimal("0")
+
+    def __post_init__(self) -> None:
+        if self.material_markup < 0:
+            raise ValueError("material markup cannot be negative")
+        if not 0 <= self.discount_rate < 1 or not 0 <= self.tax_rate < 1:
+            raise ValueError("discount and tax rates must be between zero and one")
+
+
+@dataclass(frozen=True, slots=True)
+class DynamicEstimate:
+    labor_total: Decimal
+    material_total: Decimal
+    subtotal: Decimal
+    discount: Decimal
+    tax: Decimal
+    total: Decimal
+    crew_size: Decimal
+    labor_hours: Decimal
+
+
+def calculate_dynamic_estimate(
+    lines: tuple[CatalogLine, ...],
+    *,
+    policy: PricingPolicy,
+    crew_size: Decimal = Decimal("1"),
+    labor_duration_multiplier: Decimal = Decimal("1"),
+) -> DynamicEstimate:
+    """Adapt OM1-A line inputs to the shared active-catalog Estimate contract."""
+    from app.pricing_intelligence.estimate_contract import (
+        DynamicEstimateRequest,
+        price_dynamic_estimate,
+    )
+
+    if not lines:
+        raise ValueError("at least one catalog line is required")
+    labor_lines = tuple(line for line in lines if line.kind == "labor")
+    material_lines = tuple(line for line in lines if line.kind == "material")
+    labor_classification = "om1a-labor"
+    service = ServiceCatalogEntry(
+        code="om1a-line-draft",
+        name="LIA draft",
+        labor_classification=labor_classification,
+        labor_hours=(
+            sum((line.quantity for line in labor_lines), Decimal("0"))
+            if labor_lines
+            else Decimal("0")
+        ),
+        materials=tuple(
+            MaterialRequirement(line.code, line.quantity) for line in material_lines
+        ),
+    )
+    references = tuple(
+        MaterialReference(line.code, line.label, "each", line.unit_rate)
+        for line in material_lines
+    )
+    request = DynamicEstimateRequest(
+        service=service,
+        labor_rates=(
+            LaborSellingRate(
+                labor_classification,
+                sum((line.unit_rate for line in labor_lines), Decimal("0"))
+                / len(labor_lines),
+            ),
+        )
+        if labor_lines
+        else (LaborSellingRate(labor_classification, Decimal("0")),),
+        materials=references,
+        markup_policy=MaterialMarkupPolicy(
+            (MarkupTier(Decimal("0"), policy.material_markup),),
+            minimum_service_charge=policy.minimum_service_charge,
+        ),
+        crew_size=crew_size,
+        labor_duration_multiplier=labor_duration_multiplier,
+        discount_type="percentage",
+        discount_value=policy.discount_rate * Decimal("100"),
+        tax_rate_basis_points=int(policy.tax_rate * Decimal("10000")),
+        taxable=True,
+    )
+    result = price_dynamic_estimate(request)
+    if result.pricing is None or result.catalog.labor_selling_total is None or result.catalog.material_selling_total is None:
+        raise ValueError("catalog line inputs are incomplete")
+    return DynamicEstimate(
+        labor_total=result.catalog.labor_selling_total,
+        material_total=result.catalog.material_selling_total,
+        subtotal=result.pricing.subtotal,
+        discount=result.pricing.discount,
+        tax=result.pricing.tax,
+        total=result.pricing.total,
+        crew_size=crew_size,
+        labor_hours=result.labor_hours or Decimal("0"),
+    )
