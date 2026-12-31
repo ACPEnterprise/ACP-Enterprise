@@ -89,6 +89,23 @@ export interface LiaResponse {
   as_of: string;
   generated_at: string;
   temporal?: LiaTemporalContext | null;
+  estimate_draft?: {
+    state: string;
+    reason?: string | null;
+    currency?: string | null;
+    branch_id?: string | null;
+    service_item_id?: string | null;
+    price_version_id?: string | null;
+    proposal_title?: string | null;
+    lines: Array<{
+      title: string;
+      description?: string | null;
+      quantity: string;
+      unit_price: string;
+      components?: Array<{ type: string; label: string; quantity: string }>;
+    }>;
+    policy: Record<string, unknown>;
+  } | null;
 }
 
 export interface LiaReadiness {

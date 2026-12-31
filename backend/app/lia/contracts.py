@@ -204,6 +204,20 @@ class ActionProposal(LiaSchema):
     digest: str
 
 
+class LiaEstimateDraft(LiaSchema):
+    """Read-only estimate proposal prepared from the native Price Book."""
+
+    state: str
+    reason: str | None = None
+    currency: str | None = None
+    branch_id: UUID | None = None
+    service_item_id: UUID | None = None
+    price_version_id: UUID | None = None
+    proposal_title: str | None = None
+    lines: tuple[dict[str, object], ...] = ()
+    policy: dict[str, object] = Field(default_factory=dict)
+
+
 class LiaResponse(LiaSchema):
     request_id: UUID
     conversation_id: UUID
@@ -216,6 +230,7 @@ class LiaResponse(LiaSchema):
     navigation: tuple[NavigationSuggestion, ...] = ()
     csr_dispatch: CsrDispatchCopilot | None = None
     proposals: tuple[ActionProposal, ...] = ()
+    estimate_draft: LiaEstimateDraft | None = None
     completeness: str
     freshness: str
     provider: str

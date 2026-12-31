@@ -34,6 +34,7 @@ from .conversation import (
     ResponseMode,
     interpret_conversation,
 )
+from .estimate_generation import prepare_estimate_draft
 from .owner_answers import compose_owner_answer
 from .payroll_guidance import payroll_guidance_answer
 from .planner import OWNER_BRIEFING_DOMAINS, QuestionIntent, plan_question
@@ -922,6 +923,11 @@ class LiaService:
             limitations=limitations,
             navigation=navigation,
             safe_next_action=owner_answer.next_action,
+            estimate_draft=await prepare_estimate_draft(
+                session,
+                context=context,
+                question=question,
+            ),
         )
         return response
 
@@ -938,6 +944,7 @@ class LiaService:
         limitations=(),
         navigation=(),
         proposals=(),
+        estimate_draft=None,
         safe_next_action: str | None = None,
     ) -> LiaResponse:
         digest = _evidence_digest(evidence)
@@ -967,6 +974,7 @@ class LiaService:
             limitations=limitations,
             navigation=navigation,
             proposals=proposals,
+            estimate_draft=estimate_draft,
             completeness="COMPLETE_FOR_AUTHORIZED_ADAPTERS"
             if evidence
             else "NO_EVIDENCE_USED",

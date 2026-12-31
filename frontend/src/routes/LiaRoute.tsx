@@ -136,6 +136,37 @@ function Answer({ result }: { result: LiaResponse }) {
           {result.missing_evidence.join(" · ")}
         </Alert>
       ) : null}
+      {result.estimate_draft ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Estimate draft</CardTitle>
+            <CardDescription>
+              {result.estimate_draft.state === "READY_FOR_ESTIMATE_WORKFLOW"
+                ? "Prepared from the active native Price Book. Review and save it through Estimates."
+                : result.estimate_draft.reason}
+            </CardDescription>
+          </CardHeader>
+          {result.estimate_draft.lines.length ? (
+            <CardContent className="space-y-3">
+              {result.estimate_draft.lines.map((line) => (
+                <div className="rounded-lg border border-stroke p-3" key={line.title}>
+                  <div className="flex items-center justify-between gap-3">
+                    <strong>{line.title}</strong>
+                    <span>{line.quantity} × {line.unit_price} {result.estimate_draft?.currency}</span>
+                  </div>
+                  {line.description ? <p className="mt-1 text-sm text-content-muted">{line.description}</p> : null}
+                  {line.components?.length ? (
+                    <ul className="mt-2 list-disc pl-5 text-sm text-content-muted">
+                      {line.components.map((component) => <li key={`${line.title}-${component.label}`}>{component.quantity} · {component.label}</li>)}
+                    </ul>
+                  ) : null}
+                </div>
+              ))}
+              <Button variant="secondary" onClick={() => navigate("/estimates")}>Open Estimates to edit and save</Button>
+            </CardContent>
+          ) : null}
+        </Card>
+      ) : null}
       {result.safe_next_action ? (
         <p className="text-sm text-content-muted">
           Safe next step: {result.safe_next_action}
