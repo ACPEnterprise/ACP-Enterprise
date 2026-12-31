@@ -108,6 +108,25 @@ describe("PayrollRoute", () => {
     expect(screen.getByText("$100.00")).toBeVisible();
   });
 
+  it("reuses the calculated run when Calculate is repeated without an input change", async () => {
+    permissions.values.add("COMPANY_TIMEKEEPING_APPROVE");
+    const assemble = vi.fn().mockResolvedValue({ run_id: "run-replay", run_identity: "payroll-run:replay" });
+    const calculate = vi.fn().mockResolvedValue({ status: "calculated", replayed: false });
+    const register = { run_id: "run-replay", period_start: period.period_start, period_end: period.period_end, processing_date: period.processing_date, payday: period.payday, lifecycle: "calculated", review_state: "pending", currency: "USD", members: [{ employee_id: "employee-1", employee_name: "Alex Donahue", employee_number: "EMP-1", earnings: [], blockers: [], gross: "100.00", employee_taxes: "10.00", deductions: "0.00", net_pay: "90.00", employer_liabilities: "12.00", calculation_digest: "digest-replay", regular_minutes: 480, overtime_minutes: 0 }], liability_totals: {}, manual_tax_filing_payment_required: true, run_digest: "run-digest-replay" };
+    vi.mocked(usePayrollRunActions).mockReturnValue({ assemble: { isPending: false, mutateAsync: assemble }, calculate: { isPending: false, mutateAsync: calculate }, review: { mutateAsync: vi.fn() }, acceptReview: { mutateAsync: vi.fn() }, approve: { mutateAsync: vi.fn() }, close: { mutateAsync: vi.fn() } } as never);
+    vi.mocked(usePayrollOperatingRegisters).mockReturnValue({ data: [], refetch: vi.fn().mockResolvedValue({ data: [register] }) } as never);
+    renderRoute("/payroll?period=period-1");
+    fireEvent.click(screen.getByLabelText("Select all employees"));
+    fireEvent.click(screen.getByRole("button", { name: "Review hours" }));
+    fireEvent.click(screen.getByRole("button", { name: "Calculate Payroll" }));
+    await waitFor(() => expect(screen.getByText("Step 4 — Payroll summary")).toBeVisible());
+    fireEvent.click(screen.getByRole("button", { name: "Go Back" }));
+    fireEvent.click(screen.getByRole("button", { name: "Calculate Payroll" }));
+    await waitFor(() => expect(screen.getByText("Step 4 — Payroll summary")).toBeVisible());
+    expect(assemble).toHaveBeenCalledTimes(1);
+    expect(calculate).toHaveBeenCalledTimes(2);
+  });
+
   it("keeps the hours screen and explains when the calculated register is unavailable", async () => {
     permissions.values.add("COMPANY_TIMEKEEPING_APPROVE");
     vi.mocked(usePayrollRunActions).mockReturnValue({ assemble: { isPending: false, mutateAsync: vi.fn().mockResolvedValue({ run_id: "run-2" }) }, calculate: { isPending: false, mutateAsync: vi.fn().mockResolvedValue({ status: "calculated" }) }, review: { mutateAsync: vi.fn() }, acceptReview: { mutateAsync: vi.fn() }, approve: { mutateAsync: vi.fn() }, close: { mutateAsync: vi.fn() } } as never);

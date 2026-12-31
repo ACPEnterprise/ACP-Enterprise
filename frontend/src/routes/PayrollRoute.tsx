@@ -73,7 +73,7 @@ function EmployeeSelector({ employees, selected, setSelected }: { employees: Pay
   return <Card className="primary-work-panel"><CardHeader><CardTitle>Step 2 — Select employees</CardTitle><CardDescription>Choose who should be included in this payroll. Inactive and duplicate records are not shown.</CardDescription></CardHeader><CardContent className="space-y-3"><label className="flex items-center gap-3 rounded-lg border border-stroke p-3 font-semibold"><input aria-label="Select all employees" type="checkbox" checked={allSelected} onChange={toggleAll} /> Select All</label>{eligible.map((employee) => <label className="flex items-center justify-between gap-3 rounded-lg border border-stroke p-3" key={employee.employee_id}><span><strong>{employee.display_name}</strong><span className="block text-sm text-content-muted">{employee.employee_number}</span></span><input aria-label={`Include ${employee.display_name}`} type="checkbox" checked={selected.has(employee.employee_id)} onChange={() => { const next = new Set(selected); if (next.has(employee.employee_id)) next.delete(employee.employee_id); else next.add(employee.employee_id); setSelected(next); }} /></label>)}{!eligible.length && <Alert variant="warning">No active payroll employees are available for this period.</Alert>}</CardContent></Card>;
 }
 
-function HoursWorkspace({ period, employees, selectedIds, onBack, onCalculate, canApproveTime }: { period: PayPeriod; employees: PayrollPeriodEmployee[]; selectedIds: Set<string>; onBack: () => void; onCalculate: () => Promise<void>; canApproveTime: boolean }) {
+function HoursWorkspace({ period, employees, selectedIds, onBack, onCalculate, canApproveTime }: { period: PayPeriod; employees: PayrollPeriodEmployee[]; selectedIds: Set<string>; onBack: () => void; onCalculate: (inputsChanged: boolean) => Promise<void>; canApproveTime: boolean }) {
   const timecards = useAdminTimecardOperations(period.id, true);
   const correction = useTimeCorrection();
   const manual = useManualTimeEntry();
@@ -124,6 +124,7 @@ function HoursWorkspace({ period, employees, selectedIds, onBack, onCalculate, c
   };
   const persistHours = async (approveForPayroll = false) => {
     setMessage("");
+    let inputsChanged = false;
     try {
       for (const employee of selectedEmployees) for (const day of days) {
         const key = `${employee.employee_id}:${day}`;
@@ -137,6 +138,7 @@ function HoursWorkspace({ period, employees, selectedIds, onBack, onCalculate, c
           continue;
         }
         if (hours[key] === "") continue;
+        inputsChanged = true;
         const minutes = Math.round(Number(hours[key]) * 60);
         let revisionId: string;
         if (interval) {
@@ -151,20 +153,21 @@ function HoursWorkspace({ period, employees, selectedIds, onBack, onCalculate, c
         }
       }
       setBaseline({ ...hours }); setMessage("Hours saved with an audit record. Review and calculate when the week is complete.");
+      return inputsChanged;
     } catch (error) { setMessage(payrollErrorMessage(error, "Hours were not saved. Review the entries and your timekeeping permission, then try again.")); throw error; }
   };
   const saveHours = async () => persistHours(false);
   const prepareAndCalculate = async () => {
     setMessage("");
     try {
-      await persistHours(canApproveTime);
+      const inputsChanged = await persistHours(canApproveTime);
       if (!canApproveTime) {
         throw new Error("Timekeeping approval permission is required to seal the reviewed hours before payroll calculation.");
       }
       for (const employee of selectedEmployees) {
         await seal.mutateAsync({ payPeriodId: period.id, employeeId: employee.employee_id });
       }
-      await onCalculate();
+      await onCalculate(inputsChanged);
     } catch (error) {
       setMessage(error instanceof Error && !axios.isAxiosError(error) ? error.message : payrollErrorMessage(error, "Payroll could not be calculated. Correct the highlighted timekeeping issue and try again."));
     }
@@ -220,7 +223,7 @@ export function PayrollRoute() {
   const runRegister = calculatedRegister?.run_id === runId ? calculatedRegister : registers.data?.find((register) => register.run_id === runId);
   const selectPeriod = (id: string) => { const next = new URLSearchParams(params); if (id) next.set("period", id); else next.delete("period"); setParams(next); setStep("week"); setSelected(new Set()); setRunId(null); setRunIdentity(null); setRunEmployeeIds([]); setCalculatedRegister(null); };
   const submitCreatePeriod = async (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); const data = new FormData(event.currentTarget); try { const created = await createPeriod.mutateAsync({ pay_frequency: "weekly", period_start: String(data.get("period_start")), period_end: String(data.get("period_end")), processing_date: String(data.get("processing_date")), payday: String(data.get("payday")) }); selectPeriod(created.id); } catch { setError("The payroll week was not created. Check the dates and your payroll permission."); } };
-  const calculate = async () => {
+  const calculate = async (inputsChanged = false) => {
     setError("");
     if (!effectivePeriodId || !selected.size || !canAssemble || !canCalculate) {
       const message = "Select at least one employee and confirm your payroll permissions before calculating.";
@@ -247,7 +250,12 @@ export function PayrollRoute() {
           }
         }
       }
-      const calculatedRunNeedsSuccessor = Boolean(id && calculatedRegister && calculatedRegister.run_id === id);
+      // A repeat click with unchanged reviewed inputs must remain an exact
+      // replay of the existing immutable calculation.  Create a successor
+      // only when a governed time/earnings input or population actually
+      // changed; otherwise a successor would manufacture new gross/tax
+      // authorities for the same payroll and defeat duplicate protection.
+      const calculatedRunNeedsSuccessor = Boolean(id && calculatedRegister && calculatedRegister.run_id === id && inputsChanged);
       if (!id || calculatedRunNeedsSuccessor || existingPopulation.join(",") !== selectedIds.join(",")) {
         const assembled = await runActions.assemble.mutateAsync({
           pay_period_id: effectivePeriodId,

@@ -1235,6 +1235,10 @@ async def calculate_run(
         raise HTTPException(
             409, {"code": "PAYROLL_CALCULATION_BLOCKED", "blockers": blockers}
         )
+    # Keep the response truthful: a first calculation creates new immutable
+    # authorities; only an exact idempotent retry reuses the existing ones.
+    # The distinction is important to the rendered duplicate-payment guard.
+    had_existing_results = all(item.gross_result_id is not None for item in members)
     # A pending-calculation member has no output authority yet.  Resolve the
     # canonical policy/compensation inputs and execute the governed engines;
     # existing result references are only used for replay.
@@ -1907,7 +1911,11 @@ async def calculate_run(
             for item in members
         ],
         "run_digest": run.run_digest,
-        "replay": "same immutable result references",
+        "replay": (
+            "same immutable result references"
+            if had_existing_results
+            else "new immutable result references"
+        ),
         "replayed": False,
     }
 
