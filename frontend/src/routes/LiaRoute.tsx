@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from "react-router";
 import { Bot, ChevronDown, ShieldCheck, Sparkles } from "lucide-react";
 
 import { LiaVoicePanel } from "../components/lia/LiaVoicePanel";
+import { LiaResponseRenderer } from "../components/lia/LiaResponseRenderer";
 import { matchingAuthorizedNavigation } from "../components/lia/voiceIntent";
 import { getOperatorApiError } from "../api/errors";
 import type { LiaFeedbackRating } from "../api/lia";
@@ -111,7 +112,7 @@ function Answer({ result }: { result: LiaResponse }) {
         variant={tone(result.classification)}
         title={ownerStatus(result.classification)}
       >
-        {result.answer}
+        <LiaResponseRenderer text={result.answer} />
         <p className="mt-2 text-sm font-semibold">
           Based on: {ownerStatus(result.authority)} · As of{" "}
           {new Date(result.as_of).toLocaleString()}

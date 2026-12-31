@@ -1,11 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Mic, MicOff, RotateCcw, Square, Volume2 } from "lucide-react";
 
 import { useLiaVoice } from "../../hooks/useLiaVoice";
 import type { LiaResponse } from "../../types/lia";
 import { Alert, Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../ui";
-import { spokenAnswer } from "./voiceSpeech";
-import { liaDeliveryStyle, type DeliveryCategory } from "./voiceDelivery";
 import { liaVoiceEvaluationCorpus } from "./voiceEvaluation";
 
 export function LiaVoicePanel({
@@ -19,7 +17,6 @@ export function LiaVoicePanel({
   onDraft: (transcript: string) => void;
   onSubmit: (transcript: string) => void;
 }) {
-  const lastSpokenRequest = useRef<string | undefined>(undefined);
   const [previewItemId, setPreviewItemId] = useState(
     liaVoiceEvaluationCorpus[0]?.id ?? "",
   );
@@ -31,22 +28,6 @@ export function LiaVoicePanel({
     liaVoiceEvaluationCorpus.find((item) => item.id === previewItemId) ??
     liaVoiceEvaluationCorpus[0];
 
-  useEffect(() => {
-    if (!result || result.request_id === lastSpokenRequest.current) return;
-    lastSpokenRequest.current = result.request_id;
-    const deliveryCategory: DeliveryCategory = result.classification === "KNOWN"
-      ? "KNOWN"
-      : result.classification === "UNAVAILABLE"
-        ? "BLOCKER"
-        : result.classification === "INCOMPLETE"
-          ? "LIMITED"
-          : "UNCERTAIN";
-    voice.speak(
-      spokenAnswer(result, result.response_mode),
-      liaDeliveryStyle(result.response_mode, deliveryCategory),
-    );
-  }, [result, voice]);
-
   return (
     <Card>
       <CardHeader>
@@ -55,7 +36,7 @@ export function LiaVoicePanel({
           Voice conversation
         </CardTitle>
         <CardDescription>
-          Foreground-only voice uses the same authorized LIA request and evidence context as text.
+          Voice is user-initiated only. LIA never plays an answer automatically.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
