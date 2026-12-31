@@ -6,14 +6,14 @@
     "sha": "910a6b906391d71d09e2c69c9304861748883e6d",
     "schema": "s6u8w0y2a4c6",
     "status": "deployed_beta_baseline_preserved",
-    "latest_master_integration_head": "718a6be7ebdaff055de8dd3fe7e577720f801dce"
+    "latest_master_integration_head": "5c5eeeeaad3f946aa464bac02d47bfa18a4e341c"
   },
   "entries": [
     {
       "lane": "OM2-B payroll",
       "development_owner": "OM2-B",
       "candidate_sha": "8e7516a30912fd48e100e27d4b8c6fc40ce4b80f",
-      "integrated_candidate_sha": "718a6be7ebdaff055de8dd3fe7e577720f801dce",
+      "integrated_candidate_sha": "5c5eeeeaad3f946aa464bac02d47bfa18a4e341c",
       "baseline_sha": "910a6b906391d71d09e2c69c9304861748883e6d",
       "handoff": "https://github.com/ACPEnterprise/Payroll-52b79cb6-private-recovery/tree/8e7516a30912fd48e100e27d4b8c6fc40ce4b80f",
       "recipient_acknowledgment": "Laptop Master retrieved the package and integrated the calculation correction selectively.",
@@ -24,14 +24,14 @@
         "independent authenticated rendered qualification"
       ],
       "qualification": {
-        "status": "exact_candidate_isolated_rendered_pass_pending_independent_review",
+        "status": "exact_candidate_duplicate_fix_pending_independent_review",
         "alembic_upgrade": "pass",
         "alembic_check": "pass",
         "tests": "18 passed",
         "rendered_qualification_attempt": {
-          "candidate_sha": "718a6be7ebdaff055de8dd3fe7e577720f801dce",
-          "status": "isolated_master_rendered_pass_pending_reviewer_receipt",
-          "result": "authenticated Chromium Payroll workflow passed through Step 4 summary and native calculation; final Run Payroll action intentionally not clicked",
+          "candidate_sha": "5c5eeeeaad3f946aa464bac02d47bfa18a4e341c",
+          "status": "isolated_backend_replay_check_pass_pending_reviewer_receipt",
+          "result": "candidate-bound backend replay check returned the original immutable result IDs and run digest for a fresh request key; full rendered requalification is pending; final Run Payroll action remains prohibited",
           "workflow": [
             "pay period selected",
             "active payroll employee selected",
@@ -40,7 +40,7 @@
             "native calculation returned HTTP 200",
             "payroll register rendered"
           ],
-          "browser_receipt_sha256": "16010a1108dae025c14dfab443809da55da3618215e5736a596f8a8ffe66d02a",
+          "browser_receipt_sha256": null,
           "receipt_sha256": "768d4e5fdd6fa4796eb993548d46eb528e7ec61de41e7ce5eaa09c084b90f37e",
           "screenshot_sha256": "478005dc0e97129c3931c08647a0dade953123e86cd7cad41b3eb3aa9ca544fa",
           "runtime": "disposable PostgreSQL/Redis/Chromium isolated qualification runtime",
@@ -58,7 +58,7 @@
         ],
       "runtime": "disposable PostgreSQL 16 with application ASGI transport; no protected records",
       "runtime_binding": {
-        "candidate_sha": "718a6be7ebdaff055de8dd3fe7e577720f801dce",
+            "candidate_sha": "5c5eeeeaad3f946aa464bac02d47bfa18a4e341c",
         "project": "acp_application_acceptance_718a",
         "url": "http://127.0.0.1:64219",
         "postgres_loopback": "127.0.0.1:64218",
