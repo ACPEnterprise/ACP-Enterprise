@@ -1,5 +1,5 @@
 {
-  "register": "OM2 successor admission 2026-12-31",
+  "register": "OM2 and OM1-B successor admission 2026-12-31",
   "permanent_coordination_branch": "integration/operation-sunday-authoritative-20261231",
   "authoritative_baseline": "f3d6c5381dcd1fdbd0b2c996f1bc06e06d4e1548",
   "deployed_beta": "dfb82efa9c1aeb5bbee3e086e6d2f34863f1d8d2",
@@ -33,6 +33,15 @@
       "review": "PENDING_EXACT_RUNTIME_AND_CUSTODY",
       "custody": "PROTECTED_FINANCIAL_EVIDENCE_CUSTODY_OPEN",
       "scope": "accounting/Luminary recovery and weekly break-even; no financial mutation or deployment"
+    },
+    {
+      "lane": "OM1-B Native Pricing Engine",
+      "candidate": "2e318b413fcc4f447c8c4022035e0bf501e43eaa",
+      "handoff": "work/om1b-native-pricing-engine-final-qualification-20261129",
+      "migration_prerequisite": "c8e2g4i6k8m1",
+      "status": "ADMITTED_COMPATIBILITY_RECONCILIATION",
+      "review": "PENDING_LINEAGE_COMPATIBLE_SUCCESSOR_AND_EXACT_RUNTIME",
+      "scope": "native pricing engine, editable labor/markup policy, catalog services/materials and estimate integration; no Beta migration or unapproved selling prices"
     }
   ],
   "known_evidence": {
@@ -40,12 +49,13 @@
     "payroll_prior_disposition": "REJECTED_DO_NOT_REUSE",
     "payroll_handoff_claim": "74 backend focused tests, 13 frontend tests, six rendered calculation weeks and six fresh browser replays; synthetic only",
     "crm_handoff_claim": "desktop/mobile synthetic booking and migration rehearsal; hosted/protected acceptance not claimed",
-    "accounting_handoff_claim": "isolated build and selected owner-finance tests; custody issue remains open and protected admission not claimed"
+    "accounting_handoff_claim": "isolated build and selected owner-finance tests; custody issue remains open and protected admission not claimed",
+    "pricing_handoff_claim": "nine isolated backend/catalog tests and ten real service scenarios; exact current-lineage browser qualification remains outstanding"
   },
   "reviewer": {
     "task_id": "01a28145-a35a-7193-adb4-e210bc53b12e",
     "last_status": "NO_EXACT_RUNTIME_FOR_NEW_SUCCESSORS",
     "rule": "Do not reuse older runtime receipts"
   },
-  "release_guard": "No deployment until migration compatibility, exact rendered qualification, independent review and custody gates pass. No payroll execution, payment, filing, provider write or protected-record mutation."
+  "release_guard": "No deployment until migration compatibility, exact rendered qualification, independent review and custody gates pass. No payroll execution, payment, filing, provider write, unapproved price activation or protected-record mutation."
 }
