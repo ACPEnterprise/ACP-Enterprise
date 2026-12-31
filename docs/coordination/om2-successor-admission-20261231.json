@@ -4,48 +4,11 @@
   "authoritative_baseline": "f3d6c5381dcd1fdbd0b2c996f1bc06e06d4e1548",
   "deployed_beta": "dfb82efa9c1aeb5bbee3e086e6d2f34863f1d8d2",
   "admissions": [
-    {
-      "lane": "OM2-A CRM and Dispatch",
-      "candidate": "630e2d6dfd6294b9a6d434d6bb56fdb4bd4f2399",
-      "migration_head": "ca90102bf731",
-      "status": "ADMITTED_CONTROLLED_INTEGRATION_REVIEW",
-      "review": "PENDING_EXACT_RUNTIME"
-    },
-    {
-      "lane": "OM2-B Payroll",
-      "candidate": "cf2e24e896b9f67a2dc5189de9e1bb79538316cf",
-      "replaces": "2346bc154fda62712e9a1238cebfcbcb4b2f92cc",
-      "migration_dependency": "t7v9x1z3b5d7",
-      "status": "ADMITTED_EXACT_RUNTIME_REVIEW_REQUIRED",
-      "review": "PENDING_EXACT_RUNTIME"
-    },
-    {
-      "lane": "OM2-C Accounting and Luminary",
-      "candidate": "6d16aac82e7344f3afe63c07117b3dece92d938b",
-      "migration_head": "t7v9x1z3b5d7",
-      "status": "ADMITTED_CONTROLLED_INTEGRATION_REVIEW",
-      "review": "PENDING_EXACT_RUNTIME_AND_CUSTODY",
-      "custody": "PROTECTED_FINANCIAL_EVIDENCE_CUSTODY_OPEN"
-    },
-    {
-      "lane": "OM1-B Native Pricing Engine",
-      "superseded_candidate": "2e318b413fcc4f447c8c4022035e0bf501e43eaa",
-      "candidate": "3e6fb1eafcc6a88ad9ea2ea23f42e63271ed218c",
-      "handoff": "work/om1b-native-pricing-engine-final-qualification-20261129",
-      "migration_prerequisite": "c8e2g4i6k8m1",
-      "status": "ADMITTED_COMPATIBILITY_RECONCILIATION",
-      "review": "PENDING_LINEAGE_RECONCILIATION_AND_COMPOSED_RUNTIME",
-      "isolated_evidence": "desktop/tablet/mobile rendered qualification, governed draft approval and fresh-session readback"
-    },
-    {
-      "lane": "OM1-A Automatic Estimate Workflow",
-      "candidate": "6410a9d74d530193a69a00205bafb51a4ee55a84",
-      "handoff": "work/om1a-lia-ux-20261230",
-      "composed_with": "3e6fb1eafcc6a88ad9ea2ea23f42e63271ed218c",
-      "status": "ADMITTED_INTEGRATED_ESTIMATE_REVIEW",
-      "review": "PENDING_EXACT_COMPOSED_RUNTIME",
-      "scope": "native estimate calculation, formatted proposal, governed save and fresh-session readback"
-    }
+    {"lane":"OM2-A CRM and Dispatch","candidate":"630e2d6dfd6294b9a6d434d6bb56fdb4bd4f2399","migration_head":"ca90102bf731","status":"ADMITTED_CONTROLLED_INTEGRATION_REVIEW","review":"PENDING_EXACT_RUNTIME"},
+    {"lane":"OM2-B Payroll","candidate":"cf2e24e896b9f67a2dc5189de9e1bb79538316cf","replaces":"2346bc154fda62712e9a1238cebfcbcb4b2f92cc","migration_dependency":"t7v9x1z3b5d7","status":"ADMITTED_EXACT_RUNTIME_REVIEW_REQUIRED","review":"PENDING_EXACT_RUNTIME"},
+    {"lane":"OM2-C Accounting and Luminary","candidate":"6d16aac82e7344f3afe63c07117b3dece92d938b","migration_head":"t7v9x1z3b5d7","status":"ADMITTED_CONTROLLED_INTEGRATION_REVIEW","review":"PENDING_EXACT_RUNTIME_AND_CUSTODY","custody":"PROTECTED_FINANCIAL_EVIDENCE_CUSTODY_OPEN"},
+    {"lane":"OM1-B Native Pricing Engine","superseded_candidate":"2e318b413fcc4f447c8c4022035e0bf501e43eaa","candidate":"3e6fb1eafcc6a88ad9ea2ea23f42e63271ed218c","migration_prerequisite":"c8e2g4i6k8m1","status":"ADMITTED_COMPATIBILITY_RECONCILIATION","review":"PENDING_LINEAGE_RECONCILIATION_AND_COMPOSED_RUNTIME","isolated_evidence":"desktop/tablet/mobile rendered qualification, governed draft approval and fresh-session readback"},
+    {"lane":"OM1-A Automatic Estimate Workflow","superseded_candidate":"6410a9d74d530193a69a00205bafb51a4ee55a84","candidate":"df933378dc7cb1ed69a4a52ed3fc1a388da87893","composed_with":"3e6fb1eafcc6a88ad9ea2ea23f42e63271ed218c","status":"BLOCKED_DUPLICATE_PRICING_CONTRACT","review":"REQUIRES_SELECTIVE_CORRECTION","conflict":"Adds a second backend/app/pricing_intelligence/catalog_contract.py and calculate_dynamic_estimate instead of calling OM1-B calculate_catalog_estimate","scope":"dynamic LIA estimate calculation; no qualification or deployment as-is"}
   ],
-  "release_guard": "No deployment until migration compatibility, exact rendered qualification and independent review pass. No payroll execution, payment, filing, provider write, unapproved price activation or protected-record mutation."
+  "release_guard":"No deployment until migration compatibility, exact rendered qualification, one authoritative pricing contract and independent review pass. No payroll execution, payment, filing, provider write, unapproved price activation or protected-record mutation."
 }
