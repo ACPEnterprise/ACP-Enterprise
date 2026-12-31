@@ -4,6 +4,7 @@ import { Mic, MicOff, RotateCcw, Square, Volume2 } from "lucide-react";
 import { useLiaVoice } from "../../hooks/useLiaVoice";
 import type { LiaResponse } from "../../types/lia";
 import { Alert, Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../ui";
+import { liaDeliveryStyle } from "./voiceDelivery";
 import { liaVoiceEvaluationCorpus } from "./voiceEvaluation";
 
 export function LiaVoicePanel({
@@ -36,7 +37,7 @@ export function LiaVoicePanel({
           Voice conversation
         </CardTitle>
         <CardDescription>
-          Voice is user-initiated only. LIA never plays an answer automatically.
+          Voice is user-initiated only. {result ? "An answer is ready for optional local playback." : "LIA never plays an answer automatically."}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">

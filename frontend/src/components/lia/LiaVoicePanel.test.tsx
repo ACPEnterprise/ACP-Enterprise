@@ -158,7 +158,7 @@ describe("LIA voice panel", () => {
     expect(speech.cancel).toHaveBeenCalled();
   });
 
-  it("speaks a new authorized answer and allows immediate interruption", () => {
+  it("does not automatically speak a new authorized answer", () => {
     render(
       <LiaVoicePanel
         busy={false}
@@ -167,18 +167,8 @@ describe("LIA voice panel", () => {
         onSubmit={vi.fn()}
       />,
     );
-    expect(speech.speak).toHaveBeenCalledOnce();
-    const utterance = speech.speak.mock.calls[0]?.[0];
-    expect(utterance?.rate).toBeGreaterThanOrEqual(0.86);
-    expect(utterance?.rate).toBeLessThanOrEqual(1);
-    expect(utterance?.pitch).toBeGreaterThanOrEqual(0.98);
-    expect(utterance?.pitch).toBeLessThanOrEqual(1.04);
-    expect(utterance?.lang).toBe("en-US");
-    expect(utterance?.voice?.name).toBe("System English");
-    expect(screen.getByText("SPEAKING")).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Interrupt LIA" }));
-    expect(speech.cancel).toHaveBeenCalled();
-    expect(screen.getByText("LISTENING")).toBeVisible();
+    expect(speech.speak).not.toHaveBeenCalled();
+    expect(screen.queryByText("SPEAKING")).not.toBeInTheDocument();
   });
 
   it("refreshes deterministic inventory when the browser announces voiceschanged", () => {
@@ -197,7 +187,7 @@ describe("LIA voice panel", () => {
     view.rerender(
       <LiaVoicePanel busy={false} result={response()} onDraft={vi.fn()} onSubmit={vi.fn()} />,
     );
-    expect(speech.speak.mock.calls.at(-1)?.[0].voice?.voiceURI).toBe("reviewed-local");
+    expect(speech.speak).not.toHaveBeenCalled();
   });
 
   it("previews a reviewed local voice without changing LIA semantics", () => {
