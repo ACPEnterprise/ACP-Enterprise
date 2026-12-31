@@ -1,11 +1,12 @@
 {
-  "register_version": "2026-12-30.om2.v1",
+  "register_version": "2026-12-30.enterprise.v2",
   "owner": "Laptop Master",
   "workspace": "ACP-Enterprise-QBO-Intelligence-Reconciliation-20261216",
   "authoritative_baseline": {
     "sha": "910a6b906391d71d09e2c69c9304861748883e6d",
     "schema": "s6u8w0y2a4c6",
-    "status": "deployed_beta_baseline_preserved"
+    "status": "deployed_beta_baseline_preserved",
+    "latest_master_integration_head": "897a11bdc1c9af2a4caf9c504bef49ea61d428c3"
   },
   "entries": [
     {
@@ -118,6 +119,56 @@
         "status": "open",
         "required_next_step": "approved read-only host custody access or signed custodian aggregate receipt"
       }
+    },
+    {
+      "lane": "OM1-A LIA interface",
+      "development_owner": "OM1-A",
+      "candidate_sha": "896d20e3797c6999c4514ee9cba34bec32a0ca9e",
+      "baseline_sha": "910a6b906391d71d09e2c69c9304861748883e6d",
+      "handoff": "https://github.com/ACPEnterprise/ACP-Enterprise/commit/896d20e3797c6999c4514ee9cba34bec32a0ca9e",
+      "recipient_acknowledgment": "Laptop Master fetched the exact candidate and completed a selective compatibility inventory.",
+      "dependencies": [
+        "current Beta frontend and LIA contracts",
+        "structured answer response contract",
+        "independent rendered LIA qualification"
+      ],
+      "qualification": {
+        "status": "selective_renderer_recovered_local_qualification_pending",
+        "candidate_lineage": "divergent_from_deployed_beta",
+        "changed_path_count_relative_to_beta": 3110,
+        "recovered_now": [
+          "question-independent structured LIA response renderer",
+          "Markdown headings, emphasis, lists and tables",
+          "automatic voice playback disabled"
+        ],
+        "scope_limit": "candidate-wide merge rejected; no claim of complete OM1-A candidate qualification"
+      },
+      "integration_status": "selective_components_integrated_on_master_head",
+      "deployment_status": "not_deployed"
+    },
+    {
+      "lane": "OM1-B pricing engine",
+      "development_owner": "OM1-B",
+      "candidate_sha": "974b73f73affa887a94b417c661a1c96f769409f",
+      "baseline_sha": "910a6b906391d71d09e2c69c9304861748883e6d",
+      "handoff": "https://github.com/ACPEnterprise/ACP-Enterprise/commit/974b73f73affa887a94b417c661a1c96f769409f",
+      "recipient_acknowledgment": "Laptop Master fetched the exact candidate and compared its pricing package and migration chain against Beta.",
+      "dependencies": [
+        "current Price Book pricing endpoints and catalog import workflow",
+        "one coherent Beta Alembic lineage",
+        "approved company pricing policy",
+        "independent authenticated Price Book and Estimates qualification"
+      ],
+      "qualification": {
+        "status": "not_admitted_candidate_requires_selective_recovery",
+        "candidate_lineage": "divergent_from_deployed_beta",
+        "changed_path_count_relative_to_beta": 2725,
+        "migration_risk": "candidate migration c8e2g4i6k8m1 revises deleted divergent parent b7d9f1h3j5l8 and cannot be applied to deployed schema s6u8w0y2a4c6 without a compatible successor migration",
+        "overlap_finding": "current Beta already contains native Price Book pricing calculation, tiered markup inputs, custom estimate snapshots and LIA pricing integration; importing pricing_intelligence wholesale would create a competing engine",
+        "scope_limit": "no catalog activation or selling-price approval claimed"
+      },
+      "integration_status": "acknowledged_selective_recovery_required",
+      "deployment_status": "not_deployed"
     }
   ],
   "release_control": {
