@@ -40,7 +40,7 @@
             "native calculation returned HTTP 200",
             "payroll register rendered"
           ],
-          "browser_receipt_sha256": null,
+          "browser_receipt_sha256": "3b37d226dbeb5f3bab73be16485095201e2d47b14c606dcb3ce7dcabbd51f581",
           "receipt_sha256": "768d4e5fdd6fa4796eb993548d46eb528e7ec61de41e7ce5eaa09c084b90f37e",
           "screenshot_sha256": "478005dc0e97129c3931c08647a0dade953123e86cd7cad41b3eb3aa9ca544fa",
           "runtime": "disposable PostgreSQL/Redis/Chromium isolated qualification runtime",
