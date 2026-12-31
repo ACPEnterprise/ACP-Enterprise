@@ -367,7 +367,11 @@ def seed_payroll_browser_fixture(
             base_url,
             "POST",
             f"/api/v1/timekeeping/entries/{revision_id}/approve",
-            token=owner_token,
+            # The seeded technician is represented by the owner-created
+            # employee record in this disposable tenant.  Approval must be
+            # performed by the separate synthetic approver, matching the
+            # production rule that an employee cannot approve their own time.
+            token=approver_token,
             company_id=company_id,
             branch_id=branch_id,
             expected={200},
