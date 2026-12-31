@@ -349,7 +349,7 @@ def seed_payroll_browser_fixture(
                 "approved_duration_minutes": 480,
                 "reason": "Disposable rendered Payroll qualification fixture",
             },
-            expected={201},
+            expected={200},
         )
         if not isinstance(entry, dict) or not entry.get("revision_id"):
             raise AcceptanceFailure("Payroll browser fixture time entry failed")
