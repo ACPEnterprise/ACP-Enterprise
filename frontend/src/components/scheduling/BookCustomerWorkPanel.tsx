@@ -2,12 +2,14 @@ import { useState, type FormEvent } from "react";
 import { Link } from "react-router";
 
 import { useAuth } from "../../auth";
+import { assignPrimary } from "../../api/dispatch";
 import { useCustomerDetail, useCustomerList } from "../../hooks/useCustomers";
 import { useCreateServiceRequest } from "../../hooks/useOperations";
 import { addCustomerProperty, createCustomer } from "../../api/customers";
 import { appointmentDetailPath, jobDetailPath, schedulingReturnPath, withSchedulingReturn } from "../../routing/paths";
 import type { JobPriority } from "../../types/jobs";
 import type { ServiceRequestCreateInput } from "../../types/operations";
+import type { BranchCalendarTechnician } from "../../types/scheduling";
 import { schedulingMutationRecovery } from "./schedulingRecovery";
 import {
   Alert,
@@ -30,12 +32,14 @@ const nextOfficeSlot = (date: Date) => {
   return slot;
 };
 
-export function BookCustomerWorkPanel({ onClose, returnTo, initialStartAt, initialStartMinute, dispatchTechnicianLabel }: {
+export function BookCustomerWorkPanel({ onClose, returnTo, initialStartAt, initialStartMinute, initialTechnicianId, dispatchTechnicianLabel, technicians = [] }: {
   readonly onClose: () => void;
   readonly returnTo?: string;
   readonly initialStartAt?: Date;
   readonly initialStartMinute?: number;
+  readonly initialTechnicianId?: string;
   readonly dispatchTechnicianLabel?: string;
+  readonly technicians?: readonly BranchCalendarTechnician[];
 }) {
   const { activeCompany } = useAuth();
   const create = useCreateServiceRequest();
@@ -48,6 +52,7 @@ export function BookCustomerWorkPanel({ onClose, returnTo, initialStartAt, initi
     activeCompany?.default_branch_id ?? activeCompany?.branches[0]?.id ?? "",
   );
   const [locationId, setLocationId] = useState("");
+  const [technicianId, setTechnicianId] = useState(initialTechnicianId ?? "");
   const [startAt, setStartAt] = useState(() => {
     const start = initialStartAt ? new Date(initialStartAt) : new Date(Date.now() + 60 * 60 * 1000);
     if (initialStartAt && initialStartMinute !== undefined) start.setMinutes(initialStartMinute, 0, 0);
@@ -69,6 +74,10 @@ export function BookCustomerWorkPanel({ onClose, returnTo, initialStartAt, initi
   const [duplicateWarnings, setDuplicateWarnings] = useState(0);
   const [createdCustomer, setCreatedCustomer] = useState<{ id: string; displayName: string } | null>(null);
   const [recentIntake, setRecentIntake] = useState<{ customerId: string; customerName: string; locationId: string; locationLabel: string } | null>(null);
+  const [assignmentState, setAssignmentState] = useState<"not_requested" | "pending" | "assigned" | "failed">(
+    initialTechnicianId ? "pending" : "not_requested",
+  );
+  const [assignmentError, setAssignmentError] = useState<string | null>(null);
   const confirmIntake = async () => {
     setIntakePending(true);
     setIntakeError(null);
@@ -166,7 +175,29 @@ export function BookCustomerWorkPanel({ onClose, returnTo, initialStartAt, initi
   const confirm = () => {
     if (!confirmation || !pendingRequest) return;
     create.mutate(pendingRequest.input, {
-      onSuccess: () => { setConfirmation(null); setPendingRequest(null); },
+      onSuccess: async (result) => {
+        setConfirmation(null);
+        setPendingRequest(null);
+        if (!technicianId) {
+          setAssignmentState("not_requested");
+          return;
+        }
+        setAssignmentState("pending");
+        setAssignmentError(null);
+        try {
+          await assignPrimary(
+            result.appointment.id,
+            technicianId,
+            "Assigned during customer booking",
+            undefined,
+            `booking-assignment:${pendingRequest.input.request_id}`,
+          );
+          setAssignmentState("assigned");
+        } catch (error) {
+          setAssignmentState("failed");
+          setAssignmentError(error instanceof Error ? error.message : "Technician assignment needs attention.");
+        }
+      },
       onError: () => setConfirmation(null),
     });
   };
@@ -188,8 +219,9 @@ export function BookCustomerWorkPanel({ onClose, returnTo, initialStartAt, initi
       )}
       {error && <Alert className="mt-4" variant="danger" title={error.title} action={error.retryLabel && pendingRequest ? <Button variant="outline" onClick={() => setConfirmation(pendingRequest.input.request_id)} disabled={create.isPending}>{error.retryLabel}</Button> : undefined}><strong>{error.state.replaceAll("_", " ")}</strong> — {error.message}</Alert>}
       {create.data && (
-        <Alert className="mt-4" variant="success" title="Work booked">
-          Appointment {create.data.appointment.appointment_number} and draft job {create.data.job.job_number} were saved. Choose Assign in Dispatch when you are ready to select a technician.
+        <Alert className="mt-4" variant={assignmentState === "failed" ? "warning" : "success"} title={assignmentState === "assigned" ? "Work booked and assigned" : assignmentState === "failed" ? "Work booked; assignment needs attention" : "Work booked"}>
+          Appointment {create.data.appointment.appointment_number} and draft job {create.data.job.job_number} were saved.{assignmentState === "assigned" ? ` ${dispatchTechnicianLabel ?? "The selected technician"} was assigned.` : assignmentState === "pending" ? " Assigning the selected technician…" : " Choose Assign in Dispatch when you are ready to select a technician."}
+          {assignmentError && <span className="mt-1 block text-sm">{assignmentError}</span>}
           <div className="mt-3 flex flex-wrap gap-3">
             <Link className="font-semibold text-action-primary underline" to={returnTo ? withSchedulingReturn(appointmentDetailPath(create.data.appointment.id), returnTo) : appointmentDetailPath(create.data.appointment.id)}>Open Appointment</Link>
             <Link className="font-semibold text-action-primary underline" to={returnTo ? withSchedulingReturn(jobDetailPath(create.data.job.id), returnTo) : jobDetailPath(create.data.job.id)}>Open Job</Link>
@@ -220,14 +252,22 @@ export function BookCustomerWorkPanel({ onClose, returnTo, initialStartAt, initi
         )}
         {customerMode === "existing" && <>
         <Field label="Find Customer" helperText={customers.isError ? "Customer search is unavailable." : "Shows up to 25 matching customers you can access."}>
-          <Input value={customerSearch} onChange={(event) => setCustomerSearch(event.target.value)} placeholder="Name or customer number" />
+          <Input value={customerSearch} onChange={(event) => { setCustomerSearch(event.target.value); setCustomerId(""); setLocationId(""); }} placeholder="Name or customer number" autoComplete="off" />
         </Field>
         <Field label="Customer" required>
-          <Select value={customerId} onChange={(event) => { setCustomerId(event.target.value); setLocationId(""); }} required>
+          <Select value={customerId} onChange={(event) => { const nextId = event.target.value; setCustomerId(nextId); setLocationId(""); const next = customers.data?.items.find((item) => item.id === nextId); if (next) setCustomerSearch(next.display_name || next.business_name || `${next.first_name ?? ""} ${next.last_name ?? ""}`.trim()); }} required>
             <option value="">Select Customer</option>
             {(customers.data?.items ?? []).map((item) => <option value={item.id} key={item.id}>{item.business_name || `${item.first_name ?? ""} ${item.last_name ?? ""}`.trim()}</option>)}
             {recentIntake && !(customers.data?.items ?? []).some((item) => item.id === recentIntake.customerId) ? <option value={recentIntake.customerId}>{recentIntake.customerName}</option> : null}
           </Select>
+          {customerSearch.trim() && !customerId && (customers.data?.items ?? []).length > 0 && (
+            <div className="mt-2 rounded-lg border border-stroke bg-surface" role="listbox" aria-label="Customer matches">
+              {(customers.data?.items ?? []).slice(0, 8).map((item) => {
+                const name = item.display_name || item.business_name || `${item.first_name ?? ""} ${item.last_name ?? ""}`.trim();
+                return <button type="button" role="option" aria-selected="false" className="block w-full px-3 py-2 text-left text-sm hover:bg-surface-muted" key={item.id} onClick={() => { setCustomerId(item.id); setCustomerSearch(name); setLocationId(""); }}>{name}{item.customer_number ? ` · ${item.customer_number}` : ""}</button>;
+              })}
+            </div>
+          )}
         </Field>
         <Field label="Service Location" required helperText={customerId && customer.data?.properties.length === 0 ? "This Customer has no authorized Service Locations." : undefined}>
           <Select value={locationId} onChange={(event) => setLocationId(event.target.value)} disabled={!customerId || customer.isLoading} required>
@@ -237,6 +277,14 @@ export function BookCustomerWorkPanel({ onClose, returnTo, initialStartAt, initi
           </Select>
         </Field>
         </>}
+        {technicians.length > 0 && (
+          <Field label="Technician" helperText={initialTechnicianId ? "Selected from the calendar. You can change it before booking." : "Optional; you can assign this work later in Dispatch."}>
+            <Select value={technicianId} onChange={(event) => setTechnicianId(event.target.value)}>
+              <option value="">Unassigned</option>
+              {technicians.map((technician) => <option value={technician.employee_id} key={technician.employee_id} disabled={technician.readiness !== "AVAILABLE"}>{technician.display_name}{technician.readiness !== "AVAILABLE" ? ` — ${technician.readiness.toLowerCase()}` : ""}</option>)}
+            </Select>
+          </Field>
+        )}
         <Field label="Branch" required>
           <Select value={branchId} onChange={(event) => setBranchId(event.target.value)} required>
             <option value="">Select Branch</option>
