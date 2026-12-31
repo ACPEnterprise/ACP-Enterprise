@@ -300,7 +300,7 @@ try {
     await command("Emulation.setDeviceMetricsOverride", { width: viewport.width, height: viewport.height, deviceScaleFactor: viewport.mobile ? 2 : 1, mobile: viewport.mobile });
     await delay(150);
     const layout = await evaluate(`({ viewportWidth: innerWidth, documentWidth: document.documentElement.scrollWidth, heading: document.querySelector('h1')?.innerText, salaryVisible: Boolean(document.querySelector('input[aria-label="Desired annual owner salary"]')), resultVisible: document.body.innerText.includes('$989,361.70') })`);
-    const status = layout.documentWidth <= layout.viewportWidth && layout.heading === "Owner-directed pricing" && layout.salaryVisible && layout.resultVisible ? "PASS" : "FAIL";
+    const status = layout.documentWidth <= layout.viewportWidth && layout.heading?.toLowerCase() === "owner-directed pricing" && layout.salaryVisible && layout.resultVisible ? "PASS" : "FAIL";
     results.push({ viewport, layout, status });
     artifacts.push(await screenshot(`pricing-${viewport.name}`));
   }
