@@ -1153,9 +1153,12 @@ async def draft_input(
         raise HTTPException(
             422, "Payroll input key is not supported by this operating contract."
         )
-    expected_domain = (
-        "deduction" if body.authority_key in _DEDUCTION_INPUT_KEYS else "tax"
-    )
+    if body.authority_key in _DEDUCTION_INPUT_KEYS:
+        expected_domain = "deduction"
+    elif body.domain == "employer_contribution":
+        expected_domain = "employer_contribution"
+    else:
+        expected_domain = "tax"
     if body.domain != expected_domain:
         raise HTTPException(
             422, "Payroll input key does not match its authoritative domain."
@@ -1166,9 +1169,9 @@ async def draft_input(
         raise HTTPException(422, "Protected Payroll input contains unsupported fields.")
     domain = PayrollInputDomain(body.domain)
     permission = (
-        PayrollPermission.TAX_AUTHORITY_MANAGE
-        if domain is PayrollInputDomain.TAX
-        else PayrollPermission.DEDUCTION_AUTHORITY_MANAGE
+        PayrollPermission.DEDUCTION_AUTHORITY_MANAGE
+        if domain is PayrollInputDomain.DEDUCTION
+        else PayrollPermission.TAX_AUTHORITY_MANAGE
     )
     if not context.has_permission(permission):
         raise HTTPException(403, "Permission denied.")

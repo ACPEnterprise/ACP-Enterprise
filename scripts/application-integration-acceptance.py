@@ -107,6 +107,228 @@ def digest(document: object) -> str:
     ).hexdigest()
 
 
+def seed_payroll_browser_fixture(
+    base_url: str,
+    *,
+    owner_token: str,
+    company_id: str,
+    branch_id: str,
+    employee_id: str,
+    period: dict[str, object],
+    suffix: str,
+) -> None:
+    """Prepare ordinary approved Payroll inputs in the disposable tenant.
+
+    This is qualification data only.  It uses the same authenticated setup
+    APIs as an operator and never runs, pays, posts, files, or remits payroll.
+    A second synthetic Company Administrator approves drafted authorities so
+    the fixture exercises the governed approval boundary.
+    """
+    approver_email = f"payroll-approver-{suffix}@example.test"
+    approver_password = secrets.token_urlsafe(24) + "Aa1!"
+    _, approver = request(
+        base_url,
+        "POST",
+        "/api/v1/workforce/administration/employee-onboarding",
+        token=owner_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        body={
+            "request_key": f"payroll-approver-{suffix}",
+            "first_name": "Payroll",
+            "last_name": "Approver",
+            "email": approver_email,
+            "phone": "7275550111",
+            "branch_id": branch_id,
+            "access_profile": "COMPANY_ADMINISTRATOR",
+            "temporary_password": approver_password,
+            "confirm_temporary_password": approver_password,
+            "require_password_change": False,
+        },
+        expected={201},
+    )
+    if not isinstance(approver, dict) or not approver.get("employee_id"):
+        raise AcceptanceFailure("Payroll browser fixture approver onboarding failed")
+    approver_login = login(base_url, approver_email, approver_password)
+    approver_token = str(approver_login["access_token"])
+    period_start = str(period["period_start"])
+
+    policy_status, policy = request(
+        base_url,
+        "POST",
+        "/api/v1/payroll/operator/policy/draft",
+        token=owner_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        body={
+            "policy_version": 1,
+            "effective_start": period_start,
+            "pay_frequency": "weekly",
+            "schedule_definition_id": "all-county.weekly-saturday-friday.v1",
+            "schedule_version": 1,
+            "regular_earning_categories": ["approved_hours_worked"],
+            "overtime": {
+                "weekly_threshold_minutes": 2400,
+                "daily_threshold_minutes": None,
+                "multiplier": "1.5",
+                "double_time_threshold_minutes": None,
+                "double_time_multiplier": None,
+                "workweek_start_day": 5,
+                "workweek_start_time": "00:00",
+                "included_earning_categories": ["approved_hours_worked"],
+                "excluded_earning_categories": ["pto", "vacation", "sick", "holiday", "other_leave"],
+            },
+            "break_treatment": "exclude_recorded_approved_unpaid_breaks",
+            "leave_category_refs": [],
+            "holiday_policy_ref": None,
+            "pto_policy_ref": None,
+            "salaried_time_requirement": "not_required",
+            "minimum_increment_minutes": None,
+            "rounding_rule": None,
+            "pre_finalization_correction_treatment": "append_only_correction_reapproval_and_reseal",
+            "post_finalization_adjustment_treatment": "append_only_retroactive_adjustment_required",
+            "post_payment_adjustment_treatment": "append_only_post_payment_adjustment_required",
+            "cutoff_rule": "all_time_submitted_and_manager_approved_before_calculation",
+            "required_time_approvals": 1,
+            "compensation_authority_required": True,
+            "payroll_run_approval_mode": "single_authorized_user",
+            "audit_reason": "Disposable rendered Payroll qualification fixture",
+        },
+        expected={200},
+    )
+    if policy_status != 200 or not isinstance(policy, dict) or not policy.get("id"):
+        raise AcceptanceFailure("Payroll browser fixture policy draft failed")
+    request(
+        base_url,
+        "POST",
+        f"/api/v1/payroll/operator/policy/{policy['id']}/approve",
+        token=approver_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        expected={200},
+    )
+
+    _, compensation = request(
+        base_url,
+        "POST",
+        f"/api/v1/payroll/setup/employees/{employee_id}/compensations",
+        token=owner_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        body={
+            "effective_start": period_start,
+            "compensation_type": "hourly",
+            "hourly_rate": "25.00",
+            "additional_earning_types": [],
+            "audit_reason": "Disposable rendered Payroll qualification fixture",
+        },
+        expected={201},
+    )
+    if not isinstance(compensation, dict) or not compensation.get("id"):
+        raise AcceptanceFailure("Payroll browser fixture compensation draft failed")
+    request(
+        base_url,
+        "POST",
+        f"/api/v1/payroll/setup/compensations/{compensation['id']}/approve",
+        token=approver_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        expected={200},
+    )
+
+    protected_w4 = {
+        "filing_status": "single_or_married_filing_separately",
+        "step_2_checked": False,
+        "step_3_credits": "0",
+        "step_4a_other_income": "0",
+        "step_4b_deductions": "0",
+        "step_4c_extra_withholding": "0",
+        "social_security_wages_ytd": "0",
+        "medicare_wages_ytd": "0",
+    }
+    authorities = (
+        ("tax", "federal_income_tax"),
+        ("tax", "social_security_employee"),
+        ("tax", "medicare_employee"),
+        ("employer_contribution", "social_security_employer"),
+        ("employer_contribution", "medicare_employer"),
+    )
+    for domain, authority_key in authorities:
+        _, authority = request(
+            base_url,
+            "POST",
+            f"/api/v1/payroll/setup/employees/{employee_id}/inputs",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={
+                "domain": domain,
+                "authority_key": authority_key,
+                "applicability": "required",
+                "effective_start": period_start,
+                "jurisdiction_reference": "US-FL",
+                "calculation_basis": "federal_2026",
+                "public_parameters": {},
+                "protected_values": protected_w4,
+                "audit_reason": "Disposable rendered Payroll qualification fixture",
+            },
+            expected={201},
+        )
+        if not isinstance(authority, dict) or not authority.get("id"):
+            raise AcceptanceFailure(f"Payroll browser fixture authority draft failed: {authority_key}")
+        request(
+            base_url,
+            "POST",
+            f"/api/v1/payroll/setup/inputs/{authority['id']}/approve",
+            token=approver_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            expected={200},
+        )
+
+    start = date.fromisoformat(period_start)
+    for offset in range(7):
+        work_date = start + timedelta(days=offset)
+        _, entry = request(
+            base_url,
+            "POST",
+            "/api/v1/timekeeping/entries/manual",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            idempotency_key=f"payroll-browser-time-{suffix}-{work_date.isoformat()}",
+            body={
+                "employee_id": employee_id,
+                "work_date": work_date.isoformat(),
+                "timezone": "America/New_York",
+                "approved_duration_minutes": 480,
+                "reason": "Disposable rendered Payroll qualification fixture",
+            },
+            expected={201},
+        )
+        if not isinstance(entry, dict) or not entry.get("revision_id"):
+            raise AcceptanceFailure("Payroll browser fixture time entry failed")
+        revision_id = str(entry["revision_id"])
+        request(
+            base_url,
+            "POST",
+            f"/api/v1/timekeeping/entries/{revision_id}/submit",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            expected={200},
+        )
+        request(
+            base_url,
+            "POST",
+            f"/api/v1/timekeeping/entries/{revision_id}/approve",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            expected={200},
+        )
+
+
 def golden_workflow_flow(
     base_url: str,
     *,
@@ -2980,6 +3202,15 @@ def initial_flow(
             )
         if not isinstance(current_period, dict) or not current_period.get("id"):
             raise AcceptanceFailure("Payroll browser fixture could not establish a pay period")
+        seed_payroll_browser_fixture(
+            base_url,
+            owner_token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            employee_id=employee_id,
+            period=current_period,
+            suffix=suffix,
+        )
     scenario_number = 1
     if scenario_id:
         try:

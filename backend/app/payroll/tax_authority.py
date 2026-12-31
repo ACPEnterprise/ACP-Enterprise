@@ -799,17 +799,17 @@ class PayrollInputAuthorityService:
     @staticmethod
     def _manage_permission(domain: PayrollInputDomain) -> str:
         return (
-            PayrollPermission.TAX_AUTHORITY_MANAGE
-            if domain is PayrollInputDomain.TAX
-            else PayrollPermission.DEDUCTION_AUTHORITY_MANAGE
+            PayrollPermission.DEDUCTION_AUTHORITY_MANAGE
+            if domain is PayrollInputDomain.DEDUCTION
+            else PayrollPermission.TAX_AUTHORITY_MANAGE
         )
 
     @staticmethod
     def _approve_permission(domain: PayrollInputDomain) -> str:
         return (
-            PayrollPermission.TAX_AUTHORITY_APPROVE
-            if domain is PayrollInputDomain.TAX
-            else PayrollPermission.DEDUCTION_AUTHORITY_APPROVE
+            PayrollPermission.DEDUCTION_AUTHORITY_APPROVE
+            if domain is PayrollInputDomain.DEDUCTION
+            else PayrollPermission.TAX_AUTHORITY_APPROVE
         )
 
     @staticmethod
