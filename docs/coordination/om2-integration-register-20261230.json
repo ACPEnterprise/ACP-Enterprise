@@ -220,5 +220,21 @@
       "hostname": "https://beta.twelve-hats.com",
       "rollback_release": "/opt/acp-enterprise/releases/enterprise-beta-910a6b90"
     }
+  },
+  "sunday_completion_register": {
+    "path": "docs/coordination/sunday-completion-register-20261230.md",
+    "register_id": "SUNDAY-COMPLETION-2026-12-30.v1",
+    "audited_head": "b61df9233b267fe66b038ed92e98f1ff58b21523",
+    "scope": [
+      "CRM",
+      "booking",
+      "dispatch",
+      "technician_workforce",
+      "mobile",
+      "commercial"
+    ],
+    "disposition": "open_no_protected_operational_acceptance_credit",
+    "protected_mutations": false,
+    "deployment": false
   }
 }
