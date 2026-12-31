@@ -27,6 +27,14 @@
         "alembic_upgrade": "pass",
         "alembic_check": "pass",
         "tests": "18 passed",
+        "rendered_qualification_attempt": {
+          "candidate_sha": "32313b5a6e97cefbaee1c71f2a7e7acccae25026",
+          "status": "blocked_before_payroll_workflow",
+          "result": "initial authenticated application acceptance passed; generic bootstrap exposed no available payroll week",
+          "observed_endpoint": "GET /api/v1/timekeeping/pay-periods/current returned an empty result",
+          "interpretation": "qualification fixture limitation; no rendered payroll PASS claimed",
+          "beta_touched": false
+        },
         "coverage": [
           "employer Social Security and Medicare",
           "approved deduction",
