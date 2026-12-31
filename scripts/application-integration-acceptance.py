@@ -381,6 +381,24 @@ def seed_payroll_browser_fixture(
             expected={200},
         )
 
+    # Keep the synthetic approver outside the payroll-eligible roster used by
+    # the rendered workflow. The approval actor remains auditable, while
+    # Select All represents only the seeded payroll employee with complete
+    # hours and withholding evidence.
+    request(
+        base_url,
+        "POST",
+        f"/api/v1/workforce/administration/employees/{approver_employee_id}/deactivate",
+        token=owner_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        body={
+            "effective_date": date.today().isoformat(),
+            "reason": "Disposable rendered Payroll qualification approver",
+        },
+        expected={200},
+    )
+
 
 def golden_workflow_flow(
     base_url: str,
