@@ -235,6 +235,7 @@ export function PayrollRoute() {
       const existingPopulation = [...runEmployeeIds].sort();
       let id = runId;
       let supersededIdentity = runIdentity;
+      let matchedCalculatedRun = false;
       if (!id && registers.data) {
         const matchingRegister = registers.data.find((register) =>
           register.period_start === period?.period_start &&
@@ -243,10 +244,12 @@ export function PayrollRoute() {
         );
         if (matchingRegister) {
           supersededIdentity = matchingRegister.run_identity ?? null;
-          if (matchingRegister.lifecycle === "assembled") {
+          if (matchingRegister.lifecycle === "assembled" || matchingRegister.lifecycle === "calculated") {
             id = matchingRegister.run_id;
             setRunId(id);
             setRunEmployeeIds(selectedIds);
+            matchedCalculatedRun = matchingRegister.lifecycle === "calculated";
+            if (matchedCalculatedRun) setCalculatedRegister(matchingRegister);
           }
         }
       }
@@ -255,7 +258,11 @@ export function PayrollRoute() {
       // only when a governed time/earnings input or population actually
       // changed; otherwise a successor would manufacture new gross/tax
       // authorities for the same payroll and defeat duplicate protection.
-      const calculatedRunNeedsSuccessor = Boolean(id && calculatedRegister && calculatedRegister.run_id === id && inputsChanged);
+      const calculatedRunNeedsSuccessor = Boolean(
+        id && inputsChanged && (
+          matchedCalculatedRun || (calculatedRegister !== null && calculatedRegister.run_id === id)
+        )
+      );
       if (!id || calculatedRunNeedsSuccessor || existingPopulation.join(",") !== selectedIds.join(",")) {
         const assembled = await runActions.assemble.mutateAsync({
           pay_period_id: effectivePeriodId,
