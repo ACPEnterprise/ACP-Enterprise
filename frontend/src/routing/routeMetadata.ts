@@ -27,6 +27,15 @@ export const liaHandle = {
   },
 } as const satisfies ShellRouteHandle;
 
+export const liaDiagnosticsHandle = {
+  workspace: {
+    pageTitle: "LIA diagnostics",
+    breadcrumbs: [{ label: "LIA", path: "/lia" }, { label: "Diagnostics" }],
+    helpTopic: "lia",
+    aiContext: "lia-diagnostics",
+  },
+} as const satisfies ShellRouteHandle;
+
 export const accountSecurityHandle = {
   workspace: {
     pageTitle: "Account & Security",

@@ -41,6 +41,7 @@ import {
   revenueCycleHandle,
   jobsHandle,
   liaHandle,
+  liaDiagnosticsHandle,
   missionControlHandle,
   missionControlMetricHandle,
   onboardingHandle,
@@ -139,6 +140,13 @@ export const appRoutes: RouteObject[] = [
             handle: liaHandle,
             lazy: async () => ({
               Component: (await import("../routes/LiaRoute")).LiaRoute,
+            }),
+          },
+          {
+            path: "lia/diagnostics",
+            handle: liaDiagnosticsHandle,
+            lazy: async () => ({
+              Component: (await import("../routes/LiaDiagnosticsRoute")).LiaDiagnosticsRoute,
             }),
           },
           {

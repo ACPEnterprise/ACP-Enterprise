@@ -47,6 +47,44 @@ export interface LiaContextMetric {
   unit?: string;
 }
 
+export type LiaStructuredFormat = "text" | "currency" | "number" | "percent" | "date";
+
+export interface LiaStructuredTableColumn {
+  key: string;
+  label: string;
+  format?: LiaStructuredFormat;
+}
+
+export interface LiaStructuredTable {
+  type: "table";
+  title: string;
+  columns: LiaStructuredTableColumn[];
+  rows: Array<Record<string, unknown>>;
+  totals?: Record<string, unknown> | null;
+  missing_periods?: string[];
+}
+
+export interface LiaStructuredChart {
+  type: "chart";
+  title: string;
+  chart_type: "line" | "bar";
+  x_key: string;
+  series: Array<{ key: string; label: string; format?: "number" | "currency" | "percent" }>;
+  data: Array<Record<string, unknown>>;
+}
+
+export interface LiaStructuredNarrative {
+  type: "heading" | "paragraph" | "recommendation";
+  text: string;
+}
+
+export type LiaStructuredBlock = LiaStructuredTable | LiaStructuredChart | LiaStructuredNarrative;
+
+export interface LiaStructuredResult {
+  contract_version: string;
+  blocks: LiaStructuredBlock[];
+}
+
 export interface LiaResponse {
   request_id: string;
   conversation_id: string;
@@ -57,6 +95,7 @@ export interface LiaResponse {
     | "PARTIAL"
     | "INSUFFICIENT_EVIDENCE";
   answer: string;
+  structured_result?: LiaStructuredResult | null;
   response_mode: "BRIEF" | "NORMAL" | "DETAILED" | "EVIDENCE";
   evidence: LiaEvidence[];
   limitations: string[];

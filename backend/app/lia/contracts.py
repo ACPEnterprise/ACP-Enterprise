@@ -204,12 +204,55 @@ class ActionProposal(LiaSchema):
     digest: str
 
 
+class StructuredTableColumn(LiaSchema):
+    key: str = Field(min_length=1, max_length=80)
+    label: str = Field(min_length=1, max_length=120)
+    format: str = Field(default="text", pattern="^(text|currency|number|percent|date)$")
+
+
+class StructuredTable(LiaSchema):
+    type: str = Field(default="table", pattern="^table$")
+    title: str = Field(min_length=1, max_length=200)
+    columns: tuple[StructuredTableColumn, ...] = Field(min_length=1, max_length=30)
+    rows: tuple[dict[str, object], ...] = Field(default=(), max_length=500)
+    totals: dict[str, object] | None = None
+    missing_periods: tuple[str, ...] = Field(default=(), max_length=100)
+
+
+class StructuredChartSeries(LiaSchema):
+    key: str = Field(min_length=1, max_length=80)
+    label: str = Field(min_length=1, max_length=120)
+    format: str = Field(default="number", pattern="^(number|currency|percent)$")
+
+
+class StructuredChart(LiaSchema):
+    type: str = Field(default="chart", pattern="^chart$")
+    title: str = Field(min_length=1, max_length=200)
+    chart_type: str = Field(pattern="^(line|bar)$")
+    x_key: str = Field(min_length=1, max_length=80)
+    series: tuple[StructuredChartSeries, ...] = Field(min_length=1, max_length=10)
+    data: tuple[dict[str, object], ...] = Field(default=(), max_length=500)
+
+
+class StructuredNarrative(LiaSchema):
+    type: str = Field(default="paragraph", pattern="^(heading|paragraph|recommendation)$")
+    text: str = Field(min_length=1, max_length=4000)
+
+
+class LiaStructuredResult(LiaSchema):
+    contract_version: str = "lia.structured-response.v1"
+    blocks: tuple[StructuredTable | StructuredChart | StructuredNarrative, ...] = Field(
+        default=(), max_length=50
+    )
+
+
 class LiaResponse(LiaSchema):
     request_id: UUID
     conversation_id: UUID
     classification: TruthClassification
     authority: AnswerAuthority
     answer: str
+    structured_result: LiaStructuredResult | None = None
     response_mode: str = Field(pattern="^(BRIEF|NORMAL|DETAILED|EVIDENCE)$")
     evidence: tuple[EvidenceReference, ...] = ()
     limitations: tuple[str, ...] = ()

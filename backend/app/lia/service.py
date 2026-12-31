@@ -30,6 +30,12 @@ from .contracts import (
     LiaContext,
     LiaRequest,
     LiaResponse,
+    LiaStructuredResult,
+    StructuredChart,
+    StructuredChartSeries,
+    StructuredNarrative,
+    StructuredTable,
+    StructuredTableColumn,
     LiaTemporalContext,
     NavigationSuggestion,
     TruthClassification,
@@ -1281,6 +1287,7 @@ class LiaService:
             return str(raw)
 
         lines: list[str] = []
+        structured_blocks: list[StructuredTable | StructuredChart | StructuredNarrative] = []
         limitations: list[str] = [
             "This deterministic answer uses the best authorized Luminary planning and sealed QuickBooks evidence available to this company.",
         ]
@@ -1310,6 +1317,18 @@ class LiaService:
                             f"{item.get('customer', 'Customer not identified')}: {item.get('open_balance', 'unavailable')}"
                             for item in largest if isinstance(item, dict)
                         ) + ".")
+                        structured_blocks.append(StructuredTable(
+                            title="Largest outstanding customer balances",
+                            columns=(
+                                StructuredTableColumn(key="customer", label="Customer"),
+                                StructuredTableColumn(key="open_balance", label="Open balance", format="currency"),
+                            ),
+                            rows=tuple(
+                                {"customer": item.get("customer", "Customer not identified"), "open_balance": item.get("open_balance")}
+                                for item in largest if isinstance(item, dict)
+                            ),
+                            totals={"label": "Total open receivables", "open_balance": ar.get("net_open_ar")},
+                        ))
                 limitations.extend(str(item) for item in ar.get("limitations", ()) if isinstance(item, str))
             else:
                 lines.append("Outstanding receivables are not available in the active financial evidence; no zero balance was assumed.")
@@ -1346,6 +1365,24 @@ class LiaService:
                     f"{row.get('month')}: {row.get('invoice_total')} ({row.get('invoice_count')} invoices)"
                         for row in selected_rows if isinstance(row, dict)
                     ) + ".")
+                    structured_blocks.append(StructuredTable(
+                        title=label,
+                        columns=(
+                            StructuredTableColumn(key="month", label="Month"),
+                            StructuredTableColumn(key="invoice_count", label="Invoices", format="number"),
+                            StructuredTableColumn(key="invoice_total", label="Invoiced revenue", format="currency"),
+                        ),
+                        rows=tuple(
+                            {"month": row.get("month"), "invoice_count": row.get("invoice_count"), "invoice_total": row.get("invoice_total")}
+                            for row in selected_rows if isinstance(row, dict)
+                        ),
+                        totals={
+                            "label": "Total",
+                            "invoice_count": sum(int(row.get("invoice_count") or 0) for row in selected_rows if isinstance(row, dict)),
+                            "invoice_total": sum(Decimal(str(row.get("invoice_total") or 0)) for row in selected_rows if isinstance(row, dict)),
+                        },
+                        missing_periods=tuple(str(item) for item in monthly.get("missing_months", ()) if item),
+                    ))
                 else:
                     lines.append("No invoice-list revenue row was available for the requested month; no zero was assumed.")
                 limitations.append("These monthly values are an invoice-list cross-check, not collected cash or a replacement for the QuickBooks P&L control total.")
@@ -1357,11 +1394,34 @@ class LiaService:
                 f"Luminary annualized that source period to {money('revenue_annualized')}; the owner planning revenue is {money('planning_revenue_annual')}."
             )
             limitations.extend(str(item) for item in trace.get("limitations", ()) if isinstance(item, str))
+            structured_blocks.append(StructuredTable(
+                title="Revenue assessment",
+                columns=(
+                    StructuredTableColumn(key="metric", label="Metric"),
+                    StructuredTableColumn(key="amount", label="Amount", format="currency"),
+                ),
+                rows=(
+                    {"metric": "Recorded source revenue", "amount": trace.get("original_recorded_revenue")},
+                    {"metric": "Annualized revenue", "amount": results.get("revenue_annualized")},
+                    {"metric": "Owner planning revenue", "amount": results.get("planning_revenue_annual")},
+                ),
+            ))
         elif "payroll" in question:
             lines.append(
                 f"The available planning model shows annualized direct labor of {money('direct_labor_annualized')} and employer burden of {money('employer_burden_annualized')}. "
                 "A verified month-specific payroll total is not available from the current source projection, so no monthly amount was inferred."
             )
+            structured_blocks.append(StructuredTable(
+                title="Payroll cost assessment",
+                columns=(
+                    StructuredTableColumn(key="metric", label="Metric"),
+                    StructuredTableColumn(key="amount", label="Annual amount", format="currency"),
+                ),
+                rows=(
+                    {"metric": "Direct labor", "amount": results.get("direct_labor_annualized")},
+                    {"metric": "Employer burden", "amount": results.get("employer_burden_annualized")},
+                ),
+            ))
         elif "expense" in question or "cost" in question:
             lines.append(f"Annualized operating cost is {money('operating_cost_annualized')}; material COGS is {money('material_cogs_annualized')}, direct labor is {money('direct_labor_annualized')}, and employer burden is {money('employer_burden_annualized')}.")
             source_values = source.get("values")
@@ -1386,18 +1446,57 @@ class LiaService:
                 ranked = sorted(candidates, key=numeric_amount, reverse=True)[:5]
                 if ranked:
                     lines.append("Largest available source expense rows: " + "; ".join(f"{name}: {amount}" for name, amount in ranked) + ".")
+                    structured_blocks.append(StructuredTable(
+                        title="Largest available operating expense rows",
+                        columns=(
+                            StructuredTableColumn(key="category", label="Category"),
+                            StructuredTableColumn(key="amount", label="Amount", format="currency"),
+                        ),
+                        rows=tuple({"category": name, "amount": amount} for name, amount in ranked),
+                    ))
+            if not structured_blocks:
+                structured_blocks.append(StructuredTable(
+                    title="Annualized operating costs",
+                    columns=(StructuredTableColumn(key="metric", label="Metric"), StructuredTableColumn(key="amount", label="Annual amount", format="currency")),
+                    rows=(
+                        {"metric": "Operating costs", "amount": results.get("operating_cost_annualized")},
+                        {"metric": "Material COGS", "amount": results.get("material_cogs_annualized")},
+                        {"metric": "Direct labor", "amount": results.get("direct_labor_annualized")},
+                        {"metric": "Employer burden", "amount": results.get("employer_burden_annualized")},
+                    ),
+                ))
         elif "debt" in question or "loan" in question or "financing" in question:
             lines.append(f"Monthly fixed debt service in the approved planning model is {money('fixed_debt_service_monthly')}; revenue-based financing deductions are {money('total_revenue_based_deduction_percent')}% of revenue.")
             obligations = debt.get("obligations")
             if isinstance(obligations, list) and obligations:
                 lines.append("Source-observed obligations: " + "; ".join(f"{item.get('lender', 'Lender unavailable')}: balance {display_amount(item.get('outstanding_balance', 'unavailable'))}" for item in obligations if isinstance(item, dict)) + ".")
             limitations.append("Monthly payment terms and principal-versus-interest allocation remain unavailable unless separately confirmed.")
+            structured_blocks.append(StructuredTable(
+                title="Debt and financing obligations",
+                columns=(StructuredTableColumn(key="metric", label="Metric"), StructuredTableColumn(key="amount", label="Amount", format="currency")),
+                rows=({"metric": "Fixed monthly debt service", "amount": results.get("fixed_debt_service_monthly")}, {"metric": "Revenue-based deduction", "amount": results.get("total_revenue_based_deduction_percent")},),
+            ))
         elif "break" in question or "cover" in question:
             lines.append(f"Operating break-even is {money('break_even_revenue_monthly')} per month. Economic break-even including owner compensation is {money('economic_break_even_revenue_monthly')} per month, and cash-flow break-even is {money('cash_flow_break_even_revenue_monthly')} per month.")
+            structured_blocks.append(StructuredTable(
+                title="Break-even requirements",
+                columns=(StructuredTableColumn(key="metric", label="Metric"), StructuredTableColumn(key="amount", label="Monthly revenue", format="currency")),
+                rows=({"metric": "Operating break-even", "amount": results.get("break_even_revenue_monthly")}, {"metric": "Economic break-even", "amount": results.get("economic_break_even_revenue_monthly")}, {"metric": "Cash-flow break-even", "amount": results.get("cash_flow_break_even_revenue_monthly")},),
+            ))
         elif "cash" in question or "viab" in question:
             lines.append(f"The planning model projects cash-flow break-even at {money('cash_flow_break_even_revenue_monthly')} per month and a projected annual cash surplus of {money('projected_cash_surplus_annual')} at the approved planning revenue. This is not a verified bank balance.")
+            structured_blocks.append(StructuredTable(
+                title="Cash-flow planning",
+                columns=(StructuredTableColumn(key="metric", label="Metric"), StructuredTableColumn(key="amount", label="Amount", format="currency")),
+                rows=({"metric": "Monthly cash-flow break-even", "amount": results.get("cash_flow_break_even_revenue_monthly")}, {"metric": "Projected annual cash surplus", "amount": results.get("projected_cash_surplus_annual")},),
+            ))
         elif "profit" in question or "profitable" in question:
             lines.append(f"Annualized current net income in the source-backed model is {money('current_net_income_annualized')}; projected net income at the planning revenue is {money('projected_net_income_at_planning_revenue')}. These are planning results, not a current bank-cash assertion.")
+            structured_blocks.append(StructuredTable(
+                title="Profitability assessment",
+                columns=(StructuredTableColumn(key="metric", label="Metric"), StructuredTableColumn(key="amount", label="Annual amount", format="currency")),
+                rows=({"metric": "Current annualized net income", "amount": results.get("current_net_income_annualized")}, {"metric": "Projected net income at planning revenue", "amount": results.get("projected_net_income_at_planning_revenue")},),
+            ))
         else:
             lines.append(f"Luminary currently reports annualized revenue {money('revenue_annualized')}, operating cost {money('operating_cost_annualized')}, and cash-flow break-even {money('cash_flow_break_even_revenue_monthly')} per month.")
 
@@ -1433,6 +1532,7 @@ class LiaService:
                 NavigationSuggestion(label="Open Financial Reports", internal_path="/financial-reports", required_permission=ROUTE_PERMISSIONS["accounting"], source_identity="LIA.ROUTE.accounting.v1"),
             ),
             safe_next_action="Review the supporting source period and refine missing cash or debt inputs in Luminary.",
+            structured_result=LiaStructuredResult(blocks=tuple(structured_blocks)) if structured_blocks else None,
         )
 
     def _response(
@@ -1449,6 +1549,7 @@ class LiaService:
         navigation=(),
         proposals=(),
         safe_next_action: str | None = None,
+        structured_result: LiaStructuredResult | None = None,
     ) -> LiaResponse:
         digest = _evidence_digest(evidence)
         evidence_as_of = max(
@@ -1485,6 +1586,7 @@ class LiaService:
             classification=classification,
             authority=_answer_authority(classification, evidence),
             answer=answer,
+            structured_result=structured_result,
             response_mode=interpret_conversation(request.question).response_mode.value,
             evidence=evidence,
             limitations=limitations,
