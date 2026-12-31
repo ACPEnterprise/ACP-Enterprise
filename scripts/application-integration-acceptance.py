@@ -2940,6 +2940,46 @@ def initial_flow(
     )
     employee_id = str(technician["employee_id"])
     now = datetime.now(timezone.utc)
+    if os.environ.get("PAYROLL_BROWSER_ACCEPTANCE", "").lower() == "true":
+        _, available_pay_periods = request(
+            base_url,
+            "GET",
+            "/api/v1/timekeeping/pay-periods?limit=52",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            expected={200},
+        )
+        current_period = next(
+            (
+                item
+                for item in available_pay_periods
+                if isinstance(item, dict)
+                and str(item.get("period_start", "")) <= now.date().isoformat()
+                <= str(item.get("period_end", ""))
+            ),
+            None,
+        ) if isinstance(available_pay_periods, list) else None
+        if current_period is None:
+            _, current_period = request(
+                base_url,
+                "POST",
+                "/api/v1/timekeeping/admin/pay-periods",
+                token=owner_token,
+                company_id=company_id,
+                branch_id=branch_id,
+                idempotency_key=f"payroll-browser-pay-period-{suffix}",
+                body={
+                    "pay_frequency": "weekly",
+                    "period_start": (now.date() - timedelta(days=6)).isoformat(),
+                    "period_end": now.date().isoformat(),
+                    "processing_date": (now.date() + timedelta(days=1)).isoformat(),
+                    "payday": (now.date() + timedelta(days=7)).isoformat(),
+                },
+                expected={201},
+            )
+        if not isinstance(current_period, dict) or not current_period.get("id"):
+            raise AcceptanceFailure("Payroll browser fixture could not establish a pay period")
     scenario_number = 1
     if scenario_id:
         try:
