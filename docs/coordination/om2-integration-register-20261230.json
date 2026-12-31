@@ -12,7 +12,7 @@
       "lane": "OM2-B payroll",
       "development_owner": "OM2-B",
       "candidate_sha": "8e7516a30912fd48e100e27d4b8c6fc40ce4b80f",
-      "integrated_candidate_sha": "99607cd8c5e2517fbe9d88c98ca31e66643d132e",
+      "integrated_candidate_sha": "6851276a6d5522fe716690ddda8670d7e08e1588",
       "baseline_sha": "910a6b906391d71d09e2c69c9304861748883e6d",
       "handoff": "https://github.com/ACPEnterprise/Payroll-52b79cb6-private-recovery/tree/8e7516a30912fd48e100e27d4b8c6fc40ce4b80f",
       "recipient_acknowledgment": "Laptop Master retrieved the package and integrated the calculation correction selectively.",
@@ -23,17 +23,28 @@
         "independent authenticated rendered qualification"
       ],
       "qualification": {
-        "status": "focused_backend_pass_pending_independent_rendered_review",
+        "status": "isolated_master_rendered_pass_pending_independent_review",
         "alembic_upgrade": "pass",
         "alembic_check": "pass",
         "tests": "18 passed",
         "rendered_qualification_attempt": {
-          "candidate_sha": "32313b5a6e97cefbaee1c71f2a7e7acccae25026",
-          "status": "blocked_before_payroll_workflow",
-          "result": "initial authenticated application acceptance passed; generic bootstrap exposed no available payroll week",
-          "observed_endpoint": "GET /api/v1/timekeeping/pay-periods/current returned an empty result",
-          "interpretation": "qualification fixture limitation; no rendered payroll PASS claimed",
-          "beta_touched": false
+          "candidate_sha": "6851276a6d5522fe716690ddda8670d7e08e1588",
+          "status": "isolated_master_rendered_pass_pending_reviewer_receipt",
+          "result": "authenticated Chromium Payroll workflow passed through Step 4 summary and native calculation; final Run Payroll action intentionally not clicked",
+          "workflow": [
+            "pay period selected",
+            "active payroll employee selected",
+            "approved daily time was prefilled and governed",
+            "hours workspace rendered with editable day columns",
+            "native calculation returned HTTP 200",
+            "payroll register rendered"
+          ],
+          "browser_receipt_sha256": "ffc1f79716074c50609ddefdbfcbbd76c82079d3dac04e4ff143748f33eecaa8",
+          "receipt_sha256": "4b2efe129a107c80eb9557080aadb486222cd4af0c3ee61e86f339105336a5c8",
+          "screenshot_sha256": "3b2ee79267c6f245882806cd17f2703e88a6cafb09e0c2d3b0296be2f8ae1c35",
+          "runtime": "disposable PostgreSQL/Redis/Chromium isolated qualification runtime",
+          "beta_touched": false,
+          "independent_reviewer_receipt": null
         },
         "coverage": [
           "employer Social Security and Medicare",
