@@ -1,5 +1,5 @@
 {
-  "register": "OM2 and OM1-B successor admission 2026-12-31",
+  "register": "OM2 and OM1 successor admission 2026-12-31",
   "permanent_coordination_branch": "integration/operation-sunday-authoritative-20261231",
   "authoritative_baseline": "f3d6c5381dcd1fdbd0b2c996f1bc06e06d4e1548",
   "deployed_beta": "dfb82efa9c1aeb5bbee3e086e6d2f34863f1d8d2",
@@ -37,11 +37,21 @@
     {
       "lane": "OM1-B Native Pricing Engine",
       "candidate": "2e318b413fcc4f447c8c4022035e0bf501e43eaa",
+      "implementation_parent": "4411e4da0202d491aa2a62103a2ce26582344c8d",
       "handoff": "work/om1b-native-pricing-engine-final-qualification-20261129",
       "migration_prerequisite": "c8e2g4i6k8m1",
       "status": "ADMITTED_COMPATIBILITY_RECONCILIATION",
       "review": "PENDING_LINEAGE_COMPATIBLE_SUCCESSOR_AND_EXACT_RUNTIME",
       "scope": "native pricing engine, editable labor/markup policy, catalog services/materials and estimate integration; no Beta migration or unapproved selling prices"
+    },
+    {
+      "lane": "OM1-A Automatic Estimate Workflow",
+      "candidate": "6410a9d74d530193a69a00205bafb51a4ee55a84",
+      "handoff": "work/om1a-lia-ux-20261230",
+      "composed_with": "2e318b413fcc4f447c8c4022035e0bf501e43eaa",
+      "status": "ADMITTED_INTEGRATED_ESTIMATE_REVIEW",
+      "review": "PENDING_EXACT_COMPOSED_RUNTIME",
+      "scope": "carry LIA estimate drafts into governed Estimates; native calculation and ten-service browser acceptance required"
     }
   ],
   "known_evidence": {
@@ -50,12 +60,13 @@
     "payroll_handoff_claim": "74 backend focused tests, 13 frontend tests, six rendered calculation weeks and six fresh browser replays; synthetic only",
     "crm_handoff_claim": "desktop/mobile synthetic booking and migration rehearsal; hosted/protected acceptance not claimed",
     "accounting_handoff_claim": "isolated build and selected owner-finance tests; custody issue remains open and protected admission not claimed",
-    "pricing_handoff_claim": "nine isolated backend/catalog tests and ten real service scenarios; exact current-lineage browser qualification remains outstanding"
+    "pricing_handoff_claim": "nine isolated backend/catalog tests and ten real service scenarios; exact current-lineage browser qualification remains outstanding",
+    "estimate_handoff_claim": "customer/branch/service context carried into Estimates; composed pricing and authenticated fresh-session qualification remain outstanding"
   },
   "reviewer": {
     "task_id": "01a28145-a35a-7193-adb4-e210bc53b12e",
     "last_status": "NO_EXACT_RUNTIME_FOR_NEW_SUCCESSORS",
     "rule": "Do not reuse older runtime receipts"
   },
-  "release_guard": "No deployment until migration compatibility, exact rendered qualification, independent review and custody gates pass. No payroll execution, payment, filing, provider write, unapproved price activation or protected-record mutation."
+  "release_guard": "No deployment until migration compatibility, exact rendered qualification and independent review pass. No payroll execution, payment, filing, provider write, unapproved price activation or protected-record mutation."
 }
