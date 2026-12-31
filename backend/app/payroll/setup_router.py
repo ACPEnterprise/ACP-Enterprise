@@ -168,6 +168,8 @@ _SUPPORTED_INPUT_KEYS = {
     "federal_income_tax",
     "social_security_employee",
     "medicare_employee",
+    "social_security_employer",
+    "medicare_employer",
     "w4_filing_status",
     "w4_step_2",
     "w4_step_3",
