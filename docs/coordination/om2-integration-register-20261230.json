@@ -6,14 +6,14 @@
     "sha": "910a6b906391d71d09e2c69c9304861748883e6d",
     "schema": "s6u8w0y2a4c6",
     "status": "deployed_beta_baseline_preserved",
-    "latest_master_integration_head": "897a11bdc1c9af2a4caf9c504bef49ea61d428c3"
+    "latest_master_integration_head": "718a6be7ebdaff055de8dd3fe7e577720f801dce"
   },
   "entries": [
     {
       "lane": "OM2-B payroll",
       "development_owner": "OM2-B",
       "candidate_sha": "8e7516a30912fd48e100e27d4b8c6fc40ce4b80f",
-      "integrated_candidate_sha": "6851276a6d5522fe716690ddda8670d7e08e1588",
+      "integrated_candidate_sha": "718a6be7ebdaff055de8dd3fe7e577720f801dce",
       "baseline_sha": "910a6b906391d71d09e2c69c9304861748883e6d",
       "handoff": "https://github.com/ACPEnterprise/Payroll-52b79cb6-private-recovery/tree/8e7516a30912fd48e100e27d4b8c6fc40ce4b80f",
       "recipient_acknowledgment": "Laptop Master retrieved the package and integrated the calculation correction selectively.",
@@ -24,12 +24,12 @@
         "independent authenticated rendered qualification"
       ],
       "qualification": {
-        "status": "isolated_master_rendered_pass_pending_independent_review",
+        "status": "exact_candidate_isolated_rendered_pass_pending_independent_review",
         "alembic_upgrade": "pass",
         "alembic_check": "pass",
         "tests": "18 passed",
         "rendered_qualification_attempt": {
-          "candidate_sha": "6851276a6d5522fe716690ddda8670d7e08e1588",
+          "candidate_sha": "718a6be7ebdaff055de8dd3fe7e577720f801dce",
           "status": "isolated_master_rendered_pass_pending_reviewer_receipt",
           "result": "authenticated Chromium Payroll workflow passed through Step 4 summary and native calculation; final Run Payroll action intentionally not clicked",
           "workflow": [
@@ -40,9 +40,9 @@
             "native calculation returned HTTP 200",
             "payroll register rendered"
           ],
-          "browser_receipt_sha256": "ffc1f79716074c50609ddefdbfcbbd76c82079d3dac04e4ff143748f33eecaa8",
-          "receipt_sha256": "4b2efe129a107c80eb9557080aadb486222cd4af0c3ee61e86f339105336a5c8",
-          "screenshot_sha256": "3b2ee79267c6f245882806cd17f2703e88a6cafb09e0c2d3b0296be2f8ae1c35",
+          "browser_receipt_sha256": "16010a1108dae025c14dfab443809da55da3618215e5736a596f8a8ffe66d02a",
+          "receipt_sha256": "768d4e5fdd6fa4796eb993548d46eb528e7ec61de41e7ce5eaa09c084b90f37e",
+          "screenshot_sha256": "478005dc0e97129c3931c08647a0dade953123e86cd7cad41b3eb3aa9ca544fa",
           "runtime": "disposable PostgreSQL/Redis/Chromium isolated qualification runtime",
           "beta_touched": false,
           "independent_reviewer_receipt": null
@@ -58,10 +58,10 @@
         ],
       "runtime": "disposable PostgreSQL 16 with application ASGI transport; no protected records",
       "runtime_binding": {
-        "candidate_sha": "6851276a6d5522fe716690ddda8670d7e08e1588",
-        "project": "acp_application_acceptance_6851276a",
-        "url": "http://127.0.0.1:64209",
-        "postgres_loopback": "127.0.0.1:64208",
+        "candidate_sha": "718a6be7ebdaff055de8dd3fe7e577720f801dce",
+        "project": "acp_application_acceptance_718a",
+        "url": "http://127.0.0.1:64219",
+        "postgres_loopback": "127.0.0.1:64218",
         "schema": "s6u8w0y2a4c6",
         "period_id": "4f9119a6-bcc6-4d46-ba7a-4064fa6e614b",
         "fixture": "hourly, salaried and commission-only synthetic employees with approved compensation, employee and employer tax authorities and time; no protected records",
