@@ -1,39 +1,48 @@
 from decimal import Decimal
 
 from app.pricing_intelligence.catalog_contract import (
-    CatalogLine,
-    PricingPolicy,
-    calculate_dynamic_estimate,
+    LaborSellingRate,
+    MarkupTier,
+    MaterialMarkupPolicy,
+    MaterialReference,
+    MaterialRequirement,
+    ServiceCatalogEntry,
+    calculate_catalog_estimate,
 )
 
 
-def test_dynamic_inputs_recalculate_without_reading_selling_price() -> None:
-    services = tuple(
-        CatalogLine(f"SVC-{index:03d}", f"Service {index}", "labor", Decimal("125"), Decimal("2"))
-        for index in range(1, 11)
-    )
-    materials = tuple(
-        CatalogLine(f"MAT-{index:03d}", f"Material {index}", "material", Decimal("40"), Decimal("1"))
-        for index in range(1, 11)
-    )
-    results = [
-        calculate_dynamic_estimate(
-            (service, materials[index]),
-            policy=PricingPolicy(material_markup=Decimal("2")),
+def test_authoritative_catalog_contract_qualifies_ten_services_and_recalculates_inputs() -> None:
+    policy = MaterialMarkupPolicy((MarkupTier(Decimal("0"), Decimal("2")),))
+    results = []
+    for index in range(1, 11):
+        result = calculate_catalog_estimate(
+            service=ServiceCatalogEntry(
+                f"SVC-{index:03d}",
+                f"Service {index}",
+                "journeyman",
+                Decimal("2"),
+                (MaterialRequirement(f"MAT-{index:03d}", Decimal("1")),),
+            ),
+            labor_rates=(LaborSellingRate("journeyman", Decimal("125")),),
+            materials=(
+                MaterialReference(
+                    f"MAT-{index:03d}", "Material", "each", Decimal("40")
+                ),
+            ),
+            markup_policy=policy,
         )
-        for index, service in enumerate(services)
-    ]
-    baseline = results[0]
-    changed = calculate_dynamic_estimate(
-        (services[0], materials[0]),
-        policy=PricingPolicy(material_markup=Decimal("2.5")),
-        crew_size=Decimal("2"),
-        labor_duration_multiplier=Decimal("1.5"),
-    )
-    assert baseline.total == Decimal("330.00")
-    assert changed.labor_total == Decimal("750.00")
-    assert changed.material_total == Decimal("100.00")
-    assert changed.total == Decimal("850.00")
+        assert result.status == "draft"
+        assert result.selling_price == Decimal("330.00")
+        results.append(result)
     assert len(results) == 10
-    assert all(result.total == Decimal("330.00") for result in results)
-    assert len(services) == len(materials) == 10
+
+    changed = calculate_catalog_estimate(
+        service=ServiceCatalogEntry(
+            "SVC-001", "Service 1", "journeyman", Decimal("6"),
+            (MaterialRequirement("MAT-001", Decimal("2")),),
+        ),
+        labor_rates=(LaborSellingRate("journeyman", Decimal("125")),),
+        materials=(MaterialReference("MAT-001", "Material", "each", Decimal("40")),),
+        markup_policy=MaterialMarkupPolicy((MarkupTier(Decimal("0"), Decimal("2.5")),)),
+    )
+    assert changed.selling_price == Decimal("950.00")
