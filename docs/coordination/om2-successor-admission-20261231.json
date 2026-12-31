@@ -1,0 +1,36 @@
+{
+  "register": "OM2 successor admission 2026-12-31",
+  "permanent_coordination_branch": "integration/operation-sunday-authoritative-20261231",
+  "baseline": "f3d6c5381dcd1fdbd0b2c996f1bc06e06d4e1548",
+  "deployed_beta": "dfb82efa9c1aeb5bbee3e086e6d2f34863f1d8d2",
+  "admissions": [
+    {
+      "lane": "OM2-A CRM and Dispatch",
+      "candidate": "630e2d6dfd6294b9a6d434d6bb56fdb4bd4f2399",
+      "handoff": "CRM-2f17bde7-private-transfer/crm-p0@b5d2d52e899f4e89d2e473b882863ed123c5ae1e",
+      "temporary_parent": "f3d6c5381dcd1fdbd0b2c996f1bc06e06d4e1548",
+      "migration_head": "ca90102bf731",
+      "status": "ADMITTED_CONTROLLED_INTEGRATION_REVIEW",
+      "scope": "desktop/mobile booking, CRM files, calendar/dispatch; synthetic qualification only until exact baseline review"
+    },
+    {
+      "lane": "OM2-B Payroll",
+      "candidate": "cf2e24e896b9f67a2dc5189de9e1bb79538316cf",
+      "handoff": "Payroll-52b79cb6-private-recovery@d1ced27990d928a34f6bd23309a06e10fc20f4fd",
+      "replaces": "2346bc154fda62712e9a1238cebfcbcb4b2f92cc",
+      "migration_dependency": "t7v9x1z3b5d7",
+      "status": "ADMITTED_EXACT_RUNTIME_REVIEW_REQUIRED",
+      "scope": "duplicate assembly, approved bonus inputs, salary presentation, six rendered cycles; no execution"
+    },
+    {
+      "lane": "OM2-C Accounting and Luminary",
+      "candidate": "6d16aac82e7344f3afe63c07117b3dece92d938b",
+      "handoff": "OM2C-Accounting-Recovery-f6c6-20261230/integration-1231@main",
+      "migration_head": "t7v9x1z3b5d7",
+      "status": "ADMITTED_CONTROLLED_INTEGRATION_REVIEW",
+      "custody": "PROTECTED_FINANCIAL_EVIDENCE_CUSTODY_OPEN",
+      "scope": "accounting/Luminary recovery and weekly break-even; no financial mutation or deployment"
+    }
+  ],
+  "release_guard": "No deployment until migration compatibility, exact rendered qualification, independent review and custody gates pass. No payroll execution, payment, filing, provider write or protected-record mutation."
+}
