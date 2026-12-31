@@ -337,6 +337,9 @@ try {
       });
       await eventually(async () => {
         const body = await evaluate("document.body.innerText");
+        if (body.includes("Payroll could not be calculated")) {
+          throw new Error(`payroll calculation rendered an actionable blocker: ${body}`);
+        }
         if (!body.includes("Step 4 — Payroll summary") || !body.includes("Do you want to run this payroll?")) {
           throw new Error("payroll summary did not render");
         }
