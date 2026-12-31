@@ -498,9 +498,9 @@ export function LiaRoute() {
         </Alert>
       )}
       {context ? (
-        <Alert variant="success" title="Entity context ready">
-          LIA will retrieve only the server-authorized minimum-necessary{" "}
-          {contextLabel} context. The entity identifier does not grant access.
+        <Alert variant="success" title="Question context ready">
+          LIA will use only the authorized {contextLabel} records carried from
+          the previous screen. The link itself does not grant access.
           {contextRecords.length ? (
             <p className="mt-1 text-sm">
               Triggering records carried into this conversation:{" "}
