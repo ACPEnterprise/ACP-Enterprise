@@ -26,6 +26,19 @@
     "beta_touched": false,
     "credential_handoff": "BOOTSTRAP_ADMINISTRATOR_EMAIL and BOOTSTRAP_ADMINISTRATOR_PASSWORD remain in the exited disposable bootstrap container and are available through protected Docker inspection only"
   },
+  "successor_runtime": {
+    "candidate_sha": "a980dd8f54fafa2b248198c9565cac435e7a1648",
+    "url": "http://127.0.0.1:64230",
+    "postgres_loopback": "127.0.0.1:64231",
+    "schema": "s6u8w0y2a4c6",
+    "project": "acp_application_acceptance_a980dd8f",
+    "health": "HEALTHY",
+    "authenticated": true,
+    "company_authorization": true,
+    "lia_http_status": 200,
+    "beta_touched": false,
+    "credential_handoff": "BOOTSTRAP_ADMINISTRATOR_EMAIL and BOOTSTRAP_ADMINISTRATOR_PASSWORD remain in the exited disposable bootstrap container and are available through protected Docker inspection only"
+  },
   "queues": [
     {"lane": "Ptolemy", "task_id": "01a2a46d-01d9-7cb0-b5e7-4b2048a0730d", "status": "QUEUED", "scope": "enterprise completion audit: CRM, booking, dispatch, technician, mobile, commercial"},
     {"lane": "Copernicus", "task_id": "01a2a46d-021b-7921-b318-98d399b6008c", "status": "QUEUED", "scope": "LIA owner-acceptance rendered review for b61df923"},
