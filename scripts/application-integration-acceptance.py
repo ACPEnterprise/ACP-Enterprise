@@ -157,7 +157,7 @@ def seed_payroll_browser_fixture(
         base_url,
         "POST",
         "/api/v1/payroll/operator/policy/draft",
-        token=owner_token,
+        token=approver_token,
         company_id=company_id,
         branch_id=branch_id,
         body={
