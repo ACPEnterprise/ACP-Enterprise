@@ -6,14 +6,14 @@
     "sha": "910a6b906391d71d09e2c69c9304861748883e6d",
     "schema": "s6u8w0y2a4c6",
     "status": "deployed_beta_baseline_preserved",
-    "latest_master_integration_head": "5c5eeeeaad3f946aa464bac02d47bfa18a4e341c"
+    "latest_master_integration_head": "61628ebdbf6111b365439fe57590f75cde885043"
   },
   "entries": [
     {
       "lane": "OM2-B payroll",
       "development_owner": "OM2-B",
       "candidate_sha": "8e7516a30912fd48e100e27d4b8c6fc40ce4b80f",
-      "integrated_candidate_sha": "5c5eeeeaad3f946aa464bac02d47bfa18a4e341c",
+      "integrated_candidate_sha": "61628ebdbf6111b365439fe57590f75cde885043",
       "baseline_sha": "910a6b906391d71d09e2c69c9304861748883e6d",
       "handoff": "https://github.com/ACPEnterprise/Payroll-52b79cb6-private-recovery/tree/8e7516a30912fd48e100e27d4b8c6fc40ce4b80f",
       "recipient_acknowledgment": "Laptop Master retrieved the package and integrated the calculation correction selectively.",
@@ -29,7 +29,7 @@
         "alembic_check": "pass",
         "tests": "18 passed",
         "rendered_qualification_attempt": {
-          "candidate_sha": "5c5eeeeaad3f946aa464bac02d47bfa18a4e341c",
+          "candidate_sha": "61628ebdbf6111b365439fe57590f75cde885043",
           "status": "isolated_backend_replay_check_pass_pending_reviewer_receipt",
           "result": "candidate-bound backend replay check returned the original immutable result IDs and run digest for a fresh request key; full rendered requalification is pending; final Run Payroll action remains prohibited",
           "workflow": [
@@ -40,7 +40,7 @@
             "native calculation returned HTTP 200",
             "payroll register rendered"
           ],
-          "browser_receipt_sha256": "3b37d226dbeb5f3bab73be16485095201e2d47b14c606dcb3ce7dcabbd51f581",
+          "browser_receipt_sha256": "683001dbcf8a4b6c316d1325871cba38d903aab40f3c2b9e2cf9ecffe5b2e035",
           "receipt_sha256": "768d4e5fdd6fa4796eb993548d46eb528e7ec61de41e7ce5eaa09c084b90f37e",
           "screenshot_sha256": "478005dc0e97129c3931c08647a0dade953123e86cd7cad41b3eb3aa9ca544fa",
           "runtime": "disposable PostgreSQL/Redis/Chromium isolated qualification runtime",
@@ -58,7 +58,7 @@
         ],
       "runtime": "disposable PostgreSQL 16 with application ASGI transport; no protected records",
       "runtime_binding": {
-            "candidate_sha": "5c5eeeeaad3f946aa464bac02d47bfa18a4e341c",
+            "candidate_sha": "61628ebdbf6111b365439fe57590f75cde885043",
         "project": "acp_application_acceptance_718a",
         "url": "http://127.0.0.1:64219",
         "postgres_loopback": "127.0.0.1:64218",
