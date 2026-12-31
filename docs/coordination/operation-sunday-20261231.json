@@ -8,6 +8,22 @@
   "authoritative_branch": "release/beta-operational-lineage-20261229",
   "started_at": "2026-12-31T02:24:51Z",
   "execution_state": "ACTIVE",
+  "current_execution_recovery": {
+    "initiated_at": "2026-12-31T14:14:00Z",
+    "authoritative_baseline": "cff9f641ee2770e4d480608b9881f1719e0e3467",
+    "deployed_beta_sha": "dfb82efa9c1aeb5bbee3e086e6d2f34863f1d8d2",
+    "schema": "s6u8w0y2a4c6",
+    "payroll_runtime_correction": "64219 is b61df923, not 2346bc15; Support instructed to provision exact 2346bc15 runtime",
+    "release_rule": "No deployment until exact-candidate rendered qualification and independent review receipt exist"
+  },
+  "candidate_retrieval": {
+    "lia_correction_base": "a980dd8f54fafa2b248198c9565cac435e7a1648",
+    "crm_calendar_first": "93c37066",
+    "payroll_native": "2346bc154fda62712e9a1238cebfcbcb4b2f92cc",
+    "price_book_om1b": "974b73f73affa887a94b417c661a1c96f769409f",
+    "accounting_luminary": "86deabf9f5ba2d2df8c69c7c8fa68b86794937c2",
+    "retrieval_rule": "Inspect and selectively compose against cff9f641; do not merge divergent migration lineages"
+  },
   "overnight_safeguards": {
     "power": "AC_ATTACHED_SLEEP_DISABLED",
     "network": "DEFAULT_ROUTE_AND_GITHUB_REACHABLE",
