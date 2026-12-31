@@ -17,6 +17,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.platform.permissions.authorization import AuthorizationContext
 from app.platform.permissions.codes import PriceBookPermission
 from app.price_book.service import price_book_service
+from app.pricing_intelligence.catalog_contract import (
+    CatalogLine,
+    PricingPolicy,
+    calculate_dynamic_estimate,
+)
 
 
 def _request_kind(question: str) -> str | None:
@@ -30,6 +35,11 @@ def _request_kind(question: str) -> str | None:
     if "faucet" in normalized:
         return "faucet"
     return None
+
+
+def _request_number(question: str, pattern: str, default: Decimal) -> Decimal:
+    match = re.search(pattern, question.casefold())
+    return Decimal(match.group(1)) if match else default
 
 
 async def prepare_estimate_draft(
@@ -83,6 +93,90 @@ async def prepare_estimate_draft(
             "lines": [],
         }
     _, item, version = ranked[0]
+    # When the active catalog exposes explicit component costs, calculate the
+    # draft from those inputs.  The version's unit_price remains only the
+    # governed fallback for legacy entries without cost evidence; it is never
+    # used to claim dynamic pricing.
+    component_lines: list[CatalogLine] = []
+    for component in version.components:
+        unit_cost = getattr(component, "unit_cost", None)
+        if unit_cost is None or component.component_type not in {"labor", "material"}:
+            continue
+        component_lines.append(
+            CatalogLine(
+                code=str(getattr(component, "code", None) or component.label),
+                label=component.label,
+                kind=component.component_type,
+                unit_rate=Decimal(str(unit_cost)),
+                quantity=Decimal(str(component.quantity)),
+            )
+        )
+    dynamic: dict[str, str] | None = None
+    if component_lines:
+        requested_quantity = _request_number(
+            question,
+            r"(?:quantity|qty|units?)\s*(?:of|=|:)\s*(\d+(?:\.\d+)?)",
+            Decimal("1"),
+        )
+        if requested_quantity != 1:
+            component_lines = [
+                CatalogLine(
+                    code=line.code,
+                    label=line.label,
+                    kind=line.kind,
+                    unit_rate=line.unit_rate,
+                    quantity=line.quantity * requested_quantity,
+                )
+                for line in component_lines
+            ]
+        crew_size = _request_number(
+            question,
+            r"(?:crew(?:\s+size)?|technicians?|techs?)\s*(?:of|:)?\s*(\d+(?:\.\d+)?)",
+            Decimal("1"),
+        )
+        duration = _request_number(
+            question,
+            r"(?:for|duration|lasting)\s*(\d+(?:\.\d+)?)\s*(?:hours?|hrs?)",
+            Decimal("1"),
+        )
+        material_markup = _request_number(
+            question,
+            r"(?:material\s+markup|markup)\s*(?:of|=|:)\s*(\d+(?:\.\d+)?)",
+            Decimal("1"),
+        )
+        discount_rate = _request_number(
+            question,
+            r"(?:discount)\s*(?:of|=|:)\s*(\d+(?:\.\d+)?)",
+            Decimal("0"),
+        )
+        if discount_rate > 1:
+            discount_rate /= Decimal("100")
+        tax_rate = _request_number(
+            question,
+            r"(?:tax)\s*(?:of|=|:)\s*(\d+(?:\.\d+)?)",
+            Decimal("0"),
+        )
+        if tax_rate > 1:
+            tax_rate /= Decimal("100")
+        estimate = calculate_dynamic_estimate(
+            tuple(component_lines),
+            policy=PricingPolicy(
+                material_markup=material_markup,
+                discount_rate=discount_rate,
+                tax_rate=tax_rate,
+            ),
+            crew_size=crew_size,
+            labor_duration_multiplier=duration,
+        )
+        dynamic = {
+            "mode": "authoritative-pricing-engine",
+            "labor_total": str(estimate.labor_total),
+            "material_total": str(estimate.material_total),
+            "subtotal": str(estimate.subtotal),
+            "total": str(estimate.total),
+            "crew_size": str(estimate.crew_size),
+            "labor_hours": str(estimate.labor_hours),
+        }
     components = [
         {
             "type": component.component_type,
@@ -91,6 +185,7 @@ async def prepare_estimate_draft(
         }
         for component in version.components
     ]
+    line_price = dynamic["total"] if dynamic is not None else str(Decimal(version.unit_price))
     return {
         "state": "READY_FOR_ESTIMATE_WORKFLOW",
         "currency": version.currency,
@@ -106,7 +201,7 @@ async def prepare_estimate_draft(
                 "title": item.name,
                 "description": item.customer_description,
                 "quantity": "1",
-                "unit_price": str(Decimal(version.unit_price)),
+                "unit_price": line_price,
                 "components": components,
             }
         ],
@@ -115,5 +210,7 @@ async def prepare_estimate_draft(
             "snapshot_required_before_save": True,
             "historical_hcp_prices_used": False,
             "unresolved_catalog_prices_fabricated": False,
+            "calculation_mode": dynamic["mode"] if dynamic is not None else "native-price-book-snapshot",
+            "dynamic_calculation": dynamic,
         },
     }
