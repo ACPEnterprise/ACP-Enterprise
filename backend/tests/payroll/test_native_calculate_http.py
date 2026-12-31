@@ -867,3 +867,65 @@ async def test_changed_calculation_inputs_create_a_successor_run(
                 )
             ).all()
         ) == 2
+
+
+async def test_assembly_resolves_current_active_successor_for_changed_inputs(
+    native_calculate_database: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    company_id, run_id, run_digest = await _seed_case(native_calculate_database)
+    monkeypatch.setattr(settings, "payroll_input_active_kid", "native-test")
+    monkeypatch.setattr(
+        settings,
+        "payroll_input_encryption_keys",
+        {"native-test": "bm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm4="},
+    )
+    async with native_calculate_database() as session:
+        run = await session.get(PayrollRunRecord, run_id)
+        member = await session.scalar(
+            select(PayrollRunMemberRecord).where(
+                PayrollRunMemberRecord.run_id == run_id
+            )
+        )
+        assert run is not None and member is not None
+        period_id = run.pay_period_id
+        employee_id = member.employee_id
+    context = await _context_for(native_calculate_database, company_id)
+    app = _app_for(native_calculate_database, context)
+    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        calculated = await client.post(
+            f"/api/v1/payroll/operator/runs/{run_id}/calculate",
+            json={
+                "idempotency_key": "assembly-fallback-first",
+                "expected_run_digest": run_digest,
+            },
+        )
+        assert calculated.status_code == 200, calculated.text
+
+        async def changed(*args: object, **kwargs: object) -> bool:
+            return True
+
+        monkeypatch.setattr(
+            "app.payroll.operator_router._calculation_inputs_changed", changed
+        )
+        assembled = await client.post(
+            "/api/v1/payroll/operator/runs/assemble",
+            json={
+                "pay_period_id": str(period_id),
+                "employee_ids": [str(employee_id)],
+                "members": [
+                    {
+                        "employee_id": str(employee_id),
+                        "disposition": "pending_calculation",
+                    }
+                ],
+                "currency": "USD",
+            },
+        )
+
+    assert assembled.status_code == 200, assembled.text
+    assert assembled.json()["run_id"] != str(run_id)
+    async with native_calculate_database() as session:
+        predecessor = await session.get(PayrollRunRecord, run_id)
+        assert predecessor is not None and predecessor.lifecycle == "superseded"

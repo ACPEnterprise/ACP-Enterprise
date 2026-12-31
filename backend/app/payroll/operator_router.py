@@ -1076,6 +1076,39 @@ async def assemble_run(
             422,
             "Approved tax results are required before a Payroll run can be assembled.",
         )
+    supersedes_run_identity = payload.supersedes_run_identity
+    active = await session.scalar(
+        select(PayrollRunRecord)
+        .where(
+            PayrollRunRecord.company_id == context.company.id,
+            PayrollRunRecord.pay_period_id == payload.pay_period_id,
+            PayrollRunRecord.lifecycle.in_(
+                ("assembled", "under_review", "reviewed", "approved")
+            ),
+        )
+        .with_for_update()
+    )
+    if active is not None:
+        active_members = tuple(
+            (
+                await session.scalars(
+                    select(PayrollRunMemberRecord).where(
+                        PayrollRunMemberRecord.company_id == context.company.id,
+                        PayrollRunMemberRecord.run_id == active.id,
+                    )
+                )
+            ).all()
+        )
+        if active_members and all(
+            item.gross_result_id is not None and item.tax_result_id is not None
+            for item in active_members
+        ) and await _calculation_inputs_changed(
+            session, context=context, run=active, members=active_members
+        ):
+            # The server owns the lineage decision. This covers a fresh UI
+            # session whose cached run identity is absent or stale, while
+            # leaving unchanged active runs protected by the existing conflict.
+            supersedes_run_identity = active.run_identity
     population_content = {
         "company_id": str(context.company.id),
         "pay_period_id": str(payload.pay_period_id),
@@ -1107,7 +1140,7 @@ async def assemble_run(
             ),
             currency=payload.currency,
             assembled_at=datetime.now(timezone.utc),
-            supersedes_run_identity=payload.supersedes_run_identity,
+            supersedes_run_identity=supersedes_run_identity,
         )
         value = await service.persist_candidate(
             session, context=context, candidate=candidate
