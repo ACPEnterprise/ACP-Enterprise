@@ -149,6 +149,51 @@ def seed_payroll_browser_fixture(
     )
     if not isinstance(approver, dict) or not approver.get("employee_id"):
         raise AcceptanceFailure("Payroll browser fixture approver onboarding failed")
+    approver_employee_id = str(approver["employee_id"])
+    _, approver_detail = request(
+        base_url,
+        "GET",
+        f"/api/v1/workforce/administration/employees/{approver_employee_id}",
+        token=owner_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        expected={200},
+    )
+    if not isinstance(approver_detail, dict) or not isinstance(
+        approver_detail.get("authorization_version"), int
+    ):
+        raise AcceptanceFailure("Payroll browser fixture approver permissions were unavailable")
+    inherited = {
+        str(item["code"])
+        for item in approver_detail.get("permissions", [])
+        if isinstance(item, dict) and item.get("authority") != "DENIED" and item.get("code")
+    }
+    inherited.update(
+        {
+            "COMPANY_PAYROLL_POLICY_MANAGE",
+            "COMPANY_PAYROLL_POLICY_APPROVE",
+            "COMPANY_PAYROLL_COMPENSATION_MANAGE",
+            "COMPANY_PAYROLL_COMPENSATION_APPROVE",
+            "COMPANY_PAYROLL_TAX_AUTHORITY_MANAGE",
+            "COMPANY_PAYROLL_TAX_AUTHORITY_APPROVE",
+            "COMPANY_PAYROLL_DEDUCTION_AUTHORITY_MANAGE",
+            "COMPANY_PAYROLL_DEDUCTION_AUTHORITY_APPROVE",
+        }
+    )
+    request(
+        base_url,
+        "PUT",
+        f"/api/v1/workforce/administration/employees/{approver_employee_id}/permissions",
+        token=owner_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        body={
+            "access_profile": "CUSTOM",
+            "permission_codes": sorted(inherited),
+            "expected_authorization_version": approver_detail["authorization_version"],
+        },
+        expected={200},
+    )
     approver_login = login(base_url, approver_email, approver_password)
     approver_token = str(approver_login["access_token"])
     period_start = str(period["period_start"])
