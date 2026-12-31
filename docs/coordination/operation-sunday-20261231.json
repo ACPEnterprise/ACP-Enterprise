@@ -3,7 +3,8 @@
   "target_date": "2027-01-03",
   "master_task_id": "01a28145-03a2-7b03-bcc9-0a8f767f5f50",
   "workspace": "ACP-Enterprise-QBO-Intelligence-Reconciliation-20261216",
-  "authoritative_sha": "b61df9233b267fe66b038ed92e98f1ff58b21523",
+  "authoritative_sha": "4a901c7d3a148088f1839616cad1d20611b82386",
+  "authoritative_branch": "release/beta-operational-lineage-20261229",
   "started_at": "2026-12-31T02:24:51Z",
   "execution_state": "ACTIVE",
   "overnight_safeguards": {
@@ -46,15 +47,17 @@
     "credential_handoff": "BOOTSTRAP_ADMINISTRATOR_EMAIL and BOOTSTRAP_ADMINISTRATOR_PASSWORD remain in the exited disposable bootstrap container and are available through protected Docker inspection only"
   },
   "queues": [
-    {"lane": "Ptolemy", "task_id": "01a2a46d-01d9-7cb0-b5e7-4b2048a0730d", "status": "QUEUED", "scope": "enterprise completion audit: CRM, booking, dispatch, technician, mobile, commercial"},
-    {"lane": "Copernicus", "task_id": "01a2a46d-021b-7921-b318-98d399b6008c", "status": "QUEUED", "scope": "LIA owner-acceptance rendered review for b61df923"},
-    {"lane": "James", "task_id": "01a2c4da-4803-7132-8410-84911c03b9c1", "status": "QUEUED", "scope": "payroll calculation, replay and independent receipt audit"},
-    {"lane": "Parfit", "task_id": "01a2c8c9-5685-7070-8bc6-353ac1da1064", "status": "QUEUED", "scope": "CRM, calendar-first booking, dispatch and customer lifecycle"},
-    {"lane": "Volta", "task_id": "01a2c90b-a282-76a3-bd97-372647e68419", "status": "QUEUED", "scope": "Accounting, Banking, Luminary and evidence custody"},
-    {"lane": "Arendt", "task_id": "01a2c994-8191-7e80-8514-b217758c78a8", "status": "QUEUED", "scope": "Beacon, marketing, communications, inventory/job costing and commercial infrastructure"},
-    {"lane": "Laptop Reviewer", "task_id": "01a28145-a35a-7193-adb4-e210bc53b12e", "status": "UNVERIFIED_CROSS_COMPUTER", "scope": "independent rendered qualification"},
-    {"lane": "Laptop Integration Support", "task_id": "01a28144-2163-7771-84a5-9abdaa6c415a", "status": "UNVERIFIED_CROSS_COMPUTER", "scope": "runtime, resources and unattended coordination"}
+    {"lane": "Ptolemy", "task_id": "01a2a46d-01d9-7cb0-b5e7-4b2048a0730d", "status": "ACTIVE_UNATTENDED", "scope": "enterprise completion register: CRM, booking, dispatch, technician, mobile, commercial"},
+    {"lane": "Copernicus", "task_id": "01a2a46d-021b-7921-b318-98d399b6008c", "status": "ACTIVE_UNATTENDED", "scope": "exact-candidate a980dd8f LIA rendered regression and owner-acceptance coverage"},
+    {"lane": "James", "task_id": "01a2c4da-4803-7132-8410-84911c03b9c1", "status": "ACTIVE_UNATTENDED", "scope": "payroll calculation, replay and candidate-bound qualification audit"},
+    {"lane": "Parfit", "task_id": "01a2c8c9-5685-7070-8bc6-353ac1da1064", "status": "ACTIVE_UNATTENDED", "scope": "CRM, calendar-first booking, dispatch and customer lifecycle qualification"},
+    {"lane": "Volta", "task_id": "01a2c90b-a282-76a3-bd97-372647e68419", "status": "ACTIVE_UNATTENDED", "scope": "Accounting, Banking, Luminary and governed financial evidence custody"},
+    {"lane": "Arendt", "task_id": "01a2c994-8191-7e80-8514-b217758c78a8", "status": "ACTIVE_UNATTENDED", "scope": "Beacon, marketing, communications, inventory/job costing and commercial infrastructure"},
+    {"lane": "Laptop Reviewer", "task_id": "01a28145-a35a-7193-adb4-e210bc53b12e", "status": "ACTIVE_HANDOFF", "scope": "independent rendered qualification and regression review"},
+    {"lane": "Laptop Integration Support", "task_id": "01a28144-2163-7771-84a5-9abdaa6c415a", "status": "ACTIVE_HANDOFF", "scope": "runtime, resources and unattended coordination"}
   ],
+  "last_coordination_checkpoint": "2026-12-31T02:48:00Z",
+  "last_coordination_note": "All eight lanes have executable overnight queues; a980dd8f has candidate-bound rendered PASS for available-value LIA behavior; positive-currency path remains unexercised because the isolated fixture has no authorized monetary values.",
   "owner_action_before_departure": "NONE_REQUIRED_FOR_PROTECTED_DEVELOPMENT; owner acceptance remains required before any material release or consequential action",
   "release_guard": "No deployment, payroll execution, payments, filings, provider activation, price publication or customer communication without the established gates."
 }
