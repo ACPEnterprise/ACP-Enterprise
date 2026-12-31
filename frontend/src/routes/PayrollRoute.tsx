@@ -232,7 +232,7 @@ export function PayrollRoute() {
     }
     try {
       const selectedIds = [...selected].sort();
-      const existingPopulation = [...runEmployeeIds].sort();
+      let existingPopulation = [...runEmployeeIds].sort();
       let id = runId;
       let supersededIdentity = runIdentity;
       let matchedCalculatedRun = false;
@@ -249,6 +249,10 @@ export function PayrollRoute() {
             id = matchingRegister.run_id;
             setRunId(id);
             setRunEmployeeIds(selectedIds);
+            // React state updates are asynchronous. Keep this invocation's
+            // replay decision bound to the register we just matched rather
+            // than the empty state from a fresh browser session.
+            existingPopulation = selectedIds;
             matchedCalculatedRun = matchingRegister.lifecycle === "calculated";
             if (matchedCalculatedRun) setCalculatedRegister(matchingRegister);
           }
