@@ -1,0 +1,112 @@
+{
+  "register_version": "accounting-luminary-evidence-quality.v1",
+  "recorded_at": "2026-12-30",
+  "repository_branch": "release/beta-operational-lineage-20261229",
+  "repository_head": "b61df923",
+  "custody": "repository_evidence_only",
+  "mutation_authority": "none",
+  "provider_write_authority": "none",
+  "purpose": "Maintain evidence quality, custody, basis, and governed exceptions for Accounting, Banking, Luminary, and financial intelligence recovery.",
+  "authority_labels": {
+    "native_accounting": "ACP_POSTED_LEDGER_AUTHORITY",
+    "sealed_source_archive": "SOURCE_BACKED_PRELIMINARY",
+    "owner_planning_input": "OWNER_CONFIRMED_PLANNING",
+    "calculated_projection": "PLANNING_PROJECTION",
+    "unavailable_or_unadmitted": "UNAVAILABLE"
+  },
+  "source_records": [
+    {
+      "id": "qbo_recovery_v1",
+      "domain": "Accounting",
+      "source": "sealed QBO/manual archive recovery artifact",
+      "artifact": "docs/quality/all-county-accounting-recovery-qualification.v1.json",
+      "source_manifest_sha256": "b9a8bd5139bf70e80131c0c8096459e4f1c65576049ee58d91b683d8eeb5378f",
+      "snapshot_sha256": "e4d672c1cdfca8584a8e923a51a86627753c7ea1fedc695daa98066a5dc6041",
+      "period_or_cutoff": "sealed source through 2026-11-19",
+      "basis": "provider-export metadata / archive projections; P&L projection is accrual-basis",
+      "native_accounting_admitted": false,
+      "allowed_use": ["source-backed preliminary analysis", "planning inputs", "reconciliation cross-check"],
+      "prohibited_use": ["native ledger truth", "current bank balance", "automatic financial posting", "silent netting of unresolved AR/payment differences"]
+    },
+    {
+      "id": "qbo_latest_owner_reported",
+      "domain": "Accounting recovery exception",
+      "source": "owner-reported latest protected QBO acquisition; artifact absent from current repository",
+      "period_or_cutoff": "not independently established from repository evidence",
+      "reported_unlinked_payment_count": 77,
+      "reported_unlinked_payment_total": 108114.91,
+      "repository_artifact_available": false,
+      "allowed_use": ["governed exception statement", "request for protected evidence reconciliation"],
+      "prohibited_use": ["numeric admission", "accounting posting", "replacement of sealed artifact without custody receipt"]
+    },
+    {
+      "id": "banking_source_evidence",
+      "domain": "Banking",
+      "source": "banking qualification/source-feed evidence",
+      "basis": "unposted source evidence; synthetic banking package for protected operations",
+      "native_accounting_admitted": false,
+      "allowed_use": ["read-only source lineage", "planning with explicit limitations"],
+      "prohibited_use": ["current cash assertion", "posted expense assertion", "bank reconciliation closure", "external provider write"]
+    },
+    {
+      "id": "luminary_planning",
+      "domain": "Luminary",
+      "source": "Luminary planning model and sealed archive adapters",
+      "period_or_cutoff": "2026-01-01 through 2026-11-19 for source P&L; projections may annualize",
+      "basis": "accrual source projection plus owner-confirmed planning inputs; cash model uses collected-revenue proxy",
+      "native_accounting_admitted": false,
+      "allowed_use": ["preliminary assessment", "break-even planning", "conditional pricing analysis"],
+      "prohibited_use": ["certified actual profitability", "reconciled current cash", "silent activation of historical pricing assumptions"]
+    }
+  ],
+  "governed_exceptions": [
+    {
+      "id": "FIN-REC-2026-12-30-001",
+      "status": "OPEN",
+      "severity": "MATERIAL",
+      "subject": "QBO unlinked payment population changed after sealed recovery artifact",
+      "sealed_artifact_count": 73,
+      "sealed_artifact_total": 85414.91,
+      "latest_reported_count": 77,
+      "latest_reported_total": 108114.91,
+      "difference_count": 4,
+      "difference_total": 22699.999999999985,
+      "difference_total_display": 22700.00,
+      "custody_status": "latest protected acquisition not present in repository evidence",
+      "required_resolution": "Obtain a protected, digest-bound acquisition manifest and reconcile record-level payment identities, amounts, dates, destinations, unapplied status, and duplicate status against the sealed artifact.",
+      "financial_mutation_allowed": false
+    },
+    {
+      "id": "FIN-REC-2026-12-30-002",
+      "status": "OPEN",
+      "severity": "MATERIAL",
+      "subject": "AR bridge remains unresolved across invoice, balance-sheet, and unapplied-payment populations",
+      "invoice_open_balance": 500584.34,
+      "balance_sheet_ar": 399782.43,
+      "provider_unapplied": 87544.91,
+      "unresolved_difference": 100801.91,
+      "required_resolution": "Complete authoritative account-level crosswalk without netting or fabricating credits, unapplied payments, refunds, or transfers.",
+      "financial_mutation_allowed": false
+    },
+    {
+      "id": "FIN-REC-2026-12-30-003",
+      "status": "OPEN",
+      "severity": "HIGH",
+      "subject": "Historical snapshot aging presented against current date",
+      "required_resolution": "Label aging as snapshot-relative to the source cutoff or recompute only after a current protected snapshot is admitted.",
+      "financial_mutation_allowed": false
+    }
+  ],
+  "reconciliation_rules": [
+    "Do not combine accrual P&L, operational invoice/payment evidence, bank/settlement evidence, and native ledger reports into one aggregate unless the basis, period, scope, and duplicate-control key are explicitly reconciled.",
+    "Invoices are not collections; payment assertions are not settlements; settlements are not deposits; deposits are not native accounting recognition.",
+    "Unlinked or unapplied payments remain separate evidence dimensions and must not be silently netted against invoice balances.",
+    "Missing evidence is not zero and owner-confirmed planning inputs are not historical accounting facts.",
+    "Historical source evidence may support preliminary planning but cannot authorize financial posting, payment, filing, remittance, or provider mutation."
+  ],
+  "next_review": {
+    "trigger": "receipt of protected latest QBO acquisition manifest",
+    "required_outputs": ["record-level diff", "updated custody hashes", "basis/period confirmation", "duplicate-control result", "exception disposition"],
+    "until_then": "Preserve all open exceptions and continue read-only planning with explicit labels."
+  }
+}
