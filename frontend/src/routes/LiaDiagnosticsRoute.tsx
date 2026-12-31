@@ -8,8 +8,8 @@ import { Alert, Button, Card, CardContent, CardDescription, CardHeader, CardTitl
 export function LiaDiagnosticsRoute() {
   const navigate = useNavigate();
   const allowed = useHasPermission("COMPANY_EMPLOYEE_OPERATIONS_OWN_LIA_READ");
-  const readiness = useLiaReadiness();
-  const foundation = useLiaFoundationReadiness();
+  const readiness = useLiaReadiness(allowed);
+  const foundation = useLiaFoundationReadiness(allowed);
   const briefing = useOwnerBriefing(allowed);
   if (!allowed) return <Alert variant="danger" title="Access restricted">LIA diagnostics require an authorized intelligence permission.</Alert>;
   return (

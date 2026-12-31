@@ -57,6 +57,7 @@ describe("LIA conversation workspace", () => {
     fireEvent.click(screen.getByRole("button", { name: "Ask" }));
     const article = screen.getByRole("article");
     expect(within(article).getByText("How much revenue did we generate each month?")).toBeInTheDocument();
+    expect(within(article).getByText("Revenue was calculated from authorized records.")).toBeInTheDocument();
     expect(within(article).getByRole("region", { name: "Monthly revenue" })).toBeInTheDocument();
     expect(within(article).getByText(/Incomplete periods:.*December/)).toBeInTheDocument();
     expect(screen.queryByText(/LIA foundation readiness|Governed intelligence|Deterministic capable/i)).not.toBeInTheDocument();
@@ -69,6 +70,16 @@ describe("LIA conversation workspace", () => {
     expect(screen.getByText("Note: December is incomplete.")).toBeInTheDocument();
     expect(screen.getByText("Sources and details")).toBeInTheDocument();
     expect(screen.getByText(/Revenue records/)).toBeInTheDocument();
+  });
+
+  it("keeps the conversation and structured table reachable at mobile width", () => {
+    Object.defineProperty(window, "innerWidth", { value: 390, configurable: true });
+    render(<MemoryRouter><LiaRoute /></MemoryRouter>);
+    fireEvent.change(screen.getByRole("textbox", { name: "Ask LIA a question" }), { target: { value: "What is our revenue?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+    expect(screen.getByRole("main")).toHaveClass("pb-24");
+    expect(screen.getByRole("region", { name: "Monthly revenue" }).querySelector("div.overflow-x-auto")).not.toBeNull();
+    expect(screen.getByRole("textbox", { name: "Ask a follow-up question" })).toBeVisible();
   });
 
   it("passes bounded record context without exposing engineering details", () => {

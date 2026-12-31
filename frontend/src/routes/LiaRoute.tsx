@@ -40,7 +40,8 @@ function Answer({ result }: { result: LiaResponse }) {
   return (
     <div className="space-y-3" aria-live="polite">
       <div className="text-content">
-        {result.structured_result?.blocks.length ? <LiaStructuredResponseRenderer blocks={result.structured_result.blocks} /> : <LiaResponseRenderer text={result.answer} />}
+        <LiaResponseRenderer text={result.answer} />
+        {result.structured_result?.blocks.length ? <LiaStructuredResponseRenderer blocks={result.structured_result.blocks} /> : null}
       </div>
       {materialLimitation ? <p className="rounded-lg bg-surface-muted px-3 py-2 text-sm text-content-muted">Note: {materialLimitation}</p> : null}
       <details className="rounded-lg border border-stroke px-3 py-2 text-sm">

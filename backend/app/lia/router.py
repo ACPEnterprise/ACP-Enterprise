@@ -51,7 +51,7 @@ EstimateManageContext = Annotated[
 
 
 @router.get("/readiness", response_model=LiaReadiness)
-async def readiness(context: ResolvedAuthorization) -> LiaReadiness:
+async def readiness(context: LiaReadContext) -> LiaReadiness:
     return LiaReadiness(
         state="DETERMINISTIC_CAPABLE",
         provider_state="AI_PROVIDER_NOT_CONFIGURED",
@@ -93,7 +93,7 @@ async def historical_workforce(
 
 @router.get("/foundation-readiness", response_model=FoundationReadiness)
 async def foundation_readiness_status(
-    context: ResolvedAuthorization,
+    context: LiaReadContext,
 ) -> FoundationReadiness:
     # Authentication and current authorization resolution are required even though
     # the response contains no protected business evidence.
@@ -102,7 +102,7 @@ async def foundation_readiness_status(
 
 
 @router.get("/retention-options", response_model=dict[str, object])
-async def retention_options(context: ResolvedAuthorization) -> dict[str, object]:
+async def retention_options(context: LiaReadContext) -> dict[str, object]:
     return {
         "company_id": str(context.company.id),
         "state": "POLICY_REQUIRED",
@@ -165,7 +165,7 @@ async def employee_ask(
 
 @router.get("/briefing", response_model=LiaResponse)
 async def briefing(
-    context: ResolvedAuthorization,
+    context: LiaReadContext,
     session: Session,
 ) -> LiaResponse:
     return await lia_service.ask(

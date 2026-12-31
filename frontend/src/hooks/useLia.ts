@@ -2,12 +2,12 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import * as liaApi from "../api/lia";
 import { shouldRetryApiQuery } from "../api/errors";
 
-export function useLiaReadiness() {
-  return useQuery({ queryKey: ["lia", "readiness"], queryFn: liaApi.getLiaReadiness, retry: shouldRetryApiQuery });
+export function useLiaReadiness(enabled = true) {
+  return useQuery({ queryKey: ["lia", "readiness"], queryFn: liaApi.getLiaReadiness, retry: shouldRetryApiQuery, enabled });
 }
 
-export function useLiaFoundationReadiness() {
-  return useQuery({ queryKey: ["lia", "foundation-readiness"], queryFn: liaApi.getLiaFoundationReadiness, retry: shouldRetryApiQuery });
+export function useLiaFoundationReadiness(enabled = true) {
+  return useQuery({ queryKey: ["lia", "foundation-readiness"], queryFn: liaApi.getLiaFoundationReadiness, retry: shouldRetryApiQuery, enabled });
 }
 
 export function useOwnerBriefing(enabled = true) {

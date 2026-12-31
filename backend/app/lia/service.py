@@ -1475,7 +1475,12 @@ class LiaService:
             structured_blocks.append(StructuredTable(
                 title="Debt and financing obligations",
                 columns=(StructuredTableColumn(key="metric", label="Metric"), StructuredTableColumn(key="amount", label="Amount", format="currency")),
-                rows=({"metric": "Fixed monthly debt service", "amount": results.get("fixed_debt_service_monthly")}, {"metric": "Revenue-based deduction", "amount": results.get("total_revenue_based_deduction_percent")},),
+                rows=({"metric": "Fixed monthly debt service", "amount": results.get("fixed_debt_service_monthly")},),
+            ))
+            structured_blocks.append(StructuredTable(
+                title="Revenue-based financing deduction",
+                columns=(StructuredTableColumn(key="metric", label="Metric"), StructuredTableColumn(key="rate", label="Rate", format="percent")),
+                rows=({"metric": "Revenue-based deduction", "rate": results.get("total_revenue_based_deduction_percent")},),
             ))
         elif "break" in question or "cover" in question:
             lines.append(f"Operating break-even is {money('break_even_revenue_monthly')} per month. Economic break-even including owner compensation is {money('economic_break_even_revenue_monthly')} per month, and cash-flow break-even is {money('cash_flow_break_even_revenue_monthly')} per month.")
