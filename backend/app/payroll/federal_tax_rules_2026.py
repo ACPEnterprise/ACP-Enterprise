@@ -75,6 +75,21 @@ FLORIDA_SOURCE: Final = RuleSource(
 )
 
 
+def resolve_federal_rule_source(effective_on: date) -> tuple[RuleSource, RuleSource]:
+    """Resolve an approved federal rule set by calculation effective date."""
+
+    sources = (IRS_15T_SOURCE, IRS_15_SOURCE)
+    if all(
+        source.effective_from <= effective_on
+        and (source.effective_to is None or effective_on <= source.effective_to)
+        for source in sources
+    ):
+        return sources
+    raise TaxDeductionCalculationError(
+        "no approved US federal payroll rules are effective for calculation date"
+    )
+
+
 class FilingStatus(StrEnum):
     MARRIED_FILING_JOINTLY = "married_filing_jointly"
     SINGLE_OR_MARRIED_FILING_SEPARATELY = "single_or_married_filing_separately"
@@ -137,10 +152,7 @@ class FederalTaxContext:
 
     def validate(self) -> None:
         self.w4.validate()
-        if not IRS_15T_SOURCE.effective_from <= self.effective_on <= date(2026, 12, 31):
-            raise TaxDeductionCalculationError(
-                "2026 federal rules are not effective for calculation date"
-            )
+        resolve_federal_rule_source(self.effective_on)
         if any(
             value < 0
             for value in (
