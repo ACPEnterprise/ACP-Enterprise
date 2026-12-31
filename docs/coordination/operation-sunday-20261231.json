@@ -1,0 +1,30 @@
+{
+  "operation": "Operation Sunday",
+  "target_date": "2027-01-03",
+  "master_task_id": "01a28145-03a2-7b03-bcc9-0a8f767f5f50",
+  "workspace": "ACP-Enterprise-QBO-Intelligence-Reconciliation-20261216",
+  "authoritative_sha": "b61df9233b267fe66b038ed92e98f1ff58b21523",
+  "started_at": "2026-12-31T02:24:51Z",
+  "execution_state": "ACTIVE",
+  "overnight_safeguards": {
+    "power": "AC_ATTACHED_SLEEP_DISABLED",
+    "network": "DEFAULT_ROUTE_AND_GITHUB_REACHABLE",
+    "beta_health": "HEALTHY",
+    "qualification_runtime": "HEALTHY_HTTP_200",
+    "protected_records": "NO_MUTATIONS_AUTHORIZED",
+    "paid_provider": "NOT_ACTIVATED",
+    "financial_execution": "NOT_AUTHORIZED"
+  },
+  "queues": [
+    {"lane": "Ptolemy", "task_id": "01a2a46d-01d9-7cb0-b5e7-4b2048a0730d", "status": "QUEUED", "scope": "enterprise completion audit: CRM, booking, dispatch, technician, mobile, commercial"},
+    {"lane": "Copernicus", "task_id": "01a2a46d-021b-7921-b318-98d399b6008c", "status": "QUEUED", "scope": "LIA owner-acceptance rendered review for b61df923"},
+    {"lane": "James", "task_id": "01a2c4da-4803-7132-8410-84911c03b9c1", "status": "QUEUED", "scope": "payroll calculation, replay and independent receipt audit"},
+    {"lane": "Parfit", "task_id": "01a2c8c9-5685-7070-8bc6-353ac1da1064", "status": "QUEUED", "scope": "CRM, calendar-first booking, dispatch and customer lifecycle"},
+    {"lane": "Volta", "task_id": "01a2c90b-a282-76a3-bd97-372647e68419", "status": "QUEUED", "scope": "Accounting, Banking, Luminary and evidence custody"},
+    {"lane": "Arendt", "task_id": "01a2c994-8191-7e80-8514-b217758c78a8", "status": "QUEUED", "scope": "Beacon, marketing, communications, inventory/job costing and commercial infrastructure"},
+    {"lane": "Laptop Reviewer", "task_id": "01a28145-a35a-7193-adb4-e210bc53b12e", "status": "UNVERIFIED_CROSS_COMPUTER", "scope": "independent rendered qualification"},
+    {"lane": "Laptop Integration Support", "task_id": "01a28144-2163-7771-84a5-9abdaa6c415a", "status": "UNVERIFIED_CROSS_COMPUTER", "scope": "runtime, resources and unattended coordination"}
+  ],
+  "owner_action_before_departure": "NONE_REQUIRED_FOR_PROTECTED_DEVELOPMENT; owner acceptance remains required before any material release or consequential action",
+  "release_guard": "No deployment, payroll execution, payments, filings, provider activation, price publication or customer communication without the established gates."
+}
