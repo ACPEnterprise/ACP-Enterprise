@@ -1173,6 +1173,63 @@ async def calculate_run(
             )
         ).all()
     )
+    # A run whose complete immutable gross/tax authorities already exist is
+    # already calculated.  A fresh UI request key must not create a second set
+    # of financial result authorities merely because it is not an exact replay
+    # of the first request key.  Govern the request as a no-op replay, retain a
+    # durable audit receipt, and return the original result identities.
+    if members and all(
+        item.gross_result_id is not None and item.tax_result_id is not None
+        for item in members
+    ):
+        session.add(
+            MutationReceipt(
+                company_id=context.company.id,
+                actor_user_id=context.user.id,
+                operation=operation,
+                idempotency_key=payload.idempotency_key,
+                request_digest=request_digest,
+                state="completed",
+                result_type="payroll_run_calculation_replay",
+                result_id=run.id,
+                response_status=200,
+                retention_class="financial_audit",
+                completed_at=datetime.now(timezone.utc),
+            )
+        )
+        AuditService.stage(
+            session,
+            AuditEntry(
+                action="payroll.run.calculated",
+                resource_type="payroll_run",
+                actor_user_id=context.user.id,
+                company_id=context.company.id,
+                resource_id=run.id,
+                reason_code="operator_calculate_replay",
+                details={
+                    "run_digest": run.run_digest,
+                    "replay_identity": payload.idempotency_key,
+                    "reused_result_authorities": True,
+                },
+            ),
+        )
+        await session.commit()
+        return {
+            "run_id": run.id,
+            "status": "calculated",
+            "calculation": "existing_governed_results",
+            "members": [
+                {
+                    "employee_id": item.employee_id,
+                    "gross_result_id": item.gross_result_id,
+                    "tax_result_id": item.tax_result_id,
+                }
+                for item in members
+            ],
+            "run_digest": run.run_digest,
+            "replay": "same immutable result references",
+            "replayed": True,
+        }
     prior_result_identities: dict[UUID, tuple[str | None, str | None]] = {}
     if run.supersedes_run_id is not None:
         prior_members = tuple(

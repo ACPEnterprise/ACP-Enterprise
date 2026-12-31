@@ -168,6 +168,11 @@ async def test_case(case, native_calculate_database, monkeypatch):
                 assert response.status_code==200, response.text
                 replay = await client.post(url,json=payload)
                 assert replay.status_code==200 and replay.json()["replayed"]
+                fresh_key_replay = await client.post(
+                    url, json={"idempotency_key": str(uuid4())}
+                )
+                assert fresh_key_replay.status_code == 200
+                assert fresh_key_replay.json()["replayed"]
                 trace["replay"] = True
     async with factory() as session:
         async def rows(model):
