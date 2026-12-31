@@ -687,6 +687,8 @@ async def test_synthetic_authority_seed_includes_employer_contribution_domain() 
             calls.append((method, path, kwargs.get("json")))
             if path == "/api/v1/payroll/operator/policy":
                 return {"configured": True}
+            if path == "/api/v1/payroll/operator/policy/draft":
+                return {"id": uid("synthetic-policy")}
             if path.endswith("/compensations"):
                 return {"id": uid("synthetic-compensation")}
             if path.endswith("/inputs"):

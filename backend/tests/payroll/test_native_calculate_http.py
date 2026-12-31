@@ -16,7 +16,11 @@ from app.customers.models import Customer  # noqa: F401
 from app.database.session import get_database_session
 from app.events.models import BusinessEvent
 from app.payroll.calculation import GrossPayCalculationError
-from app.payroll.contracts import CompensationType, canonical_digest
+from app.payroll.contracts import (
+    CompensationType,
+    PayrollConflictError,
+    canonical_digest,
+)
 from app.payroll.models import (
     CompanyPayrollPolicyVersion,
     EmployeeCompensationAuthorityVersion,
@@ -744,3 +748,47 @@ async def test_calculate_engine_failure_rolls_back_authority(
             )
             is None
         )
+
+
+async def test_calculation_authority_conflict_is_an_actionable_blocker(
+    native_calculate_database: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    company_id, run_id, run_digest = await _seed_case(native_calculate_database)
+    context = await _context_for(native_calculate_database, company_id)
+    app = _app_for(native_calculate_database, context)
+
+    async def conflict(*args: object, **kwargs: object) -> object:
+        raise PayrollConflictError("compensation authority is malformed")
+
+    monkeypatch.setattr(
+        "app.payroll.operator_router.PayrollAuthorityService.resolve_policy",
+        conflict,
+    )
+    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.post(
+            f"/api/v1/payroll/operator/runs/{run_id}/calculate",
+            json={
+                "idempotency_key": "authority-conflict",
+                "expected_run_digest": run_digest,
+            },
+        )
+
+    assert response.status_code == 409
+    assert response.json() == {
+        "detail": {
+            "code": "PAYROLL_CALCULATION_BLOCKED",
+            "blockers": [
+                "PAYROLL_AUTHORITY_CONFLICT:compensation authority is malformed"
+            ],
+        }
+    }
+    async with native_calculate_database() as session:
+        member = await session.scalar(
+            select(PayrollRunMemberRecord).where(
+                PayrollRunMemberRecord.run_id == run_id
+            )
+        )
+        assert member is not None
+        assert member.gross_result_id is None and member.tax_result_id is None

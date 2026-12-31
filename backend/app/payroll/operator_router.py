@@ -6,6 +6,7 @@ exposes the governed run lifecycle only when prerequisite evidence exists.
 
 from datetime import date, datetime, timezone
 from decimal import Decimal
+from functools import wraps
 from typing import Annotated
 from uuid import UUID
 
@@ -227,6 +228,28 @@ class ReviewInput(BaseModel):
 class CalculateInput(BaseModel):
     idempotency_key: str = Field(min_length=1, max_length=255)
     expected_run_digest: str | None = Field(default=None, min_length=64, max_length=64)
+
+
+def _calculation_conflict_boundary(handler):
+    """Keep calculation admission failures actionable and mutation-free."""
+
+    @wraps(handler)
+    async def wrapped(*args, **kwargs):
+        try:
+            return await handler(*args, **kwargs)
+        except PayrollConflictError as error:
+            message = " ".join(str(error).split())
+            blocker = (
+                f"PAYROLL_AUTHORITY_CONFLICT:{message}"
+                if message
+                else "PAYROLL_AUTHORITY_CONFLICT"
+            )
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                {"code": "PAYROLL_CALCULATION_BLOCKED", "blockers": [blocker]},
+            ) from error
+
+    return wrapped
 
 
 class AccountingPolicyInput(BaseModel):
@@ -1088,6 +1111,7 @@ async def get_run(run_id: UUID, context: Read, session: Session) -> dict[str, ob
 
 
 @router.post("/runs/{run_id}/calculate")
+@_calculation_conflict_boundary
 async def calculate_run(
     run_id: UUID, payload: CalculateInput, context: Calculate, session: Session
 ) -> dict[str, object]:
