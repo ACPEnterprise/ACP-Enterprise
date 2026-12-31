@@ -326,9 +326,13 @@ try {
       await eventually(async () => {
         const body = await evaluate("document.body.innerText");
         if (!body.includes("Step 3 — Review hours")) throw new Error("hours review step did not render");
-        const button = [...document.querySelectorAll('button')].find((candidate) => candidate.textContent?.trim() === "Calculate Payroll");
-        if (!button || button.disabled) throw new Error("Calculate Payroll is unavailable");
-        button.click();
+        const result = await evaluate(`(() => {
+          const button = [...document.querySelectorAll('button')].find((candidate) => candidate.textContent?.trim() === "Calculate Payroll");
+          if (!button || button.disabled) return { ok: false, reason: "Calculate Payroll is unavailable" };
+          button.click();
+          return { ok: true };
+        })()`);
+        if (!result?.ok) throw new Error(result?.reason ?? "Calculate Payroll is unavailable");
         return true;
       });
       await eventually(async () => {
