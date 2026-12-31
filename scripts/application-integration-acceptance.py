@@ -210,8 +210,12 @@ def seed_payroll_browser_fixture(
             "policy_version": 1,
             "effective_start": period_start,
             "pay_frequency": "weekly",
-            "schedule_definition_id": "all-county.weekly-saturday-friday.v1",
-            "schedule_version": 1,
+            # The disposable flow creates the period before this policy so
+            # the period has already resolved its fallback schedule. Bind the
+            # policy to that immutable period identity; production admission
+            # must continue to reject real schedule mismatches.
+            "schedule_definition_id": str(period["schedule_definition_id"]),
+            "schedule_version": int(period["schedule_version"]),
             "regular_earning_categories": ["approved_hours_worked"],
             "overtime": {
                 "weekly_threshold_minutes": 2400,
