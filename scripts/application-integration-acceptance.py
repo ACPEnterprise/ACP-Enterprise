@@ -355,7 +355,7 @@ def seed_payroll_browser_fixture(
         if not isinstance(entry, dict) or not entry.get("revision_id"):
             raise AcceptanceFailure("Payroll browser fixture time entry failed")
         revision_id = str(entry["revision_id"])
-        request(
+        _, submitted = request(
             base_url,
             "POST",
             f"/api/v1/timekeeping/entries/{revision_id}/submit",
@@ -364,6 +364,9 @@ def seed_payroll_browser_fixture(
             branch_id=branch_id,
             expected={200},
         )
+        if not isinstance(submitted, dict) or not submitted.get("revision_id"):
+            raise AcceptanceFailure("Payroll browser fixture time submission failed")
+        revision_id = str(submitted["revision_id"])
         request(
             base_url,
             "POST",
