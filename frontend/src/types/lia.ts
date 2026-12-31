@@ -94,6 +94,7 @@ export interface LiaResponse {
     reason?: string | null;
     currency?: string | null;
     branch_id?: string | null;
+    customer_id?: string | null;
     service_item_id?: string | null;
     price_version_id?: string | null;
     proposal_title?: string | null;

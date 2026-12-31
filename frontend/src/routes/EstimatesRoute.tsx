@@ -60,6 +60,8 @@ export function EstimatesRoute() {
   const id = params.get("id") ?? "";
   const initialCustomerId = params.get("customerId") ?? "";
   const initialLocationId = params.get("locationId") ?? "";
+  const initialBranchId = params.get("branchId") ?? "";
+  const initialServiceItemId = params.get("serviceItemId") ?? "";
   const returnTo = customerReturnPath(params.get("returnTo"));
   const estimate = useEstimate(id, canRead && Boolean(id));
   const estimateCustomer = useCustomerDetail(
@@ -81,10 +83,10 @@ export function EstimatesRoute() {
   const [lookup, setLookup] = useState(id);
   const [form, setForm] = useState({
     branch:
-      activeCompany?.default_branch_id ?? activeCompany?.branches[0]?.id ?? "",
+      initialBranchId || (activeCompany?.default_branch_id ?? activeCompany?.branches[0]?.id ?? ""),
     customer: initialCustomerId,
     serviceLocation: initialLocationId,
-    serviceItem: "",
+    serviceItem: initialServiceItemId,
     optionGroup: "",
     option: "",
     quantity: "1",

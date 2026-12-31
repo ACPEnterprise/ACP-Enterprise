@@ -162,7 +162,19 @@ function Answer({ result }: { result: LiaResponse }) {
                   ) : null}
                 </div>
               ))}
-              <Button variant="secondary" onClick={() => navigate("/estimates")}>Open Estimates to edit and save</Button>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  const draft = result.estimate_draft;
+                  const params = new URLSearchParams();
+                  if (draft?.customer_id) params.set("customerId", draft.customer_id);
+                  if (draft?.branch_id) params.set("branchId", draft.branch_id);
+                  if (draft?.service_item_id) params.set("serviceItemId", draft.service_item_id);
+                  navigate(`/estimates?${params.toString()}`);
+                }}
+              >
+                Open Estimates to edit and save
+              </Button>
             </CardContent>
           ) : null}
         </Card>

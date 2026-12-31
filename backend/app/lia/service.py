@@ -927,6 +927,7 @@ class LiaService:
                 session,
                 context=context,
                 question=question,
+                customer_id=request.context.entity_id if request.context else None,
             ),
         )
         return response

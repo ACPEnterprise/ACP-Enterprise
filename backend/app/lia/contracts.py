@@ -211,6 +211,7 @@ class LiaEstimateDraft(LiaSchema):
     reason: str | None = None
     currency: str | None = None
     branch_id: UUID | None = None
+    customer_id: UUID | None = None
     service_item_id: UUID | None = None
     price_version_id: UUID | None = None
     proposal_title: str | None = None

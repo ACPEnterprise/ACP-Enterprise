@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from decimal import Decimal
 from typing import Any
+from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -36,6 +37,7 @@ async def prepare_estimate_draft(
     *,
     context: AuthorizationContext,
     question: str,
+    customer_id: UUID | None = None,
 ) -> dict[str, Any] | None:
     kind = _request_kind(question)
     if kind is None:
@@ -93,6 +95,7 @@ async def prepare_estimate_draft(
         "state": "READY_FOR_ESTIMATE_WORKFLOW",
         "currency": version.currency,
         "branch_id": str(context.active_branch.id),
+        "customer_id": str(customer_id) if customer_id is not None else None,
         "service_item_id": str(item.id),
         "price_version_id": str(version.id),
         "proposal_title": item.name,
