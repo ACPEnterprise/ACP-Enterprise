@@ -140,7 +140,7 @@ def seed_payroll_browser_fixture(
             "email": approver_email,
             "phone": "7275550111",
             "branch_id": branch_id,
-            "access_profile": "COMPANY_ADMINISTRATOR",
+            "access_profile": "ADMINISTRATOR",
             "temporary_password": approver_password,
             "confirm_temporary_password": approver_password,
             "require_password_change": False,
