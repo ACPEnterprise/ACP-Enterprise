@@ -236,8 +236,9 @@ export function PayrollRoute() {
       let id = runId;
       let supersededIdentity = runIdentity;
       let matchedCalculatedRun = false;
-      if (!id && registers.data) {
-        const matchingRegister = registers.data.find((register) =>
+      const availableRegisters = registers.data ?? (await registers.refetch?.())?.data ?? [];
+      if (!id && availableRegisters.length) {
+        const matchingRegister = availableRegisters.find((register) =>
           register.period_start === period?.period_start &&
           register.period_end === period?.period_end &&
           [...register.members.map((member) => member.employee_id)].sort().join(",") === selectedIds.join(",")
