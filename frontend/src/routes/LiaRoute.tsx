@@ -1,16 +1,13 @@
-import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { Bot, ChevronDown, ShieldCheck, Sparkles } from "lucide-react";
 
-import { LiaVoicePanel } from "../components/lia/LiaVoicePanel";
 import { LiaResponseRenderer } from "../components/lia/LiaResponseRenderer";
 import { matchingAuthorizedNavigation } from "../components/lia/voiceIntent";
 import { getOperatorApiError } from "../api/errors";
-import type { LiaFeedbackRating } from "../api/lia";
 import {
   useAskLia,
   useLiaFoundationReadiness,
-  useLiaFeedback,
   useLiaReadiness,
   useOwnerBriefing,
 } from "../hooks/useLia";
@@ -76,45 +73,17 @@ const tone = (classification: LiaResponse["classification"]) =>
       ? "danger"
       : "warning";
 
-const ownerStatus = (value: string) => {
-  const labels: Record<string, string> = {
-    ACP_AUTHORITATIVE: "ACP records",
-    DERIVED: "Derived from records",
-    INCOMPLETE: "Partly answered",
-    INSUFFICIENT_EVIDENCE: "Not enough evidence",
-    KNOWN: "Answered from records",
-    PARTIAL: "Partial evidence",
-    POLICY_REQUIRED: "Owner policy needed",
-    SOURCE_BACKED: "Source records",
-    STALE: "Needs refresh",
-    UNAVAILABLE: "Not available",
-    UNAUTHORIZED: "Not authorized",
-    CONFLICTING: "Conflicting evidence",
-    CURRENT_QUERY: "Current records",
-    DETERMINISTIC_CAPABLE: "Ready for evidence questions",
-    NO_ACCEPTED_EVIDENCE: "No accepted evidence",
-    NOT_APPLICABLE: "Not applicable",
-    PERSISTED_EVIDENCE: "Saved evidence",
-  };
-  return labels[value] ?? value.replaceAll("_", " ");
-};
-
 function Answer({ result }: { result: LiaResponse }) {
   const navigate = useNavigate();
-  const feedback = useLiaFeedback();
-  const submitFeedback = (rating: LiaFeedbackRating) => {
-    feedback.mutate({ request_id: result.request_id, rating });
-  };
-
   return (
     <article aria-live="polite" className="space-y-4">
       <Alert
         variant={tone(result.classification)}
-        title={ownerStatus(result.classification)}
+        title={result.classification.replaceAll("_", " ")}
       >
         <LiaResponseRenderer text={result.answer} />
         <p className="mt-2 text-sm font-semibold">
-          Based on: {ownerStatus(result.authority)} · As of{" "}
+          Authority: {result.authority.replaceAll("_", " ")} · As of{" "}
           {new Date(result.as_of).toLocaleString()}
         </p>
       </Alert>
@@ -140,8 +109,8 @@ function Answer({ result }: { result: LiaResponse }) {
                   </span>
                 </summary>
                 <p className="mt-2 text-sm text-content-muted">
-                  {ownerStatus(item.state ?? "UNKNOWN")}. {ownerStatus(item.authority)} ·{" "}
-                  {ownerStatus(item.freshness)}.
+                  {item.state}. {item.authority.replaceAll("_", " ")} ·{" "}
+                  {item.freshness.replaceAll("_", " ")}.
                 </p>
               </details>
             ))}
@@ -175,76 +144,16 @@ function Answer({ result }: { result: LiaResponse }) {
       {result.navigation.length ? (
         <div className="flex flex-wrap gap-2">
           {result.navigation.map((item) => (
-            <Fragment key={`${item.label}:${item.internal_path}`}>
-              <Button
-                variant="secondary"
-                disabled={
-                  item.available === false ||
-                  !item.internal_path ||
-                  !item.required_permission
-                }
-                onClick={() => {
-                  if (
-                    item.available !== false &&
-                    item.internal_path &&
-                    item.required_permission
-                  ) {
-                    navigate(item.internal_path);
-                  }
-                }}
-              >
-                {item.label}
-              </Button>
-              {(item.available === false || !item.required_permission) && (
-                <span className="self-center text-sm text-content-muted">
-                  {item.unavailable_reason ??
-                    "Destination authorization metadata is unavailable."}
-                </span>
-              )}
-            </Fragment>
+            <Button
+              variant="secondary"
+              key={item.internal_path}
+              onClick={() => navigate(item.internal_path)}
+            >
+              {item.label}
+            </Button>
           ))}
         </div>
       ) : null}
-      <Card>
-        <CardHeader>
-          <CardTitle>Answer quality</CardTitle>
-          <CardDescription>
-            Feedback is quality telemetry only. It does not change ACP records,
-            source evidence, permissions, or this answer.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <div className="flex flex-wrap gap-2">
-            {([
-              ["HELPFUL", "Helpful"],
-              ["NOT_HELPFUL", "Not helpful"],
-              ["INCOMPLETE", "Incomplete"],
-              ["STALE", "Stale"],
-              ["CONFUSING", "Confusing"],
-              ["HUMAN_REVIEW", "Needs human review"],
-            ] as const).map(([rating, label]) => (
-              <Button
-                key={rating}
-                variant="secondary"
-                disabled={feedback.isPending}
-                onClick={() => submitFeedback(rating)}
-              >
-                {label}
-              </Button>
-            ))}
-          </div>
-          {feedback.isSuccess ? (
-            <p className="text-sm text-content-muted">
-              Feedback recorded for quality review; no business evidence was changed.
-            </p>
-          ) : null}
-          {feedback.isError ? (
-            <p className="text-sm text-content-muted">
-              Feedback could not be recorded. No business evidence was changed.
-            </p>
-          ) : null}
-        </CardContent>
-      </Card>
     </article>
   );
 }
@@ -253,7 +162,6 @@ export function LiaRoute() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const contextDomain = searchParams.get("contextDomain");
-  const isLuminaryContext = contextDomain === "luminary";
   const contextId = searchParams.get("contextId");
   const contextRecords: LiaContextRecord[] = searchParams
     .getAll("contextRecord")
@@ -324,9 +232,11 @@ export function LiaRoute() {
     ? getOperatorApiError(ask.error, "LIA request")
     : undefined;
   const [question, setQuestion] = useState("");
+  const [history, setHistory] = useState<
+    Array<{ question: string; result: LiaResponse }>
+  >([]);
   const pendingNavigation = useRef<string | undefined>(undefined);
   const [conversationId, setConversationId] = useState<string>();
-  const readinessState = readiness.data;
   const [conversationContext, setConversationContext] = useState<{
     domain?: string;
     entity_id?: string;
@@ -342,7 +252,10 @@ export function LiaRoute() {
     topic_domains: string[];
     temporal?: LiaTemporalContext | null;
   }>();
-  const preserveContinuation = (result: LiaResponse) => {
+  const preserveContinuation = (result: LiaResponse, askedQuestion?: string) => {
+    if (askedQuestion && result.answer && result.classification) {
+      setHistory((current) => [...current, { question: askedQuestion, result }]);
+    }
     setConversationId(result.conversation_id);
     setConversationRouteKey(routeContextKey);
     setConversationContext(
@@ -387,7 +300,7 @@ export function LiaRoute() {
           ? { ...activeContext, ...activeContinuation }
           : undefined,
       },
-      { onSuccess: preserveContinuation },
+      { onSuccess: (result) => preserveContinuation(result, value) },
     );
   };
   const askPrompt = (value: string) => {
@@ -401,7 +314,7 @@ export function LiaRoute() {
           ? { ...activeContext, ...activeContinuation }
           : undefined,
       },
-      { onSuccess: preserveContinuation },
+      { onSuccess: (result) => preserveContinuation(result, value) },
     );
   };
   useEffect(() => {
@@ -438,56 +351,27 @@ export function LiaRoute() {
           </Button>
         </div>
       </header>
-      {isLuminaryContext ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Financial investigation</CardTitle>
-            <CardDescription>
-              Ask about the selected Luminary assessment. Financial explanations are calculated by ACP from the protected source report and saved planning inputs; no generative provider is required.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {contextMetrics.length ? (
-              <div className="rounded-lg bg-surface-muted p-3 text-sm">
-                <p className="font-semibold">Selected assessment values</p>
-                <ul className="mt-2 grid gap-1 sm:grid-cols-3">
-                  {contextMetrics.map((item) => <li key={`${item.name}:${item.value}`}>{item.name.replaceAll("_", " ")}: <strong>{item.value} {item.unit ?? ""}</strong></li>)}
-                </ul>
-              </div>
-            ) : null}
-            <div className="flex flex-wrap gap-2">
-              {[
-                "Why does Luminary show this revenue figure?",
-                "Compare the source revenue with my $1.1 million planning revenue.",
-                "Which period and accounts were included in the calculation?",
-              ].map((prompt) => <Button key={prompt} type="button" variant="secondary" onClick={() => askPrompt(prompt)}>{prompt}</Button>)}
-            </div>
-          </CardContent>
-        </Card>
-      ) : null}
-      {!isLuminaryContext && readiness.isPending && !readinessState ? (
+      <form className="rounded-xl border border-stroke bg-surface p-4 shadow-sm" onSubmit={submit}>
+        <label className="mb-2 block text-sm font-semibold" htmlFor="lia-question">
+          Ask LIA a question
+        </label>
+        <div className="flex gap-2">
+          <Input
+            id="lia-question"
+            aria-label="Ask LIA a question"
+            autoComplete="off"
+            placeholder="Ask about customers, Jobs, Estimates, pricing, or financial readiness…"
+            value={question}
+            onChange={(event) => setQuestion(event.target.value)}
+          />
+          <Button disabled={ask.isPending || !question.trim()} type="submit">
+            {ask.isPending ? "Checking…" : "Ask"}
+          </Button>
+        </div>
+      </form>
+      {readiness.isPending ? (
         <Spinner label="Checking LIA readiness" />
-      ) : !isLuminaryContext && readinessState ? (
-        <Alert
-          variant={
-            readinessState.provider_state === "AI_PROVIDER_NOT_CONFIGURED"
-              ? "warning"
-              : "success"
-          }
-            title={ownerStatus(readinessState.state)}
-        >
-          <span className="inline-flex items-center gap-2">
-            <ShieldCheck className="size-4" />
-            Deterministic authorized retrieval is ready.{" "}
-            {readinessState.provider_state === "AI_PROVIDER_NOT_CONFIGURED"
-              ? "Generative explanations await a separately configured provider."
-              : "The configured provider is available."}
-          </span>
-          <p className="mt-2 text-sm">
-            Conversation retention: {ownerStatus(readinessState.policy_state)}.
-          </p>
-        </Alert>
-      ) : !isLuminaryContext && (readiness.isError || !readinessState) ? (
+      ) : readiness.isError || !readiness.data ? (
         <Alert variant="danger" title="LIA readiness unavailable">
           <div className="space-y-3">
             <p>No readiness state was inferred.</p>
@@ -499,11 +383,32 @@ export function LiaRoute() {
             </Button>
           </div>
         </Alert>
-      ) : null}
+      ) : (
+        <Alert
+          variant={
+            readiness.data.provider_state === "AI_PROVIDER_NOT_CONFIGURED"
+              ? "warning"
+              : "success"
+          }
+          title={readiness.data.state.replaceAll("_", " ")}
+        >
+          <span className="inline-flex items-center gap-2">
+            <ShieldCheck className="size-4" />
+            Deterministic authorized retrieval is ready.{" "}
+            {readiness.data.provider_state === "AI_PROVIDER_NOT_CONFIGURED"
+              ? "Generative explanations await a separately configured provider."
+              : "The configured provider is available."}
+          </span>
+          <p className="mt-2 text-sm">
+            Conversation retention remains{" "}
+            {readiness.data.policy_state.replaceAll("_", " ").toLowerCase()}.
+          </p>
+        </Alert>
+      )}
       {context ? (
-        <Alert variant="success" title="Question context ready">
-          LIA will use only the authorized {contextLabel} records carried from
-          the previous screen. The link itself does not grant access.
+        <Alert variant="success" title="Entity context ready">
+          LIA will retrieve only the server-authorized minimum-necessary{" "}
+          {contextLabel} context. The entity identifier does not grant access.
           {contextRecords.length ? (
             <p className="mt-1 text-sm">
               Triggering records carried into this conversation:{" "}
@@ -525,7 +430,7 @@ export function LiaRoute() {
           and choose Ask LIA again.
         </Alert>
       ) : null}
-      {!isLuminaryContext && foundation.data ? (
+      {foundation.data ? (
         <Card>
           <CardHeader>
             <CardTitle>LIA foundation readiness</CardTitle>
@@ -585,7 +490,7 @@ export function LiaRoute() {
             ) : null}
           </CardContent>
         </Card>
-      ) : !isLuminaryContext && foundation.isError ? (
+      ) : foundation.isError ? (
         <Alert variant="danger" title="Foundation readiness unavailable">
           No safety readiness was inferred.
         </Alert>
@@ -637,35 +542,33 @@ export function LiaRoute() {
           ))}
         </div>
       </section>
-      <LiaVoicePanel
-        busy={ask.isPending}
-        result={ask.data}
-        onDraft={setQuestion}
-        onSubmit={askPrompt}
-      />
-      {ask.data ? <Answer result={ask.data} /> : null}
+      <Card>
+        <CardHeader>
+          <CardTitle>Voice features</CardTitle>
+          <CardDescription>
+            Voice playback and voice conversation are disabled for this release. The reviewed voice implementation is preserved for a future owner-approved improvement.
+          </CardDescription>
+        </CardHeader>
+      </Card>
+      {history.length ? (
+        <section aria-label="LIA conversation history" className="space-y-4">
+          <h2 className="text-lg font-semibold">Conversation</h2>
+          {history.map((item, index) => (
+            <Card key={`${item.result.request_id}-${index}`}>
+              <CardHeader>
+                <CardDescription>You asked</CardDescription>
+                <CardTitle className="text-base">{item.question}</CardTitle>
+              </CardHeader>
+              <CardContent><Answer result={item.result} /></CardContent>
+            </Card>
+          ))}
+        </section>
+      ) : null}
       {askError ? (
         <Alert variant="danger" title={askError.title}>
           {askError.message} No answer was inferred.
         </Alert>
       ) : null}
-      <form
-        className="fixed inset-x-0 bottom-0 z-20 border-t border-stroke bg-surface/95 p-3 backdrop-blur sm:static sm:rounded-xl sm:border"
-        onSubmit={submit}
-      >
-        <div className="mx-auto flex max-w-5xl gap-2">
-          <Input
-            aria-label="Ask LIA a question"
-            autoComplete="off"
-            placeholder="Ask about today, a Job, an Invoice, or readiness…"
-            value={question}
-            onChange={(event) => setQuestion(event.target.value)}
-          />
-          <Button disabled={ask.isPending || !question.trim()} type="submit">
-            {ask.isPending ? "Checking…" : "Ask"}
-          </Button>
-        </div>
-      </form>
     </div>
   );
 }
