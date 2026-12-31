@@ -156,7 +156,21 @@
         }
       },
       "integration_status": "selective_components_integrated_on_master_head",
-      "deployment_status": "not_deployed"
+      "deployment_status": "deployed_beta",
+      "deployment": {
+        "sha": "dfb82efa9c1aeb5bbee3e086e6d2f34863f1d8d2",
+        "hostname": "https://beta.twelve-hats.com",
+        "release_path": "/opt/acp-enterprise/releases/enterprise-beta-dfb82efa",
+        "previous_release": "/opt/acp-enterprise/releases/enterprise-beta-910a6b90",
+        "services": ["backend", "frontend"],
+        "schema": "s6u8w0y2a4c6",
+        "backup": "/opt/acp-enterprise/backups/scheduled/preview-20261231T014015Z.dump",
+        "backup_sha256": "52ce31124ba476080a6f623e98c48a33f649aae5c813afee18bcddd77dcbe943",
+        "migration_result": "No new upgrade operations detected; Alembic current/head passed",
+        "stateful_services": "PostgreSQL and Redis container identities unchanged",
+        "postdeployment_health": "healthy",
+        "unauthenticated_boundary": "LIA API returned HTTP 401; SPA shell only served publicly"
+      }
     },
     {
       "lane": "OM1-B pricing engine",
@@ -199,6 +213,12 @@
       ],
       "scope": "LIA interface only; no payroll qualification implied"
     },
-    "deployment_gate": "do_not_deploy_without_exact_candidate_independent_rendered_pass"
+    "deployment_gate": "satisfied_for_OM1-A_LIA_only",
+    "deployment_receipt": {
+      "candidate_sha": "dfb82efa9c1aeb5bbee3e086e6d2f34863f1d8d2",
+      "status": "DEPLOYED_AND_VERIFIED",
+      "hostname": "https://beta.twelve-hats.com",
+      "rollback_release": "/opt/acp-enterprise/releases/enterprise-beta-910a6b90"
+    }
   }
 }
