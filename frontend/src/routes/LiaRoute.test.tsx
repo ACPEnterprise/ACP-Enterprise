@@ -8,6 +8,7 @@ const state = vi.hoisted(() => ({ askMutate: vi.fn(), askError: undefined as unk
 
 vi.mock("../hooks/useLia", () => ({
   useAskLia: () => ({ mutate: state.askMutate, isPending: false, isError: Boolean(state.askError), error: state.askError }),
+  useLiaFeedback: () => ({ mutate: vi.fn(), isPending: false, isSuccess: false, isError: false }),
 }));
 
 const response = {
@@ -67,7 +68,7 @@ describe("LIA conversation workspace", () => {
     render(<MemoryRouter><LiaRoute /></MemoryRouter>);
     fireEvent.change(screen.getByRole("textbox", { name: "Ask LIA a question" }), { target: { value: "What is our revenue?" } });
     fireEvent.click(screen.getByRole("button", { name: "Ask" }));
-    expect(screen.getByText("Note: December is incomplete.")).toBeInTheDocument();
+    expect(screen.getAllByText("December is incomplete.")).toHaveLength(2);
     expect(screen.getByText("Sources and details")).toBeInTheDocument();
     expect(screen.getByText(/Revenue records/)).toBeInTheDocument();
   });
