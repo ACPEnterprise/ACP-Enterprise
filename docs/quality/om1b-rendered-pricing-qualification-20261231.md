@@ -5,9 +5,11 @@ existing `package-lock.json`. The pricing route unit suite passed 6/6; ESLint
 and the production Vite build passed.
 
 The existing Chrome CDP harness was run against its isolated synthetic API
-fixture with host-local binding. It authenticated 21 fixture calls, saved a
-versioned draft objective, calculated the changed owner-salary/net-margin
-scenario, and confirmed draft-only publication authority. The harness passed
+fixture with host-local binding. It authenticated 27 fixture calls, saved a
+versioned draft objective, approved that synthetic objective through the
+governed approval action, calculated the changed owner-salary/net-margin
+scenario, and confirmed that approval still reports no selling-price
+activation. The harness passed
 desktop (1440px), tablet (768px), and mobile (390px) layouts with no horizontal
 overflow and visible pricing results.
 

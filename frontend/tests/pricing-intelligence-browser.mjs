@@ -201,6 +201,11 @@ try {
           const input = JSON.parse(request.postData ?? "{}");
           const created = { ...objectives[0], ...input, id: "30000000-0000-4000-8000-000000000002", revision: 2, advanced_assumptions: { ...baseAssumptions, ...(input.advanced_assumptions ?? {}) }, supersedes_objective_id: objectives[0].id, created_at: "2026-11-29T13:00:00Z" };
           objectives = [created, ...objectives]; authenticatedCalls += 1; await fulfill(requestId, 201, created);
+        } else if (path.match(/^\/api\/v1\/pricing-intelligence\/objectives\/[^/]+\/approve$/) && method === "POST") {
+          const objectiveId = path.split("/").at(-2);
+          objectives = objectives.map((item) => item.id === objectiveId ? { ...item, status: "approved", version: item.version + 1, approved_by_user_id: userId, approved_at: "2026-11-29T13:02:00Z", approval_reason: "Synthetic governed approval." } : item);
+          authenticatedCalls += 1;
+          await fulfill(requestId, 200, objectives.find((item) => item.id === objectiveId));
         } else if (path === "/api/v1/pricing-intelligence/previews" && method === "GET") {
           authenticatedCalls += 1; await fulfill(requestId, 200, runs);
         } else if (path === "/api/v1/pricing-intelligence/previews" && method === "POST") {
@@ -265,6 +270,11 @@ try {
   await eventually(async () => {
     const text = await evaluate("document.body.innerText");
     if (!text.includes("Draft revision 2 saved")) throw new Error("objective revision was not saved");
+  });
+  await evaluate(`([...document.querySelectorAll('button')].find((item) => item.innerText.includes('Approve selected objective'))).click()`);
+  await eventually(async () => {
+    const text = await evaluate("document.body.innerText");
+    if (!text.includes("Management objective approved; no selling price was activated.")) throw new Error("governed approval evidence is incomplete");
   });
   await evaluate(`(() => {
     const select = [...document.querySelectorAll('select')].find((item) => [...item.options].some((option) => option.text.includes('Water heater replacement')));
