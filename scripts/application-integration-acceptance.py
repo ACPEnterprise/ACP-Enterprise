@@ -178,6 +178,7 @@ def seed_payroll_browser_fixture(
             "COMPANY_PAYROLL_TAX_AUTHORITY_APPROVE",
             "COMPANY_PAYROLL_DEDUCTION_AUTHORITY_MANAGE",
             "COMPANY_PAYROLL_DEDUCTION_AUTHORITY_APPROVE",
+            "COMPANY_TIMEKEEPING_APPROVE",
         }
     )
     request(
