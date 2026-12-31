@@ -55,7 +55,18 @@
           "register binding",
           "calculation persistence"
         ],
-        "runtime": "disposable PostgreSQL 16 with application ASGI transport; no protected records"
+      "runtime": "disposable PostgreSQL 16 with application ASGI transport; no protected records",
+      "runtime_binding": {
+        "candidate_sha": "6851276a6d5522fe716690ddda8670d7e08e1588",
+        "project": "acp_application_acceptance_6851276a",
+        "url": "http://127.0.0.1:64209",
+        "postgres_loopback": "127.0.0.1:64208",
+        "schema": "s6u8w0y2a4c6",
+        "period_id": "4f9119a6-bcc6-4d46-ba7a-4064fa6e614b",
+        "fixture": "hourly, salaried and commission-only synthetic employees with approved compensation, employee and employer tax authorities and time; no protected records",
+        "beta_touched": false,
+        "credential_handoff": "BOOTSTRAP_ADMINISTRATOR_EMAIL and BOOTSTRAP_ADMINISTRATOR_PASSWORD remain in the exited disposable bootstrap container and are available through protected Docker inspection only"
+      }
       },
       "integration_status": "integrated_on_master_branch",
       "deployment_status": "not_deployed_waiting_for_candidate_bound_reviewer_receipt"
