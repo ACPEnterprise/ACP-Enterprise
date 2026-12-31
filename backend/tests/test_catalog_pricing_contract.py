@@ -55,3 +55,24 @@ def test_material_specific_fixed_price_override_is_supported() -> None:
 def test_activation_requires_approval_identity_and_effective_date() -> None:
     assert not can_activate_pricing_policy(status="draft", approved_by=None, effective_date=None)
     assert can_activate_pricing_policy(status="approved", approved_by="owner", effective_date="2026-12-30")
+
+
+def test_channels_diagnostic_and_minimum_material_charge_are_deterministic() -> None:
+    result = calculate_catalog_estimate(
+        service=ServiceCatalogEntry("SVC-004", "Diagnostic repair", "tech", Decimal("1"), (MaterialRequirement("PIP-001", Decimal("1")),)),
+        labor_rates=(LaborSellingRate("tech", Decimal("100")),),
+        materials=(MaterialReference("PIP-001", "Pipe", "each", Decimal("2")),),
+        markup_policy=MaterialMarkupPolicy(
+            (MarkupTier(Decimal("0"), Decimal("2")),),
+            Decimal("1"),
+            minimum_material_charge=Decimal("25"),
+        ),
+        diagnostic_charge=Decimal("35"),
+        discount_rate=Decimal("0.10"),
+        wholesale_discount_rate=Decimal("0.20"),
+    )
+    assert result.material_selling_total == Decimal("25.00")
+    assert result.diagnostic_charge == Decimal("35.00")
+    assert result.retail_price == Decimal("160.00")
+    assert result.discounted_price == Decimal("144.00")
+    assert result.wholesale_price == Decimal("128.00")

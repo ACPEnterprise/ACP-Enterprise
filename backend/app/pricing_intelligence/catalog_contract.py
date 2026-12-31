@@ -82,6 +82,7 @@ class MaterialMarkupPolicy:
     tiers: tuple[MarkupTier, ...]
     rounding_increment: Decimal = Decimal("0.01")
     minimum_service_charge: Decimal | None = None
+    minimum_material_charge: Decimal | None = None
 
     def __post_init__(self) -> None:
         if not self.tiers:
@@ -90,6 +91,8 @@ class MaterialMarkupPolicy:
             raise ValueError("rounding increment must be greater than zero")
         if self.minimum_service_charge is not None and self.minimum_service_charge < 0:
             raise ValueError("minimum service charge cannot be negative")
+        if self.minimum_material_charge is not None and self.minimum_material_charge < 0:
+            raise ValueError("minimum material charge cannot be negative")
 
 
 @dataclass(frozen=True)
@@ -100,6 +103,10 @@ class CatalogEstimateResult:
     material_selling_total: Decimal | None
     missing_inputs: tuple[str, ...]
     material_lines: tuple[dict[str, str], ...]
+    retail_price: Decimal | None = None
+    discounted_price: Decimal | None = None
+    wholesale_price: Decimal | None = None
+    diagnostic_charge: Decimal = Decimal("0.00")
 
 
 def _round(value: Decimal, increment: Decimal) -> Decimal:
@@ -118,9 +125,16 @@ def calculate_catalog_estimate(
     materials: tuple[MaterialReference, ...],
     markup_policy: MaterialMarkupPolicy,
     overrides: tuple[MaterialOverride, ...] = (),
+    diagnostic_charge: Decimal = Decimal("0"),
+    discount_rate: Decimal = Decimal("0"),
+    wholesale_discount_rate: Decimal = Decimal("0"),
 ) -> CatalogEstimateResult:
     """Calculate a draft estimate from active catalog identities only."""
     missing: list[str] = []
+    if diagnostic_charge < 0:
+        raise ValueError("diagnostic charge cannot be negative")
+    if not 0 <= discount_rate < 1 or not 0 <= wholesale_discount_rate < 1:
+        raise ValueError("discount rates must be between zero and one")
     rates = {rate.classification: rate.selling_rate for rate in labor_rates}
     references = {material.code: material for material in materials}
     override_map = {override.material_code: override for override in overrides}
@@ -157,13 +171,19 @@ def calculate_catalog_estimate(
         material_lines.append({"code": reference.code, "quantity": str(requirement.quantity), "unit_price": str(unit_price.quantize(CENT)), "extended": str(extended)})
 
     if missing:
-        return CatalogEstimateResult("incomplete", None, None, None, tuple(sorted(set(missing))), tuple(material_lines))
+        return CatalogEstimateResult("incomplete", None, None, None, tuple(sorted(set(missing))), tuple(material_lines), diagnostic_charge=diagnostic_charge.quantize(CENT))
     assert service.labor_hours is not None and labor_rate is not None
     labor_total = (service.labor_hours * labor_rate).quantize(CENT)
+    if markup_policy.minimum_material_charge is not None:
+        material_total = max(material_total, markup_policy.minimum_material_charge.quantize(CENT))
     raw = labor_total + material_total
+    raw += diagnostic_charge
     if markup_policy.minimum_service_charge is not None:
         raw = max(raw, markup_policy.minimum_service_charge)
-    return CatalogEstimateResult("draft", _round(raw, markup_policy.rounding_increment).quantize(CENT), labor_total, material_total, (), tuple(material_lines))
+    retail = _round(raw, markup_policy.rounding_increment).quantize(CENT)
+    discounted = _round(retail * (Decimal("1") - discount_rate), markup_policy.rounding_increment).quantize(CENT)
+    wholesale = _round(retail * (Decimal("1") - wholesale_discount_rate), markup_policy.rounding_increment).quantize(CENT)
+    return CatalogEstimateResult("draft", retail, labor_total, material_total, (), tuple(material_lines), retail, discounted, wholesale, diagnostic_charge.quantize(CENT))
 
 
 def can_activate_pricing_policy(*, status: str, approved_by: str | None, effective_date: str | None) -> bool:
