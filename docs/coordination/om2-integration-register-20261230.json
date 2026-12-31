@@ -6,7 +6,7 @@
     "sha": "910a6b906391d71d09e2c69c9304861748883e6d",
     "schema": "s6u8w0y2a4c6",
     "status": "deployed_beta_baseline_preserved",
-    "latest_master_integration_head": "2346bc154fda62712e9a1238cebfcbcb4b2f92cc"
+    "latest_master_integration_head": "178528115def6282a732edf46ddc4c1210539943"
   },
   "entries": [
     {
@@ -133,7 +133,7 @@
         "independent rendered LIA qualification"
       ],
       "qualification": {
-        "status": "selective_renderer_recovered_local_qualification_pending",
+        "status": "independent_rendered_pass",
         "candidate_lineage": "divergent_from_deployed_beta",
         "changed_path_count_relative_to_beta": 3110,
         "recovered_now": [
@@ -141,7 +141,19 @@
           "Markdown headings, emphasis, lists and tables",
           "automatic voice playback disabled"
         ],
-        "scope_limit": "candidate-wide merge rejected; no claim of complete OM1-A candidate qualification"
+        "scope_limit": "candidate-wide merge rejected; selectively integrated LIA interface only",
+        "independent_reviewer": {
+          "task_id": "01a28145-a35a-7193-adb4-e210bc53b12e",
+          "candidate_sha": "178528115def6282a732edf46ddc4c1210539943",
+          "runtime": "http://127.0.0.1:64219",
+          "runtime_schema": "s6u8w0y2a4c6",
+          "status": "PASS",
+          "evidence": [
+            "/tmp/twelvehats-1785-lia-artifacts/lia-authenticated-before-question.png",
+            "/tmp/twelvehats-1785-lia-artifacts/lia-question-rendered.png"
+          ],
+          "limitations": ["Direct deep-link /lia may redirect to login; authenticated sidebar navigation succeeds."]
+        }
       },
       "integration_status": "selective_components_integrated_on_master_head",
       "deployment_status": "not_deployed"
@@ -174,7 +186,19 @@
   "release_control": {
     "reviewer_task_id": "01a28145-a35a-7193-adb4-e210bc53b12e",
     "integration_support_task_id": "01a28144-2163-7771-84a5-9abdaa6c415a",
-    "review_receipt": null,
+    "review_receipt": {
+      "candidate_sha": "178528115def6282a732edf46ddc4c1210539943",
+      "lane": "OM1-A LIA interface",
+      "reviewer_task_id": "01a28145-a35a-7193-adb4-e210bc53b12e",
+      "status": "PASS",
+      "runtime": "http://127.0.0.1:64219",
+      "schema": "s6u8w0y2a4c6",
+      "evidence_sha256": [
+        "b822175aefa76eff28b8c1b765d714d2a6d9aedf1c9efef0fe5c254a6d48942e",
+        "8aec28034e8a5042890181a6d1e33df8ba852af027ba1c2fabf5a449a735436b"
+      ],
+      "scope": "LIA interface only; no payroll qualification implied"
+    },
     "deployment_gate": "do_not_deploy_without_exact_candidate_independent_rendered_pass"
   }
 }
