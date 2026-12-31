@@ -36,6 +36,12 @@
     "authenticated": true,
     "company_authorization": true,
     "lia_http_status": 200,
+    "rendered_qualification": "PASS",
+    "rendered_acceptance_account": "Acceptance Owner",
+    "rendered_evidence_sha256": "9005e7e3b1ee853f0da96abaf0ed32ded5e1bf35f1493b0029542075f4866d9b",
+    "rendered_qualification_scope": "conversation-only /lia, direct answer placement, typed operating-cost table, explicit Unavailable cells, visible Total operating costs row, incomplete-period handling, Sources/details, no engineering panels or page errors",
+    "currency_positive_path": "NOT_EXERCISED_AUTHORIZED_VALUES_UNAVAILABLE",
+    "fabrication": "NONE",
     "beta_touched": false,
     "credential_handoff": "BOOTSTRAP_ADMINISTRATOR_EMAIL and BOOTSTRAP_ADMINISTRATOR_PASSWORD remain in the exited disposable bootstrap container and are available through protected Docker inspection only"
   },
