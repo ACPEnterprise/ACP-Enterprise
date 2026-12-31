@@ -1355,16 +1355,18 @@ class DisposablePayrollActorProvisioner:
                 f"/api/v1/payroll/setup/compensations/{compensation['id']}/approve",
                 json_body={},
             )
-            for authority_key in (
-                "federal_income_tax",
-                "social_security_employee",
-                "medicare_employee",
+            for authority_domain, authority_key in (
+                ("tax", "federal_income_tax"),
+                ("tax", "social_security_employee"),
+                ("tax", "medicare_employee"),
+                ("employer_contribution", "social_security_employer"),
+                ("employer_contribution", "medicare_employer"),
             ):
                 authority = await self._owner_json(
                     "POST",
                     f"/api/v1/payroll/setup/employees/{employee_id}/inputs",
                     json={
-                        "domain": "tax",
+                        "domain": authority_domain,
                         "authority_key": authority_key,
                         "applicability": "required",
                         "effective_start": period_start.isoformat(),
@@ -1372,7 +1374,10 @@ class DisposablePayrollActorProvisioner:
                         "calculation_basis": "synthetic-federal-2026",
                         "public_parameters": {},
                         "protected_values": protected_values,
-                        "audit_reason": "Synthetic six-cycle qualification tax authority",
+                        "audit_reason": (
+                            "Synthetic six-cycle qualification "
+                            f"{authority_domain} authority"
+                        ),
                     },
                 )
                 if not isinstance(authority, dict) or not authority.get("id"):
