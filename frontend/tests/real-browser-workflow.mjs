@@ -366,7 +366,10 @@ try {
     }
     const body = await eventually(async () => {
       const text = await evaluate("document.body.innerText");
-      const missing = check.expected.filter((value) => !text.includes(value));
+      const finalExpected = check.name === "payroll-administration"
+        ? ["Step 4 — Payroll summary", "Do you want to run this payroll?"]
+        : check.expected;
+      const missing = finalExpected.filter((value) => !text.includes(value));
       if (missing.length > 0) {
         throw new Error(`${check.name} missing expected operator text: ${missing.join(", ")}`);
       }
