@@ -17,6 +17,7 @@ from app.payroll.federal_tax_rules_2026 import (
     PayFrequency,
     W4Election,
     florida_state_income_tax_applicability,
+    resolve_federal_rule_source,
 )
 from app.payroll.tax_authority import (
     AuthorityRequirement,
@@ -180,7 +181,7 @@ def test_missing_protected_election_evidence_fails_closed() -> None:
 
 
 def test_out_of_effective_date_and_negative_ytd_fail_closed() -> None:
-    with pytest.raises(TaxDeductionCalculationError, match="not effective"):
+    with pytest.raises(TaxDeductionCalculationError, match="no approved US federal"):
         calculate(
             FederalComponent.FEDERAL_INCOME_TAX,
             "2000",
@@ -192,6 +193,11 @@ def test_out_of_effective_date_and_negative_ytd_fail_closed() -> None:
             "2000",
             replace(context(), social_security_wages_ytd=Decimal(-1)),
         )
+
+
+def test_rule_source_resolution_does_not_apply_2026_rules_to_2027() -> None:
+    with pytest.raises(TaxDeductionCalculationError, match="no approved US federal"):
+        resolve_federal_rule_source(date(2027, 1, 4))
 
 
 def test_florida_not_applicable_requires_explicit_jurisdiction_evidence() -> None:

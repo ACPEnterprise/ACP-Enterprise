@@ -792,3 +792,78 @@ async def test_calculation_authority_conflict_is_an_actionable_blocker(
         )
         assert member is not None
         assert member.gross_result_id is None and member.tax_result_id is None
+
+
+async def test_changed_calculation_inputs_create_a_successor_run(
+    native_calculate_database: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    company_id, run_id, run_digest = await _seed_case(native_calculate_database)
+    monkeypatch.setattr(settings, "payroll_input_active_kid", "native-test")
+    monkeypatch.setattr(
+        settings,
+        "payroll_input_encryption_keys",
+        {"native-test": "bm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm4="},
+    )
+    async with native_calculate_database() as session:
+        run = await session.get(PayrollRunRecord, run_id)
+        assert run is not None
+        member = await session.scalar(
+            select(PayrollRunMemberRecord).where(
+                PayrollRunMemberRecord.run_id == run_id
+            )
+        )
+        assert member is not None
+        run.population_identity = "payroll-operator-population-v1"
+        run.population_digest = canonical_digest(
+            {
+                "company_id": str(company_id),
+                "pay_period_id": str(run.pay_period_id),
+                "population_identity": "payroll-operator-population-v1",
+                "definition_version": "payroll.operator-workflow.v1",
+                "employee_ids": (str(member.employee_id),),
+            }
+        )
+        await session.commit()
+    context = await _context_for(native_calculate_database, company_id)
+    app = _app_for(native_calculate_database, context)
+    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        first = await client.post(
+            f"/api/v1/payroll/operator/runs/{run_id}/calculate",
+            json={
+                "idempotency_key": "successor-first",
+                "expected_run_digest": run_digest,
+            },
+        )
+        assert first.status_code == 200, first.text
+
+        async def changed(*args: object, **kwargs: object) -> bool:
+            return True
+
+        monkeypatch.setattr(
+            "app.payroll.operator_router._calculation_inputs_changed", changed
+        )
+        successor = await client.post(
+            f"/api/v1/payroll/operator/runs/{run_id}/calculate",
+            json={"idempotency_key": "successor-second"},
+        )
+
+    assert successor.status_code == 200, successor.text
+    body = successor.json()
+    assert body["run_id"] != str(run_id)
+    assert body["successor_of_run_id"] == str(run_id)
+    async with native_calculate_database() as session:
+        predecessor = await session.get(PayrollRunRecord, run_id)
+        assert predecessor is not None and predecessor.lifecycle == "superseded"
+        successor_run = await session.get(PayrollRunRecord, UUID(body["run_id"]))
+        assert successor_run is not None and successor_run.supersedes_run_id == run_id
+        assert len(
+            (
+                await session.scalars(
+                    select(PayrollGrossCalculationResultRecord).where(
+                        PayrollGrossCalculationResultRecord.company_id == company_id
+                    )
+                )
+            ).all()
+        ) == 2

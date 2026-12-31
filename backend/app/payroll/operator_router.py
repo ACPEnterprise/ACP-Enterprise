@@ -252,6 +252,136 @@ def _calculation_conflict_boundary(handler):
     return wrapped
 
 
+async def _calculation_inputs_changed(
+    session: AsyncSession,
+    *,
+    context: AuthorizationContext,
+    run: PayrollRunRecord,
+    members: tuple[PayrollRunMemberRecord, ...],
+) -> bool:
+    """Detect changed admitted inputs before treating a calculate as a replay."""
+
+    period = await session.scalar(
+        select(PayPeriod).where(
+            PayPeriod.company_id == context.company.id,
+            PayPeriod.id == run.pay_period_id,
+        )
+    )
+    if period is None:
+        return False
+    result_ids = [item.gross_result_id for item in members if item.gross_result_id]
+    results = (
+        tuple(
+            (
+                await session.scalars(
+                    select(PayrollGrossCalculationResultRecord).where(
+                        PayrollGrossCalculationResultRecord.company_id
+                        == context.company.id,
+                        PayrollGrossCalculationResultRecord.id.in_(result_ids),
+                    )
+                )
+            ).all()
+        )
+        if result_ids
+        else ()
+    )
+    by_id = {item.id: item for item in results}
+    authority = PayrollAuthorityService()
+    policy = await authority.resolve_policy(
+        session, company_id=context.company.id, as_of_date=period.period_start
+    )
+    for member in members:
+        result = by_id.get(member.gross_result_id)
+        if result is None:
+            return True
+        if (
+            policy is None
+            or result.policy_id != policy.policy_id
+            or result.policy_digest != policy.authority_digest
+        ):
+            return True
+        compensation = await authority.resolve_period_compensation(
+            session,
+            company_id=context.company.id,
+            employee_id=member.employee_id,
+            period_start=period.period_start,
+            period_end=period.period_end,
+        )
+        if (
+            compensation is None
+            or result.compensation_authority_id != compensation.authority_id
+            or result.compensation_digest != compensation.authority_digest
+        ):
+            return True
+        if result.time_snapshot_id is None:
+            continue
+        current_snapshot = await session.scalar(
+            select(PayrollTimeInputRecord)
+            .where(
+                PayrollTimeInputRecord.company_id == context.company.id,
+                PayrollTimeInputRecord.employee_id == member.employee_id,
+                PayrollTimeInputRecord.pay_period_id == period.id,
+            )
+            .order_by(
+                PayrollTimeInputRecord.created_at.desc(),
+                PayrollTimeInputRecord.id.desc(),
+            )
+        )
+        if (
+            current_snapshot is None
+            or current_snapshot.snapshot_identity != result.time_snapshot_id
+            or current_snapshot.snapshot_digest != result.time_snapshot_digest
+        ):
+            return True
+    return False
+
+
+async def _assemble_calculation_successor(
+    session: AsyncSession,
+    *,
+    context: AuthorizationContext,
+    run: PayrollRunRecord,
+    members: tuple[PayrollRunMemberRecord, ...],
+) -> PayrollRunRecord:
+    """Create a pending append-only successor for changed calculation inputs."""
+
+    employee_ids = tuple(item.employee_id for item in members)
+    population_content = {
+        "company_id": str(context.company.id),
+        "pay_period_id": str(run.pay_period_id),
+        "population_identity": run.population_identity,
+        "definition_version": "payroll.operator-workflow.v1",
+        "employee_ids": tuple(sorted(str(item) for item in employee_ids)),
+    }
+    population = PayrollPopulationEvidence(
+        company_id=context.company.id,
+        pay_period_id=run.pay_period_id,
+        population_identity=run.population_identity,
+        definition_version="payroll.operator-workflow.v1",
+        employee_ids=employee_ids,
+        evidence_digest=canonical_digest(population_content),
+    )
+    service = PayrollRunService()
+    candidate = await service.assemble_candidate(
+        session,
+        context=context,
+        population=population,
+        member_inputs=tuple(
+            PayrollRunMemberInput(
+                employee_id=item.employee_id,
+                disposition=PayrollRunDisposition.PENDING_CALCULATION,
+            )
+            for item in members
+        ),
+        currency=run.currency,
+        assembled_at=datetime.now(timezone.utc),
+        supersedes_run_identity=run.run_identity,
+    )
+    return await service.persist_candidate(
+        session, context=context, candidate=candidate
+    )
+
+
 class AccountingPolicyInput(BaseModel):
     policy_version: int = Field(ge=1)
     recognition_event: PayrollRecognitionEvent
@@ -1166,16 +1296,26 @@ async def calculate_run(
         )
     )
     if replay is not None:
-        if replay.request_digest != request_digest or replay.result_id != run.id:
+        if replay.request_digest != request_digest:
             raise HTTPException(
                 409,
                 "calculation idempotency identity conflicts with the original request",
             )
+        replay_run = run
+        if replay.result_id != run.id:
+            replay_run = await session.scalar(
+                select(PayrollRunRecord).where(
+                    PayrollRunRecord.company_id == context.company.id,
+                    PayrollRunRecord.id == replay.result_id,
+                )
+            )
+            if replay_run is None:
+                raise HTTPException(409, "calculation replay result is unavailable")
         return {
-            "run_id": run.id,
+            "run_id": replay_run.id,
             "status": "calculated",
             "calculation": "existing_governed_results",
-            "run_digest": run.run_digest,
+            "run_digest": replay_run.run_digest,
             "replayed": True,
         }
     # An exact retry must be resolved before optimistic-version validation:
@@ -1197,6 +1337,27 @@ async def calculate_run(
             )
         ).all()
     )
+    successor_created = False
+    if members and all(
+        item.gross_result_id is not None and item.tax_result_id is not None
+        for item in members
+    ) and await _calculation_inputs_changed(
+        session, context=context, run=run, members=members
+    ):
+        run = await _assemble_calculation_successor(
+            session, context=context, run=run, members=members
+        )
+        successor_created = True
+        members = tuple(
+            (
+                await session.scalars(
+                    select(PayrollRunMemberRecord).where(
+                        PayrollRunMemberRecord.company_id == context.company.id,
+                        PayrollRunMemberRecord.run_id == run.id,
+                    )
+                )
+            ).all()
+        )
     # A run whose complete immutable gross/tax authorities already exist is
     # already calculated.  A fresh UI request key must not create a second set
     # of financial result authorities merely because it is not an exact replay
@@ -1672,13 +1833,20 @@ async def calculate_run(
                     supersedes_result_id=prior_tax_identity,
                 )
             except TaxDeductionCalculationError as error:
+                message = " ".join(str(error).split())
+                blocker = (
+                    f"TAX_RULESET_NOT_EFFECTIVE:{period.period_start.isoformat()}"
+                    if "no approved US federal payroll rules are effective"
+                    in message
+                    else f"TAX_DEDUCTION_CALCULATION:{member.employee_id}"
+                )
                 raise HTTPException(
                     409,
                     {
                         "code": "PAYROLL_CALCULATION_BLOCKED",
                         "blockers": [
-                            f"TAX_DEDUCTION_CALCULATION:{member.employee_id}",
-                            str(error),
+                            blocker,
+                            message,
                         ],
                     },
                 ) from error
@@ -1959,6 +2127,7 @@ async def calculate_run(
             details={
                 "run_digest": run.run_digest,
                 "replay_identity": payload.idempotency_key,
+                "successor_created": successor_created,
             },
         ),
     )
@@ -1997,6 +2166,7 @@ async def calculate_run(
             if had_existing_results
             else "new immutable result references"
         ),
+        "successor_of_run_id": run.supersedes_run_id if successor_created else None,
         "replayed": False,
     }
 
