@@ -363,7 +363,11 @@ class PayrollAuthorityService:
         )
         if value is None or value.lifecycle != AuthorityLifecycle.DRAFT.value:
             raise PayrollConflictError("only draft compensation may be approved")
-        if value.drafted_by_user_id == context.user.id:
+        # A Company Owner with the explicit compensation-approval permission
+        # may use the configured single-user workflow for ordinary setup.
+        # Other authorized users retain the separation-of-duties safeguard.
+        owner_self_approval = "OWNER" in getattr(context, "role_codes", ())
+        if value.drafted_by_user_id == context.user.id and not owner_self_approval:
             raise PayrollAuthorizationError(
                 "compensation drafter cannot approve the same authority"
             )

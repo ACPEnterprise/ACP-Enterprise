@@ -38,4 +38,20 @@ describe("PayrollEmployeeSetup", () => {
     expect(screen.getByText(/No verified pay settings are present/)).toBeVisible();
     expect(screen.queryByText(/Missing authority|engineering|not zero/i)).not.toBeInTheDocument();
   });
+
+  it("renders the governed approval action for an existing compensation draft", async () => {
+    const approve = vi.fn().mockResolvedValue({});
+    vi.mocked(usePayrollEmployeeSetup).mockReturnValue({
+      query: { isPending: false, isError: false, data: { employee_id: "employee-1", employee_name: "Alex Donahue", employee_number: "EMP-1", readiness: "BLOCKED_FOR_PAYROLL", blockers: [], protected_input_configuration_ready: true, compensations: [{ id: "comp-1", lifecycle: "draft", version: 1, effective_start: "2026-12-19", effective_end: null, compensation_type: "hourly", hourly_rate: "30.00", salary_amount: null, salary_frequency: null }], inputs: [] } },
+      readiness: { isPending: false, isError: false, data: null },
+      draftCompensation: { mutateAsync: vi.fn(), isPending: false },
+      approveCompensation: { mutateAsync: approve, isPending: false },
+      approveInput: { mutate: vi.fn() },
+    } as never);
+    render(<PayrollEmployeeSetup employeeId="employee-1" payPeriodId={null} />);
+    expect(screen.getByText(/Draft · \$30\.00 per hour/)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Approve compensation" }));
+    await waitFor(() => expect(approve).toHaveBeenCalledWith("comp-1"));
+    expect(screen.getByText(/Compensation approved/)).toBeVisible();
+  });
 });

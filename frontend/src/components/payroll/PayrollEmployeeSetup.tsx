@@ -9,6 +9,26 @@ import { Alert, Button, Card, CardContent, CardDescription, CardHeader, CardTitl
 const savedLabel = (inputs: PayrollEmployeeSetup["inputs"], key: string) =>
   inputs.some((item) => item.key === key && item.lifecycle === "approved") ? "Saved" : "Not saved";
 
+const compensationStatus = (lifecycle: string) => {
+  switch (lifecycle) {
+    case "approved": return "Approved";
+    case "superseded": return "Superseded";
+    case "retired": return "Retired";
+    default: return "Draft";
+  }
+};
+
+const compensationAmount = (compensation: Record<string, unknown>) => {
+  const amount = compensation.compensation_type === "salaried"
+    ? compensation.salary_amount
+    : compensation.hourly_rate;
+  if (amount === null || amount === undefined || amount === "") return "Amount not entered";
+  const formatted = Number(amount).toLocaleString("en-US", { style: "currency", currency: "USD" });
+  return compensation.compensation_type === "salaried"
+    ? `${formatted} ${String(compensation.salary_frequency || "salary")}`
+    : `${formatted} per hour`;
+};
+
 function ordinaryError(error: unknown, field: string) {
   if (axios.isAxiosError(error) && error.response?.status === 503) {
     return "Secure payroll storage is not available. Ask an administrator to enable secure payroll storage before saving this information.";
@@ -110,8 +130,10 @@ export function PayrollEmployeeSetup({ employeeId, payPeriodId }: { employeeId: 
   const saveCompensation = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault(); setMessage("");
     const data = new FormData(event.currentTarget);
+    const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
+    const saveAndApprove = submitter?.value === "save-and-approve";
     try {
-      await setup.draftCompensation.mutateAsync({
+      const draft = await setup.draftCompensation.mutateAsync({
         effective_start: String(data.get("effective_start")),
         compensation_type: String(data.get("compensation_type")) as "hourly" | "salaried",
         additional_earning_types: data.get("commission") === "on" ? ["commission"] : [],
@@ -120,8 +142,29 @@ export function PayrollEmployeeSetup({ employeeId, payPeriodId }: { employeeId: 
         salary_frequency: data.get("compensation_type") === "salaried" ? String(data.get("salary_frequency")) : null,
         audit_reason: String(data.get("audit_reason")),
       });
-      setMessage("Compensation saved as a draft. An authorized approver must approve it before calculation."); setMessageKind("success");
+      if (saveAndApprove && canApproveCompensation) {
+        const draftId = String((draft as { id?: string }).id || "");
+        if (!draftId) throw new Error("The saved compensation draft did not return an approval identifier.");
+        await setup.approveCompensation.mutateAsync(draftId);
+        setMessage("Compensation saved and approved. It is available to payroll calculation from the effective date.");
+      } else {
+        setMessage("Compensation saved as a draft. Review it below and approve it before calculation.");
+      }
+      setMessageKind("success");
     } catch (error) { setMessage(ordinaryError(error, "Compensation")); setMessageKind("danger"); }
+  };
+  const approveCompensation = async (authorityId: string) => {
+    setMessage("");
+    try {
+      await setup.approveCompensation.mutateAsync(authorityId);
+      setMessage("Compensation approved. It is available to payroll calculation from the effective date.");
+      setMessageKind("success");
+    } catch (error) {
+      setMessage(axios.isAxiosError(error) && error.response?.status === 403
+        ? "This compensation could not be approved by the current user. Use a different authorized approver or update the company approval policy."
+        : "Compensation could not be approved. Review the effective date and any overlapping approved pay settings.");
+      setMessageKind("danger");
+    }
   };
   const latest = (key: string) => inputs.find((item) => item.key === key);
   return <Card id={`payroll-settings-${employeeId}`} className="primary-work-panel">
@@ -139,9 +182,26 @@ export function PayrollEmployeeSetup({ employeeId, payPeriodId }: { employeeId: 
         <Field label="Effective date"><Input name="effective_start" type="date" required /></Field>
         <Field label="Salary frequency"><select name="salary_frequency" className="w-full rounded-lg border border-stroke bg-surface p-3"><option value="weekly">Weekly</option><option value="annual">Annual</option></select></Field>
         <Field label="Why are you changing this?"><Input name="audit_reason" required /></Field>
-        <Button type="submit" disabled={setup.draftCompensation.isPending}>Save pay settings</Button>
+        <div className="flex flex-wrap gap-2 md:col-span-2">
+          <Button type="submit" name="compensation_action" value="save" disabled={setup.draftCompensation.isPending || setup.approveCompensation.isPending}>Save pay settings</Button>
+          {canApproveCompensation && <Button type="submit" name="compensation_action" value="save-and-approve" disabled={setup.draftCompensation.isPending || setup.approveCompensation.isPending}>Save and approve</Button>}
+        </div>
       </form>}
-      {value.compensations.length ? <p className="text-sm text-content-muted">Existing pay settings are present and available to the payroll calculation.</p> : <p className="text-sm text-content-muted">No verified pay settings are present. Enter them once above; missing pay is never treated as zero.</p>}
+      {value.compensations.length ? <div className="space-y-2" aria-label="Compensation history">
+        <h3 className="font-semibold">Compensation history</h3>
+        {value.compensations.map((compensation) => {
+          const lifecycle = String(compensation.lifecycle || "draft");
+          const effectiveStart = String(compensation.effective_start || "");
+          const effectiveEnd = compensation.effective_end ? ` through ${String(compensation.effective_end)}` : " onward";
+          return <div key={compensation.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-stroke p-3">
+            <div>
+              <p className="font-medium">{compensationStatus(lifecycle)} · {compensationAmount(compensation)}</p>
+              <p className="text-sm text-content-muted">Effective {effectiveStart}{effectiveEnd} · Version {String(compensation.version || "1")}</p>
+            </div>
+            {lifecycle === "draft" && canApproveCompensation && <Button type="button" onClick={() => void approveCompensation(compensation.id)} disabled={setup.approveCompensation.isPending}>Approve compensation</Button>}
+          </div>;
+        })}
+      </div> : <p className="text-sm text-content-muted">No verified pay settings are present. Enter them once above; missing pay is never treated as zero.</p>}
       {canTax && <form className="grid gap-3 rounded-lg border border-stroke p-4 md:grid-cols-2" onSubmit={saveW4}>
         <h3 className="md:col-span-2 font-semibold">Federal W-4</h3>
         <p className="md:col-span-2 text-sm text-content-muted">Enter the employee’s current W-4. Historical withholding does not determine these elections.</p>
