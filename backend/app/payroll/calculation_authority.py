@@ -79,9 +79,16 @@ def configured_input_cipher() -> ProtectedPayrollInputCipher:
         )
     configured = settings.payroll_input_encryption_keys
     if settings.payroll_input_encryption_key_file:
-        configured = json.loads(
-            Path(settings.payroll_input_encryption_key_file).read_text(encoding="utf-8")
-        )
+        try:
+            configured = json.loads(
+                Path(settings.payroll_input_encryption_key_file).read_text(
+                    encoding="utf-8"
+                )
+            )
+        except (OSError, json.JSONDecodeError) as error:
+            raise PayrollConflictError(
+                "protected Payroll input configuration is unavailable"
+            ) from error
     if not isinstance(configured, dict):
         raise PayrollConflictError("protected Payroll input keyring is invalid")
     try:
