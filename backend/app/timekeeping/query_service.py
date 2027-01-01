@@ -188,13 +188,15 @@ class WorkdayTimeQueryService:
     ) -> tuple[PayPeriodView, ...]:
         """Return a bounded Company-owned period index for office navigation."""
         periods = list(
-            await session.scalars(
-                select(PayPeriod)
-                .where(PayPeriod.company_id == context.company.id)
-                .order_by(PayPeriod.period_end.desc(), PayPeriod.id)
-                .limit(limit)
-            )
-        ).all()
+            (
+                await session.scalars(
+                    select(PayPeriod)
+                    .where(PayPeriod.company_id == context.company.id)
+                    .order_by(PayPeriod.period_end.desc(), PayPeriod.id)
+                    .limit(limit)
+                )
+            ).all()
+        )
         runs = (
             await session.execute(
                 select(
