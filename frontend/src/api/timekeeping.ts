@@ -22,6 +22,7 @@ export interface PayPeriod {
   timezone: string;
   schedule_definition_id: string;
   schedule_version: number;
+  status?: "previously_paid" | "closed" | "open" | "historical" | "upcoming";
 }
 
 export interface PayPeriodCreateInput {

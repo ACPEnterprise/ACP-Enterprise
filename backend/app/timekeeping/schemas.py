@@ -165,6 +165,7 @@ class PayPeriodView(BaseModel):
     timezone: str
     schedule_definition_id: str
     schedule_version: int
+    status: Literal["previously_paid", "closed", "open", "historical", "upcoming"] = "open"
 
 
 class PayPeriodCreateInput(BaseModel):

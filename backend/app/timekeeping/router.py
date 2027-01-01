@@ -18,6 +18,7 @@ from app.platform.permissions.dependencies import (
 )
 from app.platform.reliability.correlation import current_correlation_id
 from app.platform.reliability.failures import ClientRecovery, FailureCode, SafeFailure
+from app.payroll.permissions import PayrollPermission
 from app.payroll.service import PayrollAuthorityService
 
 from .commands import (
@@ -28,6 +29,7 @@ from .commands import (
     RecordManualTime,
     RecordPunch,
 )
+from .period_generation import ensure_scheduled_periods
 from .contracts import (
     WorkdayAuthorizationError,
     WorkdayConflictError,
@@ -427,6 +429,23 @@ async def pay_periods(
         context.company.id, tuple(context.authorized_branch_ids)
     )
     await apply_database_tenant_context(session)
+    effective_policy = await PayrollAuthorityService().resolve_policy(
+        session,
+        company_id=context.company.id,
+        as_of_date=datetime.now(timezone.utc).date(),
+    )
+    if effective_policy is not None and context.has_permission(
+        PayrollPermission.CALCULATION_EXECUTE
+    ):
+        timezone_name = _branch_and_timezone(context)[1]
+        await ensure_scheduled_periods(
+            session,
+            context=context,
+            policy=effective_policy,
+            today=datetime.now(timezone.utc)
+            .astimezone(ZoneInfo(timezone_name))
+            .date(),
+        )
     return await workday_time_queries.admin_pay_periods(
         session, context=context, limit=limit
     )

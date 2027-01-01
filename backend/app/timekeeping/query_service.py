@@ -13,6 +13,7 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from app.platform.employees.models import Employee
 from app.platform.permissions.authorization import AuthorizationContext
+from app.payroll.models import HistoricalPaycheck, PayrollRunCloseRecord, PayrollRunRecord
 
 from .contracts import PunchKind, WorkdayAuthorizationError, WorkdayTimeError
 from .job_participation import (
@@ -186,7 +187,7 @@ class WorkdayTimeQueryService:
         limit: int,
     ) -> tuple[PayPeriodView, ...]:
         """Return a bounded Company-owned period index for office navigation."""
-        periods = (
+        periods = list(
             await session.scalars(
                 select(PayPeriod)
                 .where(PayPeriod.company_id == context.company.id)
@@ -194,7 +195,61 @@ class WorkdayTimeQueryService:
                 .limit(limit)
             )
         ).all()
-        return tuple(self.pay_period_view(period) for period in periods)
+        runs = (
+            await session.execute(
+                select(
+                    PayrollRunRecord.id,
+                    PayrollRunRecord.pay_period_id,
+                    PayrollRunRecord.lifecycle,
+                    PayrollRunRecord.consumed_by_payment_at,
+                ).where(PayrollRunRecord.company_id == context.company.id)
+            )
+        ).all()
+        run_by_period = {row.pay_period_id: row for row in runs}
+        closed_runs = {
+            value
+            for value in await session.scalars(
+                select(PayrollRunCloseRecord.run_id).where(
+                    PayrollRunCloseRecord.company_id == context.company.id
+                )
+            )
+        }
+        paid_dates = {
+            value
+            for value in await session.scalars(
+                select(HistoricalPaycheck.pay_date).where(
+                    HistoricalPaycheck.company_id == context.company.id,
+                    HistoricalPaycheck.pay_date.is_not(None),
+                )
+            )
+            if value is not None
+        }
+        today = datetime.now(timezone.utc).astimezone(
+            ZoneInfo(
+                context.active_branch.timezone
+                if context.active_branch is not None
+                else context.company.timezone
+            )
+        ).date()
+        views: list[PayPeriodView] = []
+        for period in periods:
+            run = run_by_period.get(period.id)
+            if period.payday in paid_dates or (
+                run is not None and run.consumed_by_payment_at is not None
+            ):
+                period_status = "previously_paid"
+            elif run is not None and (
+                run.lifecycle == "closed" or run.id in closed_runs
+            ):
+                period_status = "closed"
+            elif period.period_start > today:
+                period_status = "upcoming"
+            elif period.period_end < today:
+                period_status = "historical"
+            else:
+                period_status = "open"
+            views.append(self.pay_period_view(period, status=period_status))
+        return tuple(views)
 
     async def admin_review(
         self, session: AsyncSession, *, context: AuthorizationContext
@@ -730,7 +785,7 @@ class WorkdayTimeQueryService:
         )
 
     @staticmethod
-    def pay_period_view(value: PayPeriod) -> PayPeriodView:
+    def pay_period_view(value: PayPeriod, *, status: str = "open") -> PayPeriodView:
         return PayPeriodView(
             id=value.id,
             period_start=value.period_start,
@@ -740,6 +795,7 @@ class WorkdayTimeQueryService:
             timezone=value.timezone,
             schedule_definition_id=value.schedule_definition_id,
             schedule_version=value.schedule_version,
+            status=status,  # type: ignore[arg-type]
         )
 
     @staticmethod
