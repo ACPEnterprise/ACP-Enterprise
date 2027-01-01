@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.events.schemas import BusinessEventCreate
 from app.events.service import BusinessEventService
 from app.events.types import EventType
+from app.payroll.permissions import PayrollPermission
 from app.platform.audit.service import AuditEntry, AuditService, audit_service
 from app.platform.permissions.authorization import AuthorizationContext
 
@@ -644,7 +645,17 @@ class WorkdayTimeService:
             company_id=context.company.id,
             membership_id=context.membership.id,
         )
-        if employee is not None and employee.id == prior.employee_id:
+        # Ordinary Workday Time keeps the self-approval prohibition.  An
+        # owner-authorized payroll operator is different: the payroll
+        # workflow must be able to seal that operator's own submitted hours
+        # for the company payroll run without granting payment or remittance
+        # authority.  CALCULATION_EXECUTE is company-scoped and is already
+        # required by the payroll calculation boundary.
+        if (
+            employee is not None
+            and employee.id == prior.employee_id
+            and not context.has_permission(PayrollPermission.CALCULATION_EXECUTE)
+        ):
             raise WorkdayAuthorizationError(
                 "employees cannot approve their own Workday Time"
             )

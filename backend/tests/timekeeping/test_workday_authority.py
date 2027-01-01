@@ -17,6 +17,7 @@ from app.platform.company.membership_models import Membership
 from app.platform.company.models import Company
 from app.platform.employees.models import Employee
 from app.platform.permissions.catalog import permission_catalog
+from app.payroll.permissions import PayrollPermission
 from app.platform.permissions.dependencies import get_authorization_context
 from app.platform.users.models import User
 from app.scheduling.models import Appointment  # noqa: F401
@@ -595,6 +596,39 @@ async def test_mixed_manual_and_punch_time_approval_correction_and_snapshot(
                 context=self_approver,  # type: ignore[arg-type]
                 revision_id=submitted_punch.id,
             )
+        payroll_manual = await service.record_manual_time(
+            session,
+            context=manager_context,  # type: ignore[arg-type]
+            command=RecordManualTime(
+                employee_id=seed.employee_id,
+                branch_id=seed.branch_id,
+                work_date=date(2026, 9, 1),
+                timezone="America/New_York",
+                start_at=NOW + timedelta(days=4),
+                end_at=NOW + timedelta(days=5),
+                approved_duration_minutes=None,
+                reason="Payroll operator self-time acceptance",
+            ),
+        )
+        payroll_submitted = await service.submit(
+            session,
+            context=manager_context,  # type: ignore[arg-type]
+            revision_id=payroll_manual.id,  # type: ignore[arg-type]
+        )
+        payroll_operator = FakeContext(
+            seed,
+            {
+                TimekeepingPermission.OWN_PUNCH,
+                TimekeepingPermission.APPROVE,
+                PayrollPermission.CALCULATION_EXECUTE,
+            },
+        )
+        payroll_approved = await service.approve(
+            session,
+            context=payroll_operator,  # type: ignore[arg-type]
+            revision_id=payroll_submitted.id,
+        )
+        assert payroll_approved.state == "approved"
         approved_punch = await service.approve(
             session,
             context=manager_context,  # type: ignore[arg-type]
