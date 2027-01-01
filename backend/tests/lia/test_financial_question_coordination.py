@@ -85,6 +85,7 @@ async def test_financial_question_uses_luminary_revenue_and_ar_evidence(monkeypa
     expenses = await service.ask(
         AsyncMock(), context=_context(), request=LiaRequest(question="What are our largest operating expenses?")
     )
+    assert "Total operating costs are 900000.00" in expenses.answer
     assert expenses.answer.index("Large expense") < expenses.answer.index("Medium expense")
     assert expenses.answer.index("Medium expense") < expenses.answer.index("Small expense")
     assert "Gross Profit" not in expenses.answer
@@ -100,6 +101,30 @@ async def test_financial_question_uses_luminary_revenue_and_ar_evidence(monkeypa
         AsyncMock(), context=_context(), request=LiaRequest(question="What financial information is missing?")
     )
     assert "bank balance" in missing.answer
+
+
+@pytest.mark.asyncio
+async def test_financial_question_labels_missing_operating_costs_as_unavailable(monkeypatch):
+    monkeypatch.setattr(
+        "app.luminary.planning.current_assessment",
+        AsyncMock(
+            return_value={
+                "assessment_id": str(uuid4()),
+                "results": {},
+                "source_candidate": {"available": False, "basis": "planning"},
+            }
+        ),
+    )
+    response = await LiaService()._financial_question_response(
+        session=AsyncMock(),
+        context=_context(),
+        request=LiaRequest(question="What are our operating costs?"),
+        request_id=uuid4(),
+        conversation_id=uuid4(),
+    )
+
+    assert response is not None
+    assert "Total operating costs are Unavailable" in response.answer
 
 
 @pytest.mark.asyncio
