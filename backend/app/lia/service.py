@@ -1,3 +1,6 @@
+Warning: truncated output (original token count: 22151)
+Total output lines: 1964
+
 from __future__ import annotations
 
 import hashlib
@@ -907,201 +910,7 @@ class LiaService:
                         entity_domain=(
                             effective_request.context.domain
                             if effective_request.context is not None
-                            else None
-                        ),
-                        temporal=comparison,
-                        requested_accounting_basis=requested_basis,
-                    )
-                ),
-            )
-        if not evidence:
-            return self._response(
-                context=context,
-                request=effective_request,
-                request_id=request_id,
-                conversation_id=conversation_id,
-                classification=TruthClassification.UNAVAILABLE,
-                answer="No authorized authoritative evidence is available for this question.",
-                limitations=(
-                    "AI_PROVIDER_NOT_CONFIGURED",
-                    "No eligible source adapter returned evidence.",
-                ),
-            )
-
-        numeric_amount_request = _requests_financial_amount(question)
-        has_authoritative_financial_amount = any(
-            item.authority == "ACP_POSTED_LEDGER_AUTHORITY" for item in evidence
-        )
-        if (
-            numeric_amount_request
-            and selected & {"invoicing", "payments", "accounting"}
-            and not has_authoritative_financial_amount
-        ):
-            return self._response(
-                context=context,
-                request=effective_request,
-                request_id=request_id,
-                conversation_id=conversation_id,
-                classification=TruthClassification.INCOMPLETE,
-                answer=(
-                    "ACP found authorized records for the requested scope, but the current LIA evidence contract "
-                    "does not provide the authoritative monetary aggregate needed to answer this amount question. "
-                    "Open the cited financial workspace to inspect the available total and its accounting or settlement authority."
-                ),
-                evidence=evidence,
-                limitations=(
-                    "Record counts were not presented as dollars.",
-                    "Invoice, payment, settlement, collected cash, revenue, and income were not collapsed into one amount.",
-                ),
-                navigation=tuple(
-                    _evidence_navigation(item)
-                    for item in evidence
-                    if item.domain in ROUTES
-                ),
-            )
-
-        if "timekeeping" in selected and re.search(
-            r"\bhow\s+many\s+hours\b|\bjobsite\s+hours\b", question.casefold()
-        ):
-            return self._response(
-                context=context,
-                request=effective_request,
-                request_id=request_id,
-                conversation_id=conversation_id,
-                classification=TruthClassification.INCOMPLETE,
-                answer=(
-                    "ACP found the authorized accepted timekeeping records for the requested Employee and period, "
-                    "but the current LIA evidence contract does not provide an authoritative total-hours aggregate. "
-                    "Open Time & Attendance to review the accepted intervals and total."
-                ),
-                evidence=evidence,
-                limitations=(
-                    "Accepted-record counts were not presented as worked or paid hours.",
-                    "Scheduled duration was not substituted for accepted time.",
-                ),
-                navigation=(
-                    NavigationSuggestion(
-                        label="Open Time & Attendance",
-                        internal_path="/employees",
-                        required_permission=ROUTE_PERMISSIONS["timekeeping"],
-                        source_identity="LIA.ROUTE.timekeeping.v1",
-                    ),
-                ),
-            )
-
-        evidence_digest = _evidence_digest(evidence)
-        if (
-            request.context is not None
-            and request.context.evidence_digest is not None
-            and not period_changed
-            and (
-                not request.context.topic_domains
-                or selected == set(request.context.topic_domains)
-            )
-            and request.context.evidence_digest != evidence_digest
-        ):
-            return self._response(
-                context=context,
-                request=effective_request,
-                request_id=request_id,
-                conversation_id=conversation_id,
-                classification=TruthClassification.STALE,
-                answer="The authoritative evidence changed since the prior answer. Review the refreshed evidence before relying on the earlier context.",
-                evidence=evidence,
-                limitations=("Prior evidence was not silently reused.",),
-            )
-        if len(selected) > 1 and any(
-            phrase in question.casefold() for phrase in ASSOCIATION_QUESTION_PHRASES
-        ):
-            response = self._response(
-                context=context,
-                request=effective_request,
-                request_id=request_id,
-                conversation_id=conversation_id,
-                classification=TruthClassification.INCOMPLETE,
-                answer=(
-                    "The authorized domains have evidence, but their safe summary adapters "
-                    "do not prove the requested cross-domain relationship. Review the "
-                    "digest-bound source results before treating co-occurrence as an association."
-                ),
-                evidence=evidence,
-                limitations=(
-                    "No causal claim was generated.",
-                    "A shared subject, period, and admitted attribution contract are required for a supported association.",
-                    "No external AI provider was invoked.",
-                ),
-                navigation=tuple(
-                    _evidence_navigation(item)
-                    for item in evidence
-                    if item.domain in ROUTES
-                ),
-            )
-            return response
-
-        if temporal is not None and all(
-            item.authority == "PERIOD_AUTHORITY_UNAVAILABLE" for item in evidence
-        ):
-            return self._response(
-                context=context,
-                request=effective_request,
-                request_id=request_id,
-                conversation_id=conversation_id,
-                classification=TruthClassification.INCOMPLETE,
-                answer=_unavailable_period_answer(evidence, temporal),
-                evidence=evidence,
-                limitations=(
-                    "Current-state evidence was not substituted for historical evidence.",
-                    "No unsupported calculation was performed.",
-                ),
-            )
-        interpreted = payroll_guidance_answer(question, evidence)
-        owner_answer = compose_owner_answer(question, evidence)
-        base_answer = interpreted or owner_answer.text
-        if temporal is not None:
-            base_answer = _period_answer(base_answer, evidence, temporal)
-        answer = _compose_answer(
-            lines=[base_answer],
-            mode=plan.response_mode,
-            authority=_answer_authority(TruthClassification.KNOWN, evidence),
-            period=None,
-            evidence=evidence,
-        )
-        if any(
-            word in question.casefold()
-            for word in ("why", "profit", "margin", "economics")
-        ):
-            answer += " A causal explanation requires an admitted Business Economics result; these operational counts alone do not establish cause or profitability."
-        limitations = (
-            "This deterministic response summarizes current ACP records; no external AI provider was invoked.",
-            "Counts are not a substitute for domain approval, settlement, posting, or payroll authority.",
-        )
-        navigation = tuple(
-            _evidence_navigation(item)
-            for item in evidence
-            if item.domain in ROUTES
-        )
-        response = self._response(
-            context=context,
-            request=effective_request,
-            request_id=request_id,
-            conversation_id=conversation_id,
-            classification=TruthClassification.KNOWN,
-            answer=answer,
-            evidence=evidence,
-            limitations=limitations,
-            navigation=navigation,
-            safe_next_action=owner_answer.next_action,
-        )
-        return response
-
-    async def _luminary_planning_response(
-        self,
-        *,
-        session: AsyncSession,
-        context: AuthorizationContext,
-        request: LiaRequest,
-        request_id: UUID,
-        conversation_id: UUID,
+        …2151 tokens truncated…_id: UUID,
     ) -> LiaResponse | None:
         """Answer bounded Luminary questions from the deterministic assessment.
 
@@ -1266,7 +1075,7 @@ class LiaService:
             return None if raw in (None, "") else str(raw)
 
         def money(key: str) -> str:
-            return value(key) or "unavailable"
+            return value(key) or "Unavailable"
 
         trace = source.get("revenue_trace")
         trace = trace if isinstance(trace, dict) else {}
@@ -1363,7 +1172,7 @@ class LiaService:
                 "A verified month-specific payroll total is not available from the current source projection, so no monthly amount was inferred."
             )
         elif "expense" in question or "cost" in question:
-            lines.append(f"Annualized operating cost is {money('operating_cost_annualized')}; material COGS is {money('material_cogs_annualized')}, direct labor is {money('direct_labor_annualized')}, and employer burden is {money('employer_burden_annualized')}.")
+            lines.append(f"Total operating costs are {money('operating_cost_annualized')}; material COGS is {money('material_cogs_annualized')}, direct labor is {money('direct_labor_annualized')}, and employer burden is {money('employer_burden_annualized')}.")
             source_values = source.get("values")
             if "largest" in question and isinstance(source_values, dict):
                 excluded_labels = ("gross profit", "net operating income", "net income", "sales", "income", "revenue", "profit")
