@@ -1781,7 +1781,10 @@ async def calculate_run(
                 session,
                 context=context,
                 gross_result_id=persisted_gross.id,
-                as_of_date=period.period_start,
+                # Tax authority admission is keyed to the date wages are paid.
+                # A Saturday-Friday period can cross a calendar year boundary;
+                # using period_start would select the wrong federal tax year.
+                as_of_date=period.payday,
                 requirements=requirements,
                 commit=False,
             )
@@ -1835,7 +1838,9 @@ async def calculate_run(
             federal = build_federal_authority_inputs(
                 company_id=context.company.id,
                 employee_id=member.employee_id,
-                effective_on=period.period_start,
+                # Federal withholding, FICA wage bases, and employer rules are
+                # effective for the actual payday, not the work-period start.
+                effective_on=period.payday,
                 pay_frequency=str(policy.definition.pay_frequency),
                 authorities=authority_rows,
                 envelopes=envelopes,

@@ -29,9 +29,16 @@ from .federal_tax_rules_2026 import (
     PayFrequency,
     W4Election,
 )
+from .federal_tax_rules_2027 import (
+    Federal2027TaxRuleProvider,
+)
+from .federal_tax_rules_2027 import (
+    FederalTaxContext as FederalTaxContext2027,
+)
 from .models import PayrollInputAuthorityVersion, PayrollProtectedInputEnvelope
 from .tax_authority import ProtectedPayrollInputCipher
 from .tax_calculation import (
+    DeductionBasis,
     DeductionInstruction,
     EmployerContributionInstruction,
     ProviderEnvironment,
@@ -141,6 +148,12 @@ def build_federal_authority_inputs(
     """Build provider contracts exclusively from approved explicit authority."""
     if not authorities:
         raise PayrollConflictError("approved tax/deduction authority is missing")
+    if effective_on.year == 2027:
+        tax_rule_provider_cls = Federal2027TaxRuleProvider
+        federal_context_cls = FederalTaxContext2027
+    else:
+        tax_rule_provider_cls = Federal2026TaxRuleProvider
+        federal_context_cls = FederalTaxContext
     payload: dict[str, object] = {}
     ids: list[UUID] = []
     tax_instructions: list[TaxComponentInstruction] = []
@@ -193,8 +206,8 @@ def build_federal_authority_inputs(
                     raise PayrollConflictError(
                         f"Payroll tax jurisdiction is missing for {key}"
                     )
-                federal_provider = Federal2026TaxRuleProvider(
-                    context=FederalTaxContext(
+                federal_provider = tax_rule_provider_cls(
+                    context=federal_context_cls(
                         effective_on=effective_on,
                         pay_frequency=PayFrequency(str(pay_frequency)),
                         w4=W4Election(
@@ -273,8 +286,8 @@ def build_federal_authority_inputs(
         jurisdiction = authority.jurisdiction_reference
         if not jurisdiction:
             raise PayrollConflictError(f"Payroll tax jurisdiction is missing for {key}")
-        federal_provider = Federal2026TaxRuleProvider(
-            context=FederalTaxContext(
+        federal_provider = tax_rule_provider_cls(
+            context=federal_context_cls(
                 effective_on=effective_on,
                 pay_frequency=PayFrequency(str(pay_frequency)),
                 w4=W4Election(
