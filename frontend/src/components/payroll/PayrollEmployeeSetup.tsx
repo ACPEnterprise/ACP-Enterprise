@@ -76,6 +76,25 @@ export function PayrollEmployeeSetup({ employeeId, payPeriodId }: { employeeId: 
   if (setup.query.isError || !setup.query.data) return <Alert variant="danger">Payroll settings could not be loaded. No information was changed.</Alert>;
   const value = setup.query.data;
   const inputs = value.inputs as PayrollEmployeeSetup["inputs"];
+  const sourceEvidence = setup.sourceEvidence?.data?.evidence;
+  const sourceDate = setup.sourceEvidence?.data?.source_as_of;
+  const currentCompensation = [...value.compensations].sort((left, right) => right.version - left.version)[0];
+  const sourceCompensationType = currentCompensation?.compensation_type === "salaried" || sourceEvidence?.compensation_type === "salaried"
+    ? "salaried"
+    : currentCompensation?.compensation_type === "commission_only" || sourceEvidence?.compensation_type === "commission_only"
+      ? "commission_only"
+      : "hourly";
+  const sourceAmount = currentCompensation
+    ? (currentCompensation.compensation_type === "salaried" ? currentCompensation.salary_amount : currentCompensation.hourly_rate)
+    : (sourceEvidence?.compensation_type === "salaried" ? sourceEvidence.salary_amount : sourceEvidence?.hourly_rate);
+  const sourceSalaryFrequency = currentCompensation?.salary_frequency ?? sourceEvidence?.salary_frequency;
+  const exactSourceFilingStatus = sourceEvidence?.w4_filing_status === "Head of Household"
+    ? "head_of_household"
+    : sourceEvidence?.w4_filing_status === "Married Filing Jointly or Qualifying Surviving Spouse"
+      ? "married_filing_jointly"
+      : sourceEvidence?.w4_filing_status === "Single"
+        ? "single_or_married_filing_separately"
+        : undefined;
   const saveInput = async (key: string, inputValue: string, effectiveStart: string, field: string) => {
     setMessage(""); setSaving(true);
     try {
@@ -174,13 +193,24 @@ export function PayrollEmployeeSetup({ employeeId, payPeriodId }: { employeeId: 
       {payPeriodId && setup.readiness.data && <Alert variant={setup.readiness.data.status === "READY_FOR_PAYROLL" ? "success" : "warning"} title="Payroll readiness for selected week">
         {setup.readiness.data.exact_blockers.length ? "Some information still needs attention before calculation." : "This employee has the required approved information for the selected week."}
       </Alert>}
-      {canComp && <form className="grid gap-3 rounded-lg border border-stroke p-4 md:grid-cols-2" onSubmit={saveCompensation}>
+      {sourceEvidence && <div className="rounded-lg border border-stroke bg-surface-subtle p-4" aria-label="QuickBooks source information">
+        <h3 className="font-semibold">QuickBooks information found for review</h3>
+        <p className="mt-1 text-sm text-content-muted">Reported as of {sourceDate ?? "the source export date"}. This information is prefilled for review only and is not approved payroll authority.</p>
+        <div className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
+          <p><strong>Reported pay:</strong> {sourceEvidence.hourly_rate ? `${sourceEvidence.hourly_rate} per hour` : sourceEvidence.salary_amount ? `${sourceEvidence.salary_amount} ${sourceEvidence.salary_frequency ?? "salary"}` : "Not reported"}</p>
+          <p><strong>Reported W-4:</strong> {sourceEvidence.w4_filing_status ?? "Not reported"}</p>
+          <p><strong>Reported deduction:</strong> {sourceEvidence.reported_deduction ?? "None reported"}</p>
+          <p><strong>Reported credits:</strong> {sourceEvidence.w4_dependents_amount ?? "Not reported"}</p>
+        </div>
+        {setup.sourceEvidence?.data?.missing_fields?.length ? <p className="mt-3 text-sm text-content-muted">Still needed: {setup.sourceEvidence.data.missing_fields.join("; ")}.</p> : null}
+      </div>}
+      {canComp && <form key={`compensation-${sourceDate ?? "none"}-${value.compensations.length}`} className="grid gap-3 rounded-lg border border-stroke p-4 md:grid-cols-2" onSubmit={saveCompensation}>
         <h3 className="md:col-span-2 font-semibold">Pay and earnings</h3>
-        <Field label="Pay basis"><select name="compensation_type" className="w-full rounded-lg border border-stroke bg-surface p-3"><option value="hourly">Hourly</option><option value="salaried">Salary</option></select></Field>
-        <Field label="Hourly rate or salary"><Input name="amount" type="number" min="0.01" step="0.01" required /></Field>
+        <Field label="Pay basis"><select name="compensation_type" defaultValue={sourceCompensationType} className="w-full rounded-lg border border-stroke bg-surface p-3"><option value="hourly">Hourly</option><option value="salaried">Salary</option><option value="commission_only">Commission only</option></select></Field>
+        <Field label="Hourly rate or salary"><Input name="amount" type="number" min="0.01" step="0.01" defaultValue={sourceAmount == null ? undefined : String(sourceAmount)} required /></Field>
         <label className="flex items-center gap-2"><input name="commission" type="checkbox" /> Commission is part of this employee’s pay</label>
         <Field label="Effective date"><Input name="effective_start" type="date" required /></Field>
-        <Field label="Salary frequency"><select name="salary_frequency" className="w-full rounded-lg border border-stroke bg-surface p-3"><option value="weekly">Weekly</option><option value="annual">Annual</option></select></Field>
+        <Field label="Salary frequency"><select name="salary_frequency" defaultValue={sourceSalaryFrequency == null ? "weekly" : String(sourceSalaryFrequency)} className="w-full rounded-lg border border-stroke bg-surface p-3"><option value="weekly">Weekly</option><option value="annual">Annual</option></select></Field>
         <Field label="Why are you changing this?"><Input name="audit_reason" required /></Field>
         <div className="flex flex-wrap gap-2 md:col-span-2">
           <Button type="submit" name="compensation_action" value="save" disabled={setup.draftCompensation.isPending || setup.approveCompensation.isPending}>Save pay settings</Button>
@@ -202,10 +232,10 @@ export function PayrollEmployeeSetup({ employeeId, payPeriodId }: { employeeId: 
           </div>;
         })}
       </div> : <p className="text-sm text-content-muted">No verified pay settings are present. Enter them once above; missing pay is never treated as zero.</p>}
-      {canTax && <form className="grid gap-3 rounded-lg border border-stroke p-4 md:grid-cols-2" onSubmit={saveW4}>
+      {canTax && <form key={`w4-${sourceDate ?? "none"}`} className="grid gap-3 rounded-lg border border-stroke p-4 md:grid-cols-2" onSubmit={saveW4}>
         <h3 className="md:col-span-2 font-semibold">Federal W-4</h3>
         <p className="md:col-span-2 text-sm text-content-muted">Enter the employee’s current W-4. Historical withholding does not determine these elections.</p>
-        <Field label="Filing status"><select name="filing_status" className="w-full rounded-lg border border-stroke bg-surface p-3" defaultValue="single_or_married_filing_separately"><option value="single_or_married_filing_separately">Single or married filing separately</option><option value="married_filing_jointly">Married filing jointly</option><option value="head_of_household">Head of household</option></select></Field>
+        <Field label="Filing status"><select name="filing_status" className="w-full rounded-lg border border-stroke bg-surface p-3" defaultValue={exactSourceFilingStatus}><option value="">Choose the employee’s exact W-4 status</option><option value="single_or_married_filing_separately">Single or married filing separately</option><option value="married_filing_jointly">Married filing jointly</option><option value="head_of_household">Head of household</option></select></Field>
         <Field label="Effective date"><Input name="effective_start" type="date" required /></Field>
         <label className="flex items-center gap-2 md:col-span-2"><input name="step_2" type="checkbox" /> Multiple jobs or spouse works (W-4 Step 2)</label>
         <Field label="Step 3 dependents and credits"><Input name="step_3" type="number" min="0" step="0.01" defaultValue="0" /></Field>

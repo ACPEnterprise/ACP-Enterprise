@@ -3,7 +3,7 @@ import { Link, useSearchParams } from "react-router";
 import axios from "axios";
 
 import { useHasPermission } from "../auth";
-import { useHistoricalPayroll, usePayrollPeriodOperations, usePayrollRunActions, usePayrollOperatingRegisters } from "../hooks/usePayroll";
+import { useHistoricalPayroll, usePayrollEmployeeSourceRegister, usePayrollPeriodOperations, usePayrollRunActions, usePayrollOperatingRegisters } from "../hooks/usePayroll";
 import { useAdminTimecardOperations, useApproveTimeEntry, useCreatePayPeriod, useCurrentPayPeriod, useManualTimeEntry, usePayPeriods, useSealPayrollTimeInput, useSubmitTimeEntry, useTimeCorrection } from "../hooks/useWorkdayTime";
 import { PayrollEmployeeSetup } from "../components/payroll/PayrollEmployeeSetup";
 import { PayrollPolicySetup } from "../components/payroll/PayrollPolicySetup";
@@ -67,8 +67,10 @@ function HistoryWorkspace() {
 
 function PayrollSettingsWorkspace({ employees, periodId, initialEmployeeId }: { employees: PayrollPeriodEmployee[]; periodId: string | null; initialEmployeeId?: string | null }) {
   const [employeeId, setEmployeeId] = useState(initialEmployeeId || employees[0]?.employee_id || "");
+  const sourceRegister = usePayrollEmployeeSourceRegister(true, periodId);
   return <div className="mx-auto max-w-7xl space-y-5 pb-12">
     <div><Link className="text-sm text-action-primary hover:underline" to="/payroll">← Back to Payroll</Link><h1 className="mt-2 text-2xl font-bold">Payroll Settings</h1><p className="mt-1 text-content-muted">Set information once. Payroll reuses it until an authorized change is made.</p></div>
+    <Card className="primary-work-panel"><CardHeader><CardTitle>Employee payroll readiness</CardTitle><CardDescription>Review recovered QuickBooks information and see exactly what remains before payroll calculation. Source information is never approved automatically.</CardDescription></CardHeader><CardContent>{sourceRegister.isPending ? <Spinner label="Loading employee payroll readiness" /> : sourceRegister.isError ? <Alert variant="warning">Recovered employee information could not be loaded. No payroll value was inferred.</Alert> : <div className="overflow-x-auto"><table className="w-full min-w-[900px] text-left text-sm"><thead><tr className="border-b border-stroke text-content-muted"><th className="py-2">Employee</th><th>Recovered information</th><th>Needs review or entry</th><th>Status</th></tr></thead><tbody>{(sourceRegister.data?.employees ?? []).map((item) => <tr className="border-b border-stroke align-top last:border-b-0" key={item.employee_id}><th className="py-3 font-semibold">{item.employee_name}<span className="block text-xs font-normal text-content-muted">{item.employee_number}</span></th><td className="py-3">{item.recovered_information.length ? item.recovered_information.join(" · ") : "No source-backed setup recovered"}</td><td className="py-3">{item.missing_information.length ? item.missing_information.join(" · ") : "Nothing outstanding"}</td><td className="py-3 font-medium">{item.source_status === "matched" ? "Source found — review and save" : "Manual information needed"}</td></tr>)}</tbody></table></div>}</CardContent></Card>
     <PayrollPolicySetup />
     <Card><CardHeader><CardTitle>Employee settings</CardTitle><CardDescription>Choose an active payroll employee to review pay, W-4, tax locations, deductions, and opening YTD information.</CardDescription></CardHeader><CardContent><div className="flex flex-wrap gap-2">{employees.map((employee) => <Button key={employee.employee_id} type="button" variant={employee.employee_id === employeeId ? "primary" : "outline"} onClick={() => setEmployeeId(employee.employee_id)}>{employee.display_name}</Button>)}</div>{employeeId ? <div className="mt-5"><PayrollEmployeeSetup employeeId={employeeId} payPeriodId={periodId} /></div> : <p className="mt-4 text-content-muted">Select a payroll employee after a pay period has loaded.</p>}</CardContent></Card>
   </div>;

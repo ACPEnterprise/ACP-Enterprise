@@ -18,6 +18,7 @@ vi.mock("../components/payroll/PayrollPolicySetup", () => ({ PayrollPolicySetup:
 vi.mock("../components/payroll/PayrollEmployeeSetup", () => ({ PayrollEmployeeSetup: () => <div>Employee settings</div> }));
 vi.mock("../hooks/usePayroll", () => ({
   useHistoricalPayroll: vi.fn(() => ({ data: undefined, isPending: false })),
+  usePayrollEmployeeSourceRegister: vi.fn(() => ({ data: undefined, isPending: false, isError: false })),
   usePayrollOperatingRegisters: vi.fn(() => ({ data: [], refetch: vi.fn() })),
   usePayrollPeriodOperations: vi.fn(() => ({ data: { employees }, isPending: false, isError: false })),
   usePayrollRunActions: vi.fn(() => ({ assemble: { isPending: false, mutateAsync: vi.fn() }, calculate: { isPending: false, mutateAsync: vi.fn() }, review: { mutateAsync: vi.fn() }, acceptReview: { mutateAsync: vi.fn() }, approve: { mutateAsync: vi.fn() }, close: { mutateAsync: vi.fn() } })),
