@@ -1,8 +1,12 @@
 import { Fragment } from "react";
 
 function renderInline(value: string) {
-  return value.split(/(\*\*[^*]+\*\*)/g).map((part, index) =>
-    part.startsWith("**") && part.endsWith("**") ? (
+  return value.split(/(\*\*[^*]+\*\*|\bUnavailable\b)/g).map((part, index) =>
+    part === "Unavailable" ? (
+      <span aria-label="Unavailable" className="font-medium text-content-muted" key={`${part}-${index}`}>
+        Unavailable
+      </span>
+    ) : part.startsWith("**") && part.endsWith("**") ? (
       <strong key={`${part}-${index}`}>{part.slice(2, -2)}</strong>
     ) : (
       <Fragment key={`${part}-${index}`}>{part}</Fragment>
