@@ -29,23 +29,31 @@ const datesForPeriod = (period: PayPeriod | null | undefined) => {
 const readableDate = (value: string) => new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(`${value}T00:00:00Z`));
 const readableWeekday = (value: string) => new Intl.DateTimeFormat(undefined, { weekday: "short", timeZone: "UTC" }).format(new Date(`${value}T00:00:00Z`));
 
-const payrollErrorMessage = (error: unknown, fallback: string) => {
-  if (!axios.isAxiosError(error)) return error instanceof Error ? error.message : fallback;
+type PayrollErrorDetails = { message: string; missingCompensationEmployeeId: string | null };
+
+const payrollErrorDetails = (error: unknown, fallback: string): PayrollErrorDetails => {
+  if (!axios.isAxiosError(error)) return { message: error instanceof Error ? error.message : fallback, missingCompensationEmployeeId: null };
   const response = error.response?.data;
   const detail = response && typeof response === "object" && "detail" in response ? (response as { detail?: unknown }).detail : response;
   if (detail && typeof detail === "object") {
-    const payload = detail as { detail?: unknown; code?: unknown; blockers?: unknown };
+    const payload = detail as { detail?: unknown; code?: unknown; blockers?: unknown; configuration_message?: unknown; missing_configuration?: unknown };
     const blockers = Array.isArray(payload.blockers) ? payload.blockers.filter((item): item is string => typeof item === "string") : [];
+    const missingConfiguration = Array.isArray(payload.missing_configuration) ? payload.missing_configuration.filter((item): item is { employee_id?: unknown; type?: unknown } => Boolean(item) && typeof item === "object") : [];
+    const missingCompensation = missingConfiguration.find((item) => item.type === "compensation" && typeof item.employee_id === "string");
+    const missingCompensationEmployeeId = missingCompensation && typeof missingCompensation.employee_id === "string" ? missingCompensation.employee_id : null;
+    if (typeof payload.configuration_message === "string") return { message: payload.configuration_message, missingCompensationEmployeeId };
     if (blockers.length) {
       const readable = blockers.map((item) => item.toLowerCase().replaceAll("_", " ")).join(", ");
-      return `Payroll could not be calculated because ${readable}. Review the selected timecards and Payroll Settings, correct each blocker, then calculate again.`;
+      return { message: `Payroll could not be calculated because ${readable}. Open Payroll Settings, correct the named employee information, then calculate again.`, missingCompensationEmployeeId };
     }
-    if (typeof payload.detail === "string") return payload.detail;
-    if (typeof payload.code === "string") return `Payroll could not be calculated (${payload.code.toLowerCase().replaceAll("_", " ")}). Review Payroll Settings and try again.`;
+    if (typeof payload.detail === "string") return { message: payload.detail, missingCompensationEmployeeId };
+    if (typeof payload.code === "string") return { message: `Payroll could not be calculated (${payload.code.toLowerCase().replaceAll("_", " ")}). Open Payroll Settings and try again.`, missingCompensationEmployeeId };
   }
-  if (typeof detail === "string") return detail;
-  return fallback;
+  if (typeof detail === "string") return { message: detail, missingCompensationEmployeeId: null };
+  return { message: fallback, missingCompensationEmployeeId: null };
 };
+
+const payrollErrorMessage = (error: unknown, fallback: string) => payrollErrorDetails(error, fallback).message;
 
 function HistoryWorkspace() {
   const history = useHistoricalPayroll(true, 0);
@@ -57,8 +65,8 @@ function HistoryWorkspace() {
   </div>;
 }
 
-function PayrollSettingsWorkspace({ employees, periodId }: { employees: PayrollPeriodEmployee[]; periodId: string | null }) {
-  const [employeeId, setEmployeeId] = useState(employees[0]?.employee_id ?? "");
+function PayrollSettingsWorkspace({ employees, periodId, initialEmployeeId }: { employees: PayrollPeriodEmployee[]; periodId: string | null; initialEmployeeId?: string | null }) {
+  const [employeeId, setEmployeeId] = useState(initialEmployeeId || employees[0]?.employee_id || "");
   return <div className="mx-auto max-w-7xl space-y-5 pb-12">
     <div><Link className="text-sm text-action-primary hover:underline" to="/payroll">← Back to Payroll</Link><h1 className="mt-2 text-2xl font-bold">Payroll Settings</h1><p className="mt-1 text-content-muted">Set information once. Payroll reuses it until an authorized change is made.</p></div>
     <PayrollPolicySetup />
@@ -73,7 +81,7 @@ function EmployeeSelector({ employees, selected, setSelected }: { employees: Pay
   return <Card className="primary-work-panel"><CardHeader><CardTitle>Step 2 — Select employees</CardTitle><CardDescription>Choose who should be included in this payroll. Inactive and duplicate records are not shown.</CardDescription></CardHeader><CardContent className="space-y-3"><label className="flex items-center gap-3 rounded-lg border border-stroke p-3 font-semibold"><input aria-label="Select all employees" type="checkbox" checked={allSelected} onChange={toggleAll} /> Select All</label>{eligible.map((employee) => <label className="flex items-center justify-between gap-3 rounded-lg border border-stroke p-3" key={employee.employee_id}><span><strong>{employee.display_name}</strong><span className="block text-sm text-content-muted">{employee.employee_number}</span></span><input aria-label={`Include ${employee.display_name}`} type="checkbox" checked={selected.has(employee.employee_id)} onChange={() => { const next = new Set(selected); if (next.has(employee.employee_id)) next.delete(employee.employee_id); else next.add(employee.employee_id); setSelected(next); }} /></label>)}{!eligible.length && <Alert variant="warning">No active payroll employees are available for this period.</Alert>}</CardContent></Card>;
 }
 
-function HoursWorkspace({ period, employees, selectedIds, onBack, onCalculate, canApproveTime }: { period: PayPeriod; employees: PayrollPeriodEmployee[]; selectedIds: Set<string>; onBack: () => void; onCalculate: (inputsChanged: boolean) => Promise<void>; canApproveTime: boolean }) {
+function HoursWorkspace({ period, employees, selectedIds, onBack, onCalculate, onOpenSettings, canApproveTime }: { period: PayPeriod; employees: PayrollPeriodEmployee[]; selectedIds: Set<string>; onBack: () => void; onCalculate: (inputsChanged: boolean) => Promise<void>; onOpenSettings: (employeeId?: string | null) => void; canApproveTime: boolean }) {
   const timecards = useAdminTimecardOperations(period.id, true);
   const correction = useTimeCorrection();
   const manual = useManualTimeEntry();
@@ -84,6 +92,7 @@ function HoursWorkspace({ period, employees, selectedIds, onBack, onCalculate, c
   const [baseline, setBaseline] = useState<Record<string, string>>({});
   const [adjustments, setAdjustments] = useState<Record<string, { commission: string; bonus: string }>>({});
   const [message, setMessage] = useState("");
+  const [missingCompensationEmployeeId, setMissingCompensationEmployeeId] = useState<string | null>(null);
   const days = datesForPeriod(period);
   const selectedEmployees = employees.filter((employee) => selectedIds.has(employee.employee_id));
   const cards = timecards.data?.employees ?? [];
@@ -159,6 +168,7 @@ function HoursWorkspace({ period, employees, selectedIds, onBack, onCalculate, c
   const saveHours = async () => persistHours(false);
   const prepareAndCalculate = async () => {
     setMessage("");
+    setMissingCompensationEmployeeId(null);
     try {
       const inputsChanged = await persistHours(canApproveTime);
       if (!canApproveTime) {
@@ -169,10 +179,20 @@ function HoursWorkspace({ period, employees, selectedIds, onBack, onCalculate, c
       }
       await onCalculate(inputsChanged);
     } catch (error) {
-      setMessage(error instanceof Error && !axios.isAxiosError(error) ? error.message : payrollErrorMessage(error, "Payroll could not be calculated. Correct the highlighted timekeeping issue and try again."));
+      const details = payrollErrorDetails(error, "Payroll could not be calculated. Correct the highlighted timekeeping issue and try again.");
+      setMessage(details.message);
+      setMissingCompensationEmployeeId(details.missingCompensationEmployeeId);
     }
   };
-  return <div className="mx-auto max-w-7xl space-y-5 pb-12"><div><button className="text-sm text-action-primary hover:underline" type="button" onClick={onBack}>← Back to employee selection</button><h1 className="mt-2 text-2xl font-bold">Step 3 — Review hours</h1><p className="mt-1 text-content-muted">{period.period_start} – {period.period_end}. Timeclock hours are prefilled; missing time is blank, never an inferred zero. Overrides are audited and require time approval before calculation.</p></div>{message && <Alert variant="danger">{message}</Alert>}{timecards.isPending ? <Spinner label="Loading daily hours" /> : timecards.isError ? <Alert variant="danger">Daily hours could not be loaded. No payroll value was inferred.</Alert> : <><div className="overflow-x-auto rounded-lg border border-stroke"><table className="w-full min-w-[1260px] table-fixed text-left text-sm"><thead><tr className="border-b border-stroke text-content-muted"><th className="w-44 px-2 py-2">Employee</th>{days.map((day) => <th className="w-28 px-2 py-2" key={day}>{readableWeekday(day)}<span className="block text-xs font-normal">{readableDate(day)}</span></th>)}<th className="w-24 px-2 py-2">Total</th><th className="w-24 px-2 py-2">Regular</th><th className="w-24 px-2 py-2">Overtime</th><th className="w-28 px-2 py-2">Commission</th><th className="w-28 px-2 py-2">Bonus</th></tr></thead><tbody>{selectedEmployees.map((employee) => { const total = totalFor(employee.employee_id); const regular = Math.min(40, total); const overtime = Math.max(0, total - 40); return <tr className="border-b border-stroke align-top last:border-b-0" key={employee.employee_id}><th className="px-2 py-2 font-semibold">{employee.display_name}<span className="block text-xs font-normal text-content-muted">{employee.employee_number}</span></th>{days.map((day) => { const key = `${employee.employee_id}:${day}`; const recorded = Boolean(cardFor(employee.employee_id)?.days.find((item) => item.work_date === day)?.total_supported_minutes); return <td className="px-2 py-2" key={day}><label className="sr-only" htmlFor={`payroll-hours-${employee.employee_id}-${day}`}>{employee.display_name} hours {day}</label><Input id={`payroll-hours-${employee.employee_id}-${day}`} aria-label={`${employee.display_name} hours ${day}`} className="payroll-number-input min-w-0" type="number" min="0" step="0.25" placeholder={recorded ? "—" : "Missing"} value={hours[key] ?? ""} onChange={(event) => setHours((current) => ({ ...current, [key]: event.target.value }))} /></td>; })}<td className="px-2 py-2 font-semibold tabular-nums">{total.toFixed(2)}</td><td className="px-2 py-2 tabular-nums">{regular.toFixed(2)}</td><td className="px-2 py-2 tabular-nums">{overtime.toFixed(2)}</td><td className="px-2 py-2"><Input aria-label={`${employee.display_name} commission`} className="payroll-number-input min-w-0" type="number" min="0" step="0.01" placeholder="—" title="Approved commission authority is included in the calculated register." value={adjustments[employee.employee_id]?.commission ?? ""} onChange={(event) => setAdjustments((current) => ({ ...current, [employee.employee_id]: { commission: event.target.value, bonus: current[employee.employee_id]?.bonus ?? "" } }))} /></td><td className="px-2 py-2"><Input aria-label={`${employee.display_name} bonus`} className="payroll-number-input min-w-0" type="number" min="0" step="0.01" placeholder="—" title="Approved bonus authority is included in the calculated register." value={adjustments[employee.employee_id]?.bonus ?? ""} onChange={(event) => setAdjustments((current) => ({ ...current, [employee.employee_id]: { commission: current[employee.employee_id]?.commission ?? "", bonus: event.target.value } }))} /></td></tr>; })}</tbody></table></div><p className="text-xs text-content-muted">Commission and bonus columns show the current worksheet inputs; only approved earning authority is admitted to the register.</p></>}{<div className="flex flex-wrap gap-3"><Button type="button" variant="outline" onClick={() => void saveHours()} disabled={correction.isPending || manual.isPending}>Save hours</Button><Button type="button" onClick={() => void prepareAndCalculate()} disabled={correction.isPending || manual.isPending || seal.isPending}>Calculate Payroll</Button></div>}</div>;
+  const openSettings = async () => {
+    try {
+      await persistHours(false);
+      onOpenSettings(missingCompensationEmployeeId);
+    } catch {
+      // The save path has already presented the actionable failure.
+    }
+  };
+  return <div className="mx-auto max-w-7xl space-y-5 pb-12"><div><button className="text-sm text-action-primary hover:underline" type="button" onClick={onBack}>← Back to employee selection</button><h1 className="mt-2 text-2xl font-bold">Step 3 — Review hours</h1><p className="mt-1 text-content-muted">{period.period_start} – {period.period_end}. Timeclock hours are prefilled; missing time is blank, never an inferred zero. Overrides are audited and require time approval before calculation.</p></div>{message && <Alert variant="danger"><div>{message}</div>{missingCompensationEmployeeId && <Button className="mt-3" type="button" variant="outline" onClick={() => void openSettings()}>Configure Compensation</Button>}</Alert>}{timecards.isPending ? <Spinner label="Loading daily hours" /> : timecards.isError ? <Alert variant="danger">Daily hours could not be loaded. No payroll value was inferred.</Alert> : <><div className="overflow-x-auto rounded-lg border border-stroke"><table className="w-full min-w-[1260px] table-fixed text-left text-sm"><thead><tr className="border-b border-stroke text-content-muted"><th className="w-44 px-2 py-2">Employee</th>{days.map((day) => <th className="w-28 px-2 py-2" key={day}>{readableWeekday(day)}<span className="block text-xs font-normal">{readableDate(day)}</span></th>)}<th className="w-24 px-2 py-2">Total</th><th className="w-24 px-2 py-2">Regular</th><th className="w-24 px-2 py-2">Overtime</th><th className="w-28 px-2 py-2">Commission</th><th className="w-28 px-2 py-2">Bonus</th></tr></thead><tbody>{selectedEmployees.map((employee) => { const total = totalFor(employee.employee_id); const regular = Math.min(40, total); const overtime = Math.max(0, total - 40); return <tr className="border-b-stroke align-top last:border-b-0" key={employee.employee_id}><th className="px-2 py-2 font-semibold">{employee.display_name}<span className="block text-xs font-normal text-content-muted">{employee.employee_number}</span></th>{days.map((day) => { const key = `${employee.employee_id}:${day}`; const recorded = Boolean(cardFor(employee.employee_id)?.days.find((item) => item.work_date === day)?.total_supported_minutes); return <td className="px-2 py-2" key={day}><label className="sr-only" htmlFor={`payroll-hours-${employee.employee_id}-${day}`}>{employee.display_name} hours {day}</label><Input id={`payroll-hours-${employee.employee_id}-${day}`} aria-label={`${employee.display_name} hours ${day}`} className="payroll-number-input min-w-0" type="number" min="0" step="0.25" placeholder={recorded ? "—" : "Missing"} value={hours[key] ?? ""} onChange={(event) => setHours((current) => ({ ...current, [key]: event.target.value }))} /></td>; })}<td className="px-2 py-2 font-semibold tabular-nums">{total.toFixed(2)}</td><td className="px-2 py-2 tabular-nums">{regular.toFixed(2)}</td><td className="px-2 py-2 tabular-nums">{overtime.toFixed(2)}</td><td className="px-2 py-2"><Input aria-label={`${employee.display_name} commission`} className="payroll-number-input min-w-0" type="number" min="0" step="0.01" placeholder="—" title="Approved commission authority is included in the calculated register." value={adjustments[employee.employee_id]?.commission ?? ""} onChange={(event) => setAdjustments((current) => ({ ...current, [employee.employee_id]: { commission: event.target.value, bonus: current[employee.employee_id]?.bonus ?? "" } }))} /></td><td className="px-2 py-2"><Input aria-label={`${employee.display_name} bonus`} className="payroll-number-input min-w-0" type="number" min="0" step="0.01" placeholder="—" title="Approved bonus authority is included in the calculated register." value={adjustments[employee.employee_id]?.bonus ?? ""} onChange={(event) => setAdjustments((current) => ({ ...current, [employee.employee_id]: { commission: current[employee.employee_id]?.commission ?? "", bonus: event.target.value } }))} /></td></tr>; })}</tbody></table></div><p className="text-xs text-content-muted">Commission and bonus columns show the current worksheet inputs; only approved earning authority is admitted to the register.</p></>}{<div className="flex flex-wrap gap-3"><Button type="button" variant="outline" onClick={() => void saveHours()} disabled={correction.isPending || manual.isPending}>Save hours</Button><Button type="button" onClick={() => void prepareAndCalculate()} disabled={correction.isPending || manual.isPending || seal.isPending}>Calculate Payroll</Button></div>}</div>;
 }
 
 function PayrollSummary({ register, onBack, onRun }: { register: PayrollOperatingRegister | undefined; onBack: () => void; onRun: () => void }) {
@@ -209,6 +229,7 @@ export function PayrollRoute() {
   const registers = usePayrollOperatingRegisters(canRead);
   const history = view === "history";
   const settings = view === "settings";
+  const requestedEmployeeId = params.get("employee");
   const runActions = usePayrollRunActions();
   const openView = (next: string | null) => { const nextParams = new URLSearchParams(params); if (next) nextParams.set("view", next); else nextParams.delete("view"); setParams(nextParams); };
   if (!canRead) return <Alert variant="danger">You are not authorized to view Payroll.</Alert>;
@@ -290,8 +311,8 @@ export function PayrollRoute() {
     }
   };
   const runPayroll = async () => { if (!runId || !canReview || !canApprove) { setError("Required payroll review or approval authority is not available."); return; } try { await runActions.review.mutateAsync({ runId, reason: "Office payroll summary reviewed" }); await runActions.acceptReview.mutateAsync({ runId, reason: "Office payroll summary accepted" }); await runActions.approve.mutateAsync({ runId, reason: "Office payroll approved" }); await runActions.close.mutateAsync({ runId, reason: "Payroll run confirmed by authorized office manager", idempotencyKey: crypto.randomUUID() }); setError(""); } catch { setError("Payroll was not finalized. No payment, filing, remittance, or accounting posting was performed."); } };
-  if (settings) return <PayrollSettingsWorkspace employees={employees} periodId={effectivePeriodId} />;
-  if (step === "hours" && period) return <HoursWorkspace period={period} employees={employees} selectedIds={selected} onBack={() => setStep("employees")} onCalculate={calculate} canApproveTime={canApproveTime} />;
+  if (settings) return <PayrollSettingsWorkspace employees={employees} periodId={effectivePeriodId} initialEmployeeId={requestedEmployeeId} />;
+  if (step === "hours" && period) return <HoursWorkspace period={period} employees={employees} selectedIds={selected} onBack={() => setStep("employees")} onCalculate={calculate} onOpenSettings={(employeeId) => { const next = new URLSearchParams(params); next.set("view", "settings"); if (employeeId) next.set("employee", employeeId); setParams(next); }} canApproveTime={canApproveTime} />;
   if (step === "summary") return <PayrollSummary register={runRegister} onBack={() => setStep("hours")} onRun={() => void runPayroll()} />;
   const setSelection = (next: Set<string>) => {
     const nextIds = [...next].sort();
