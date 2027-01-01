@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.payroll.contracts import ApprovedPayrollPolicy
+from app.platform.audit.service import AuditEntry, audit_service
 from app.platform.permissions.authorization import AuthorizationContext
 
 from .models import PayPeriod
@@ -57,8 +58,7 @@ async def ensure_scheduled_periods(
     while cursor <= last_start:
         end = cursor + timedelta(days=6)
         if (cursor, end) not in existing_keys:
-            additions.append(
-                PayPeriod(
+            period = PayPeriod(
                     id=uuid4(),
                     company_id=context.company.id,
                     period_start=cursor,
@@ -70,6 +70,25 @@ async def ensure_scheduled_periods(
                     schedule_version=policy.definition.schedule_version,
                     created_by_user_id=context.user.id,
                 )
+            additions.append(period)
+            audit_service.stage(
+                session,
+                AuditEntry(
+                    action="timekeeping.pay_period_created",
+                    resource_type="pay_period",
+                    actor_user_id=context.user.id,
+                    company_id=context.company.id,
+                    resource_id=period.id,
+                    details={
+                        "period_start": cursor.isoformat(),
+                        "period_end": end.isoformat(),
+                        "processing_date": period.processing_date.isoformat(),
+                        "payday": period.payday.isoformat(),
+                        "schedule_definition_id": period.schedule_definition_id,
+                        "schedule_version": period.schedule_version,
+                        "generation": "approved_company_schedule",
+                    },
+                ),
             )
         cursor += timedelta(days=7)
     if additions:
