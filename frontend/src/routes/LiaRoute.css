@@ -1,0 +1,32 @@
+/* Keep only the transcript scrollable. The shell owns the header and safe area. */
+.theme-shell-content:has(.lia-chat) {
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.theme-workspace > div:has(> .lia-chat),
+.lia-chat {
+  height: 100%;
+  min-height: 0;
+}
+
+.lia-chat textarea {
+  field-sizing: content;
+  max-height: min(12rem, 35dvh);
+}
+
+.lia-question {
+  width: fit-content;
+  max-width: 85%;
+  margin-left: auto;
+  border-radius: 1.25rem;
+  padding: 0.75rem 1rem;
+  background: var(--semantic-surface-inset);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.theme-workspace:has(> div > .lia-chat) {
+  background: var(--semantic-background) !important;
+}

@@ -1,10 +1,13 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 
+import { LiaSettingsRoute } from "./LiaSettingsRoute";
 import { LiaRoute } from "./LiaRoute";
 
 const state = vi.hoisted(() => ({
+  admin: true,
+  settingsReads: vi.fn(),
   readinessError: false,
   briefingError: false,
   readinessRefetch: vi.fn(),
@@ -14,8 +17,14 @@ const state = vi.hoisted(() => ({
   askError: undefined as unknown,
 }));
 
+vi.mock("../auth", () => ({
+  useAuth: () => ({ user: { id: "operator" } }),
+  useHasPermission: (code: string) => state.admin && code === "COMPANY_ADMINISTER",
+}));
+
 vi.mock("../hooks/useLia", () => ({
   useLiaReadiness: () => ({
+    marker: state.settingsReads("readiness"),
     isPending: false,
     isError: state.readinessError,
     refetch: state.readinessRefetch,
@@ -28,6 +37,7 @@ vi.mock("../hooks/useLia", () => ({
         },
   }),
   useLiaFoundationReadiness: () => ({
+    marker: state.settingsReads("foundation"),
     isPending: false,
     isError: false,
     data: {
@@ -50,6 +60,7 @@ vi.mock("../hooks/useLia", () => ({
     },
   }),
   useOwnerBriefing: () => ({
+    marker: state.settingsReads("briefing"),
     isPending: false,
     isError: state.briefingError,
     refetch: state.briefingRefetch,
@@ -111,14 +122,55 @@ vi.mock("../hooks/useLia", () => ({
 }));
 
 describe("LIA workspace", () => {
+  it("keeps even contextual chats free of settings queries and panels", () => {
+    state.settingsReads.mockClear();
+    render(<MemoryRouter initialEntries={["/lia?contextDomain=luminary&contextMetric=revenue:100:USD"]}><LiaRoute /></MemoryRouter>);
+    expect(screen.getByRole("heading", { name: "Ask LIA" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "LIA settings" })).toHaveAttribute("href", "/lia/settings?contextDomain=luminary&contextMetric=revenue:100:USD");
+    expect(screen.queryByText(/Financial investigation|Try asking|Owner briefing|Voice features|foundation readiness|Question context ready/i)).toBeNull();
+    expect(state.settingsReads).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "What changed?" } });
+    fireEvent.click(screen.getByRole("button", {name: "Ask"}));
+    const [request, callbacks] = state.askMutate.mock.calls.at(-1)!;
+    expect(request.context.metrics).toEqual([{ name: "revenue", value: "100", unit: "USD" }]);
+    act(() => callbacks.onSuccess({
+      request_id: "first", conversation_id: "thread", answer: "Revenue rose.",
+      classification: "INCOMPLETE", authority: "PARTIAL", source_systems: ["jobs"],
+      limitations: ["April is missing.", "AI_PROVIDER_NOT_CONFIGURED"], missing_evidence: ["April sales"],
+      evidence: [], navigation: [], as_of: "2026-12-01T00:00:00Z",
+    }));
+    const turn = screen.getByRole("log").firstElementChild!;
+    expect(turn.firstElementChild).toHaveTextContent("What changed?");
+    expect(turn.firstElementChild?.nextElementSibling).toBe(screen.getByRole("article"));
+    expect(screen.getByText("Revenue rose.")).toBeVisible();
+    expect(screen.getByLabelText("Important limitations")).toHaveTextContent("April is missing.");
+    expect(screen.queryByText(/AI_PROVIDER_NOT_CONFIGURED/)).toBeNull();
+    expect(screen.getByText(/Missing evidence — April sales/)).not.toBeVisible();
+    fireEvent.click(screen.getByText("Sources and limitations"));
+    expect(screen.getByText(/Missing evidence — April sales/)).toBeVisible();
+    expect(screen.getByRole("textbox", {name: "Ask a follow-up"})).toHaveValue("");
+    expect(state.settingsReads).not.toHaveBeenCalled();
+  });
+
+  it("blocks direct settings access before loading any diagnostics", () => {
+    state.admin = false;
+    state.settingsReads.mockClear();
+    const view = render(<MemoryRouter><LiaSettingsRoute /></MemoryRouter>);
+    expect(screen.getByText(/administrator access is required/)).toBeVisible();
+    expect(state.settingsReads).not.toHaveBeenCalled();
+    view.rerender(<MemoryRouter><LiaRoute /></MemoryRouter>);
+    expect(screen.queryByRole("link", { name: "LIA settings" })).toBeNull();
+    state.admin = true;
+  });
+
   it("renders truthful provider gating and evidence on phone-sized content", () => {
     render(
       <MemoryRouter>
-        <LiaRoute />
+        <LiaSettingsRoute />
       </MemoryRouter>,
     );
     expect(
-      screen.getByRole("heading", { name: "Ask LIA" }),
+      screen.getByRole("heading", { name: "LIA settings" }),
     ).toBeInTheDocument();
     expect(
       screen.getByText(/Generative explanations await/),
@@ -126,14 +178,14 @@ describe("LIA workspace", () => {
     expect(screen.getByText("LIA.READ_ONLY.v1")).toBeInTheDocument();
     expect(screen.getByText("Autonomous mutation")).toBeInTheDocument();
     expect(screen.getByText("Disabled")).toBeInTheDocument();
-    expect(screen.getByText("Why LIA said this")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Sources and limitations"));
     fireEvent.click(screen.getByRole("button", { name: "Helpful" }));
     expect(state.feedbackMutate).toHaveBeenCalledWith({
       request_id: "request",
       rating: "HELPFUL",
     });
     expect(
-      screen.getByRole("textbox", { name: "Ask LIA a question" }),
+      screen.getByRole("link", { name: "Ask LIA" }),
     ).toBeInTheDocument();
   });
 
@@ -142,7 +194,7 @@ describe("LIA workspace", () => {
     state.briefingError = true;
     render(
       <MemoryRouter>
-        <LiaRoute />
+        <LiaSettingsRoute />
       </MemoryRouter>,
     );
     fireEvent.click(screen.getByRole("button", { name: "Retry readiness" }));
@@ -178,7 +230,7 @@ describe("LIA workspace", () => {
         <LiaRoute />
       </MemoryRouter>,
     );
-    expect(screen.getByText(/authorized Customer records/i)).toBeVisible();
+    expect(screen.queryByText(/Question context ready/i)).toBeNull();
     fireEvent.change(screen.getByRole("textbox", { name: "Ask LIA a question" }), {
       target: { value: "What open work exists?" },
     });
@@ -224,7 +276,7 @@ describe("LIA workspace", () => {
         <LiaRoute />
       </MemoryRouter>,
     );
-    expect(screen.getByText(/authorized Dispatch records/i)).toBeVisible();
+    expect(screen.queryByText(/Question context ready/i)).toBeNull();
     fireEvent.change(screen.getByRole("textbox", { name: "Ask LIA a question" }), {
       target: { value: "Who is unassigned?" },
     });

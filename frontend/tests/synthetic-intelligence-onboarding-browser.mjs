@@ -89,7 +89,7 @@ async function navigate(path, expected, name) {
 async function clickButton(label) {
   await eventually(async () => {
     const result = await evaluate(`(() => {
-      const button = [...document.querySelectorAll('button')].find((item) => item.innerText.trim() === ${JSON.stringify(label)});
+      const button = [...document.querySelectorAll('button')].find((item) => [item.innerText.trim(), item.getAttribute("aria-label")].includes(${JSON.stringify(label)}));
       if (!button) return { ok: false, reason: 'button not found' };
       if (button.disabled) return { ok: false, reason: 'button disabled' };
       button.click(); return { ok: true };
@@ -136,7 +136,7 @@ async function setInput(selector, value) {
   await evaluate(`(() => {
     const element = document.querySelector(${JSON.stringify(selector)});
     if (!element) throw new Error('input not found: ' + ${JSON.stringify(selector)});
-    const prototype = element instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+    const prototype = element instanceof HTMLSelectElement ? HTMLSelectElement.prototype : element instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
     const setter = Object.getOwnPropertyDescriptor(prototype, 'value').set;
     setter.call(element, ${JSON.stringify(value)});
     element.dispatchEvent(new Event('input', { bubbles: true }));
@@ -319,12 +319,12 @@ try {
   await eventually(async () => { if (await evaluate("location.pathname") !== "/lia") throw new Error("Beacon LIA drilldown did not open LIA"); });
   await eventually(async () => {
     const text = await bodyText();
-    if (!(await evaluate("Boolean(document.querySelector('input[aria-label=\\\"Ask LIA a question\\\"]'))"))) throw new Error(`LIA drilldown did not render the question control: ${text.slice(0, 500)}`);
+    if (!(await evaluate("Boolean(document.querySelector('textarea[aria-label=\\\"Ask LIA a question\\\"]'))"))) throw new Error(`LIA drilldown did not render the question control: ${text.slice(0, 500)}`);
   });
-  await setInput('input[aria-label="Ask LIA a question"]', liaQuestion);
+  await setInput('textarea[aria-label="Ask LIA a question"]', liaQuestion);
   await clickButton("Ask");
   await eventually(async () => {
-    if (liaAskStatus !== 200 || !liaAskResponse || !(await bodyText()).includes("Why LIA said this")) throw new Error("LIA did not render a successful evidence-backed answer");
+    if (liaAskStatus !== 200 || !liaAskResponse || !(await evaluate('document.querySelector("#main-workspace article summary")?.textContent === "Sources and limitations"'))) throw new Error("LIA did not render a successful evidence-backed answer");
     if (!/^[a-f0-9]{64}$/.test(liaAskResponse.evidence_digest ?? "")) throw new Error("LIA response omitted its evidence digest");
     if (liaAskResponse.subject_domain !== "beacon" || !liaAskResponse.evidence?.some((item) => item.domain === "beacon")) throw new Error("LIA response did not preserve the Beacon context and evidence domain");
     if (!liaAskResponse.navigation?.some((item) => item.internal_path)) throw new Error("LIA response omitted a safe drilldown");

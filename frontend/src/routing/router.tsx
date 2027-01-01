@@ -135,6 +135,13 @@ export const appRoutes: RouteObject[] = [
             ],
           },
           {
+            path: "lia/settings",
+            handle: { workspace: { ...liaHandle.workspace, pageTitle: "LIA settings", breadcrumbs: [{ label: "LIA settings" }] } },
+            lazy: async () => ({
+              Component: (await import("../routes/LiaSettingsRoute")).LiaSettingsRoute,
+            }),
+          },
+          {
             path: "lia",
             handle: liaHandle,
             lazy: async () => ({
