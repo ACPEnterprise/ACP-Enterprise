@@ -15,4 +15,10 @@ describe("LiaResponseRenderer", () => {
     expect(screen.getByText("Review overdue invoices")).toBeVisible();
     expect(screen.getByText("Confirm the next estimate")).toBeVisible();
   });
+
+  it("renders unavailable financial values explicitly", () => {
+    render(<LiaResponseRenderer text="Total operating costs are Unavailable." />);
+
+    expect(screen.getByLabelText("Unavailable")).toBeVisible();
+  });
 });
