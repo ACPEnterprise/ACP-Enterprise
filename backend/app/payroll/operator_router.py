@@ -1556,12 +1556,41 @@ async def calculate_run(
                 period_end=period.period_end,
             )
             if policy is None or compensation is None:
+                employee_name = await session.scalar(
+                    select(Employee.display_name).where(
+                        Employee.company_id == context.company.id,
+                        Employee.id == member.employee_id,
+                    )
+                )
+                display_name = employee_name or str(member.employee_id)
+                if policy is None:
+                    configuration_message = (
+                        "Company payroll policy is not approved. Open Payroll Settings "
+                        "and approve the company payroll policy before calculating payroll."
+                    )
+                    missing_configuration = "company_payroll_policy"
+                else:
+                    configuration_message = (
+                        f"{display_name} has no approved compensation. Open Payroll "
+                        "Settings, enter the employee's hourly rate or salary, and approve it "
+                        "before calculating payroll."
+                    )
+                    missing_configuration = "employee_compensation"
                 raise HTTPException(
                     409,
                     {
                         "code": "PAYROLL_CALCULATION_BLOCKED",
                         "blockers": [
                             f"MISSING_COMPENSATION_OR_POLICY:{member.employee_id}"
+                        ],
+                        "configuration_message": configuration_message,
+                        "missing_configuration": [
+                            {
+                                "employee_id": str(member.employee_id),
+                                "employee_name": display_name,
+                                "type": missing_configuration,
+                                "action": "Payroll Settings",
+                            }
                         ],
                     },
                 )
